@@ -30,6 +30,11 @@ enum EstadoCorte {
   PAGADO
 }
 
+enum ResultadoCambio {
+  APLICADO
+  RECHAZADO
+}
+
 enum EstadoReclamo {
   ABIERTO
   APROBADO
@@ -65,49 +70,75 @@ model ProductoMenu {
 }
 
 model Repartidor {
-  id               Int               @id @default(autoincrement())
+  id               Int                  @id @default(autoincrement())
   nombre           String
   telefono         String
   ine              String // Dato personal sensible (LFPDPPP)
-  capitalMaximo    Decimal           @default(500) @db.Decimal(10, 2)
-  estado           EstadoAlta        @default(ACTIVO)
-  fechaAlta        DateTime          @default(now())
+  capitalMaximo    Decimal              @default(500) @db.Decimal(10, 2)
+  estado           EstadoAlta           @default(ACTIVO)
+  fechaAlta        DateTime             @default(now())
   pedidos          Pedido[]
   entregasEfectivo EntregaEfectivo[]
+  cambios          CambioSincronizado[]
 
   @@map("repartidores")
 }
 
 model Pedido {
-  id                  Int              @id @default(autoincrement())
+  id                  Int                  @id @default(autoincrement())
   restauranteId       Int
-  restaurante         Restaurante      @relation(fields: [restauranteId], references: [id])
+  restaurante         Restaurante          @relation(fields: [restauranteId], references: [id])
   repartidorId        Int?
-  repartidor          Repartidor?      @relation(fields: [repartidorId], references: [id])
+  repartidor          Repartidor?          @relation(fields: [repartidorId], references: [id])
   corteId             Int?
-  corte               Corte?           @relation(fields: [corteId], references: [id])
-  dia                 DateTime         @db.Date
+  corte               Corte?               @relation(fields: [corteId], references: [id])
+  dia                 DateTime             @db.Date
   clienteNombre       String
   clienteTelefono     String
   clienteDireccion    String
   claveEntrega        String
-  montoComida         Decimal          @db.Decimal(10, 2)
-  distanciaKm         Decimal          @db.Decimal(5, 2)
+  // Intentos fallidos de la clave al marcar ENTREGADO. Con 3 se bloquea hasta que el administrador lo desbloquee.
+  intentosClave       Int                  @default(0)
+  claveBloqueada      Boolean              @default(false)
+  montoComida         Decimal              @db.Decimal(10, 2)
+  distanciaKm         Decimal              @db.Decimal(5, 2)
   // Montos calculados al registrar el pedido (foto del momento).
-  tarifaCliente       Decimal          @db.Decimal(10, 2)
-  pagoRepartidor      Decimal          @db.Decimal(10, 2)
-  comisionEnvio       Decimal          @db.Decimal(10, 2)
-  comisionRestaurante Decimal          @db.Decimal(10, 2)
-  estado              EstadoPedido     @default(PENDIENTE)
-  creadoEn            DateTime         @default(now())
-  actualizadoEn       DateTime         @updatedAt
+  tarifaCliente       Decimal              @db.Decimal(10, 2)
+  pagoRepartidor      Decimal              @db.Decimal(10, 2)
+  comisionEnvio       Decimal              @db.Decimal(10, 2)
+  comisionRestaurante Decimal              @db.Decimal(10, 2)
+  estado              EstadoPedido         @default(PENDIENTE)
+  motivoCancelacion   String?
+  creadoEn            DateTime             @default(now())
+  actualizadoEn       DateTime             @updatedAt
   productos           PedidoProducto[]
   reclamos            Reclamo[]
+  cambios             CambioSincronizado[]
 
   @@index([restauranteId, dia])
   @@index([repartidorId, dia])
   @@index([estado])
   @@map("pedidos")
+}
+
+// Cambio de estado enviado desde la cola sin conexión del repartidor.
+// idCambio (uuid generado en el teléfono) hace idempotente el reenvío.
+model CambioSincronizado {
+  id              Int             @id @default(autoincrement())
+  idCambio        String          @unique
+  pedidoId        Int
+  pedido          Pedido          @relation(fields: [pedidoId], references: [id])
+  repartidorId    Int
+  repartidor      Repartidor      @relation(fields: [repartidorId], references: [id])
+  estadoAnterior  EstadoPedido
+  estadoNuevo     EstadoPedido
+  resultado       ResultadoCambio
+  razon           String? // Motivo del rechazo; null si se aplicó
+  creadoEnCliente DateTime
+  recibidoEn      DateTime        @default(now())
+
+  @@index([pedidoId])
+  @@map("cambios_sincronizados")
 }
 
 model PedidoProducto {
