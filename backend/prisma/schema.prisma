@@ -222,7 +222,9 @@ model EntregaEfectivo {
   repartidor     Repartidor @relation(fields: [repartidorId], references: [id])
   fecha          DateTime   @default(now())
   montoEntregado Decimal    @db.Decimal(10, 2)
-  montoPendiente Decimal    @db.Decimal(10, 2)
+  montoPendiente Decimal    @db.Decimal(10, 2) // Lo que queda por entregar después de esta entrega
+  // Id generado por la pantalla del administrador: un doble toque o un reintento no cuenta la entrega dos veces.
+  idRegistro     String?    @unique
 
   @@index([repartidorId, fecha])
   @@map("entregas_efectivo")

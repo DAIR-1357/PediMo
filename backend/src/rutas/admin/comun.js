@@ -60,6 +60,14 @@ async function bloquearRestaurante(tx, id) {
   return restaurante;
 }
 
+async function bloquearRepartidor(tx, id) {
+  // Misma fila que bloquea "tomar pedido".
+  await tx.$queryRaw`SELECT id FROM repartidores WHERE id = ${id} FOR UPDATE`;
+  const repartidor = await tx.repartidor.findUnique({ where: { id } });
+  if (!repartidor) throw new ErrorEntrada("Repartidor no encontrado", 404);
+  return repartidor;
+}
+
 module.exports = {
   leerCentavos,
   leerPorcentaje,
@@ -68,4 +76,5 @@ module.exports = {
   auditar,
   bloquearRecurso,
   bloquearRestaurante,
+  bloquearRepartidor,
 };

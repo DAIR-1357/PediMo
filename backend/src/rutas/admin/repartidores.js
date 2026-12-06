@@ -2,7 +2,7 @@
 
 const { ErrorEntrada, leerId, leerTexto } = require("../../entrada");
 const { aCentavos, aPesos } = require("../../calculos/dinero");
-const { leerCentavos, leerCambios, leerCambioEstado, auditar, bloquearRecurso } = require("./comun");
+const { leerCentavos, leerCambios, leerCambioEstado, auditar, bloquearRecurso, bloquearRepartidor } = require("./comun");
 
 const LECTORES = {
   nombre: (v) => ({ nombre: leerTexto(v, "el nombre", 100) }),
@@ -29,14 +29,6 @@ function datosSinIne(r) {
 
 function presentarRepartidor(r) {
   return { ...datosSinIne(r), ineTerminacion: r.ine.slice(-4) };
-}
-
-async function bloquearRepartidor(tx, id) {
-  // Misma fila que bloquea "tomar pedido".
-  await tx.$queryRaw`SELECT id FROM repartidores WHERE id = ${id} FOR UPDATE`;
-  const repartidor = await tx.repartidor.findUnique({ where: { id } });
-  if (!repartidor) throw new ErrorEntrada("Repartidor no encontrado", 404);
-  return repartidor;
 }
 
 async function rechazarIneRepetida(tx, ine, exceptoId) {

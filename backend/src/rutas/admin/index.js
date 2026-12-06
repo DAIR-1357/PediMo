@@ -11,6 +11,8 @@ const { registrarTarifas } = require("./tarifas");
 const { registrarPedidos } = require("./pedidos");
 const { registrarCortes } = require("./cortes");
 const { registrarReclamos } = require("./reclamos");
+const { registrarCuentas } = require("./cuentas");
+const { registrarReportes } = require("./reportes");
 
 function crearRutasAdmin(prisma, { ahora }) {
   const router = express.Router();
@@ -22,6 +24,8 @@ function crearRutasAdmin(prisma, { ahora }) {
   registrarPedidos(router, prisma);
   registrarCortes(router, prisma, { ahora });
   registrarReclamos(router, prisma, { ahora });
+  registrarCuentas(router, prisma, { ahora });
+  registrarReportes(router, prisma);
 
   // Errores de entrada con mensaje en español. El resto lo maneja la app (500 sin detalles).
   router.use((error, req, res, next) => {

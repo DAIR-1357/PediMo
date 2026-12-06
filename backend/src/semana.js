@@ -65,4 +65,4 @@ function fechaLarga(dia) {
   return formatoLargo.format(dia);
 }
 
-module.exports = { DIAS_PLAZO, sumarDias, esLunes, lunesDe, lunesDelDia, razonDiaRechazado, semanaDeCobro, fechaLarga };
+module.exports = { DIAS_PLAZO, sumarDias, esLunes, diaMexico, lunesDe, lunesDelDia, razonDiaRechazado, semanaDeCobro, fechaLarga };
