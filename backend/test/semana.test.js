@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { lunesDe, razonDiaRechazado, semanaDeDescuento } = require("../src/semana");
+const { lunesDe, razonDiaRechazado, semanaDeCobro } = require("../src/semana");
 
 const iso = (d) => d.toISOString().slice(0, 10);
 
@@ -10,11 +10,12 @@ test("lunesDe usa la fecha de México: el domingo a las 10 pm sigue siendo de la
   assert.equal(iso(lunesDe(new Date("2027-01-01T18:00:00Z"))), "2026-12-28"); // cambio de año
 });
 
-test("semanaDeDescuento salta las semanas que ya tienen corte", () => {
-  const creado = new Date("2026-12-02T18:00:00Z");
-  const lunes = ["2026-11-30", "2026-12-07"].map((d) => new Date(d));
-  assert.equal(iso(semanaDeDescuento(creado, [])), "2026-11-30");
-  assert.equal(iso(semanaDeDescuento(creado, lunes)), "2026-12-14");
+test("semanaDeCobro: la propia o, si ya no es posterior al último corte, la siguiente a ese corte", () => {
+  const propia = new Date("2026-11-30");
+  assert.equal(iso(semanaDeCobro(propia, null)), "2026-11-30");
+  assert.equal(iso(semanaDeCobro(propia, new Date("2026-11-23"))), "2026-11-30");
+  assert.equal(iso(semanaDeCobro(propia, new Date("2026-11-30"))), "2026-12-07");
+  assert.equal(iso(semanaDeCobro(propia, new Date("2026-12-07"))), "2026-12-14");
 });
 
 const razon = (dia, ahora, semanaConCorte) => razonDiaRechazado({ dia: new Date(dia), ahora: new Date(ahora), semanaConCorte });

@@ -10,6 +10,7 @@ const {
   leerCambioEstado,
   auditar,
   bloquearRecurso,
+  bloquearRestaurante,
 } = require("./comun");
 
 const LECTORES = {
@@ -42,14 +43,6 @@ function presentarRestaurante(r) {
 
 function presentarProducto(p) {
   return { id: p.id, nombre: p.nombre, precioCentavos: aCentavos(p.precio), activo: p.activo };
-}
-
-/** Bloquea la fila y la devuelve. Lanza 404 si no existe. */
-async function bloquearRestaurante(tx, id) {
-  await tx.$queryRaw`SELECT id FROM restaurantes WHERE id = ${id} FOR UPDATE`;
-  const restaurante = await tx.restaurante.findUnique({ where: { id } });
-  if (!restaurante) throw new ErrorEntrada("Restaurante no encontrado", 404);
-  return restaurante;
 }
 
 /** Compara sin distinguir mayúsculas. */

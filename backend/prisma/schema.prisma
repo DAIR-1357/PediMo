@@ -121,6 +121,7 @@ model Pedido {
   @@index([restauranteId, dia])
   @@index([repartidorId, dia])
   @@index([estado])
+  @@index([corteId])
   @@map("pedidos")
 }
 
@@ -186,7 +187,10 @@ model Corte {
   periodoFin    DateTime    @db.Date
   // Comisión de la semana antes de descuentos. La columna conserva su nombre original.
   comisionTotal Decimal     @map("montoTotal") @db.Decimal(10, 2)
+  // Reclamos aprobados que se descontaron en este corte.
   descuentos    Decimal     @default(0) @db.Decimal(10, 2)
+  // Saldo a favor que venía del corte anterior. A pagar = comisionTotal - descuentos - saldoAnterior, mínimo 0.
+  saldoAnterior Decimal     @default(0) @db.Decimal(10, 2)
   fechaPago     DateTime?
   estado        EstadoCorte @default(PENDIENTE)
   pedidos       Pedido[]

@@ -221,6 +221,7 @@ describe("cancelación, ventas, corte y reclamos del restaurante en pedimo_test"
       cancelados: { pedidos: 1, montoComidaCentavos: 30000 },
       comisionCentavos: 6000,
       descuentosCentavos: 0,
+      saldoAnteriorCentavos: 0,
       aPagarCentavos: 6000,
       saldoAFavorCentavos: 0,
     });

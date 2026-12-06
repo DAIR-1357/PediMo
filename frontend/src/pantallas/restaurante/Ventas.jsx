@@ -33,6 +33,11 @@ function VentasDelDia({ ventas }) {
   )
 }
 
+function textoPago({ estado, fechaPago, plazoPago }) {
+  if (estado !== 'PAGADO') return `Plazo de pago: ${formatoDia(plazoPago)}`
+  return fechaPago ? `Pagado el ${formatoFechaHora(fechaPago)}` : 'No hay nada que pagar en este corte.'
+}
+
 function Corte({ corte }) {
   const pagado = corte.estado === 'PAGADO'
   const textoEstado = pagado ? 'Pagado' : 'Por pagar'
@@ -54,6 +59,12 @@ function Corte({ corte }) {
         <dd>{formatoPesos(corte.comisionCentavos)}</dd>
         <dt>Descuentos por reclamos</dt>
         <dd>{formatoPesos(corte.descuentosCentavos)}</dd>
+        {corte.saldoAnteriorCentavos > 0 && (
+          <>
+            <dt>Saldo a favor del corte anterior</dt>
+            <dd>{formatoPesos(corte.saldoAnteriorCentavos)}</dd>
+          </>
+        )}
       </dl>
       <dl className="montos montos-cierre">
         <dt>{pagado ? 'Comisión pagada' : 'Comisión por pagar'}</dt>
@@ -65,11 +76,7 @@ function Corte({ corte }) {
           </>
         )}
       </dl>
-      <p>
-        {pagado && corte.fechaPago
-          ? `Pagado el ${formatoFechaHora(corte.fechaPago)}`
-          : `Plazo de pago: ${formatoDia(corte.plazoPago)}`}
-      </p>
+      <p>{textoPago(corte)}</p>
     </section>
   )
 }

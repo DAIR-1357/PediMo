@@ -52,6 +52,14 @@ async function bloquearRecurso(tx, recurso) {
   await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`pedimo:${recurso}`}))::text AS bloqueo`;
 }
 
+/** Bloquea la fila y la devuelve. Lanza 404 si no existe. */
+async function bloquearRestaurante(tx, id) {
+  await tx.$queryRaw`SELECT id FROM restaurantes WHERE id = ${id} FOR UPDATE`;
+  const restaurante = await tx.restaurante.findUnique({ where: { id } });
+  if (!restaurante) throw new ErrorEntrada("Restaurante no encontrado", 404);
+  return restaurante;
+}
+
 module.exports = {
   leerCentavos,
   leerPorcentaje,
@@ -59,4 +67,5 @@ module.exports = {
   leerCambioEstado,
   auditar,
   bloquearRecurso,
+  bloquearRestaurante,
 };

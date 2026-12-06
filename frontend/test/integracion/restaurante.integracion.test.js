@@ -208,9 +208,9 @@ test('recorrido del restaurante en el navegador', (t) =>
         await nav.fijarValor('#dia-ventas', '2026-11-18')
         const texto = await nav.esperarTexto(/Corte semanal\s+Por pagar[\s\S]*Comisión por pagar\s+\$0\.00\s+Saldo a tu favor\s+\$5\.00\s+Plazo de pago: martes.*24 de noviembre/)
         assert.doesNotMatch(texto, /estimado/i)
-        // De vuelta a hoy: el estimado completo, con el descuento del reclamo aprobado.
+        // De vuelta a hoy: el estimado completo, con el reclamo aprobado y los $5 a favor del corte anterior.
         await nav.fijarValor('#dia-ventas', dia)
-        await nav.esperarTexto(/Comisión de la semana\s+\$30\.00\s+Descuentos por reclamos\s+\$10\.50\s+Comisión por pagar\s+\$19\.50\s+Plazo de pago: martes/)
+        await nav.esperarTexto(/Comisión de la semana\s+\$30\.00\s+Descuentos por reclamos\s+\$10\.50\s+Saldo a favor del corte anterior\s+\$5\.00\s+Comisión por pagar\s+\$14\.50\s+Plazo de pago: martes/)
         await captura('ventas')
         await nav.evaluar('() => window.scrollTo(0, document.body.scrollHeight)')
         await captura('corte')

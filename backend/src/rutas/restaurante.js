@@ -7,10 +7,11 @@ const { ID_MAXIMO, ErrorEntrada, fechaISO, leerDia, leerId, leerTexto } = requir
 const { cargarParametros } = require("../configuracion");
 const { generarClaveEntrega } = require("../claveEntrega");
 const { cancelarPedido, ErrorEstadoPedido } = require("../estadosRestaurante");
-const { DIAS_PLAZO, sumarDias, esLunes, lunesDelDia, razonDiaRechazado, semanaDeDescuento } = require("../semana");
+const { paraResumen, consultarCorte } = require("../cortes");
+const { esLunes, lunesDelDia, razonDiaRechazado, fechaLarga } = require("../semana");
 const { calcularPedido } = require("../calculos/pedido");
 const { calcularMontoComida } = require("../calculos/montoComida");
-const { resumirPedidos, aplicarDescuentos, calcularCorte } = require("../calculos/corte");
+const { resumirPedidos } = require("../calculos/corte");
 const { ErrorFueraDeCobertura } = require("../calculos/tarifas");
 const { aCentavos, aPesos, escalarEntero } = require("../calculos/dinero");
 
@@ -103,8 +104,6 @@ function presentarPedido(p) {
   };
 }
 
-const FECHA_LARGA = new Intl.DateTimeFormat("es-MX", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
-
 /** Lanza 400 si el día es futuro y 409 si su semana ya no admite pedidos. */
 async function validarDia(prisma, restauranteId, dia, ahora) {
   const lunes = lunesDelDia(dia);
@@ -116,7 +115,7 @@ async function validarDia(prisma, restauranteId, dia, ahora) {
   if (razon === "FUTURO") throw new ErrorEntrada("No se pueden registrar pedidos con fecha futura");
   if (razon === "SEMANA_CON_CORTE") {
     throw new ErrorEntrada(
-      `La semana del ${FECHA_LARGA.format(lunes)} ya tiene corte; no se pueden registrar pedidos ahí`,
+      `La semana del ${fechaLarga(lunes)} ya tiene corte; no se pueden registrar pedidos ahí`,
       409,
       { semana: fechaISO(lunes) }
     );
@@ -178,35 +177,6 @@ async function guardarPedido(prisma, restauranteId, registro, { productos, monto
     });
     return pedido;
   });
-}
-
-/** Pedidos del restaurante entre dos días (incluidos), en el formato de calculos/corte.js. */
-async function pedidosParaCorte(prisma, restauranteId, desde, hasta) {
-  const pedidos = await prisma.pedido.findMany({
-    where: { restauranteId, dia: { gte: desde, lte: hasta } },
-    select: { id: true, estado: true, montoComida: true, comisionRestaurante: true },
-  });
-  return pedidos.map((p) => ({
-    id: p.id,
-    estado: p.estado,
-    montoComidaCentavos: aCentavos(p.montoComida),
-    comisionCentavos: aCentavos(p.comisionRestaurante),
-  }));
-}
-
-/** Descuentos en centavos de los reclamos aprobados que tocan a una semana todavía sin corte. */
-async function descuentosPendientes(prisma, restauranteId, lunes) {
-  const [reclamos, cortes] = await Promise.all([
-    prisma.reclamo.findMany({
-      where: { estado: "APROBADO", corteId: null, pedido: { restauranteId } },
-      select: { montoDescontar: true, creadoEn: true },
-    }),
-    prisma.corte.findMany({ where: { restauranteId }, select: { periodoInicio: true } }),
-  ]);
-  const lunesConCorte = cortes.map((c) => c.periodoInicio);
-  return reclamos
-    .filter((r) => semanaDeDescuento(r.creadoEn, lunesConCorte).getTime() === lunes.getTime())
-    .map((r) => aCentavos(r.montoDescontar));
 }
 
 function crearRutasRestaurante(prisma, { ahora }) {
@@ -332,8 +302,11 @@ function crearRutasRestaurante(prisma, { ahora }) {
   router.get("/ventas", async (req, res, next) => {
     try {
       const dia = leerDia(req.query.dia);
-      const pedidos = await pedidosParaCorte(prisma, req.restaurante.id, dia, dia);
-      res.json({ ok: true, dia: fechaISO(dia), ...resumirPedidos(pedidos) });
+      const pedidos = await prisma.pedido.findMany({
+        where: { restauranteId: req.restaurante.id, dia },
+        select: { id: true, estado: true, montoComida: true, comisionRestaurante: true },
+      });
+      res.json({ ok: true, dia: fechaISO(dia), ...resumirPedidos(pedidos.map(paraResumen)) });
     } catch (error) {
       next(error);
     }
@@ -344,28 +317,8 @@ function crearRutasRestaurante(prisma, { ahora }) {
     try {
       const inicio = leerDia(req.query.semana);
       if (!esLunes(inicio)) throw new ErrorEntrada("semana debe ser la fecha de un lunes");
-      const restauranteId = req.restaurante.id;
-      const fin = sumarDias(inicio, 6);
-
-      const [corte, pedidos] = await Promise.all([
-        prisma.corte.findUnique({ where: { restauranteId_periodoInicio: { restauranteId, periodoInicio: inicio } } }),
-        pedidosParaCorte(prisma, restauranteId, inicio, fin),
-      ]);
-      // Corte.comisionTotal es la comisión antes de descuentos.
-      const montos = corte
-        ? { ...resumirPedidos(pedidos), ...aplicarDescuentos(aCentavos(corte.comisionTotal), aCentavos(corte.descuentos)) }
-        : calcularCorte({ pedidos, descuentosCentavos: await descuentosPendientes(prisma, restauranteId, inicio) });
-
-      res.json({
-        ok: true,
-        estimado: corte === null,
-        estado: corte?.estado ?? null,
-        fechaPago: corte?.fechaPago?.toISOString() ?? null,
-        periodoInicio: fechaISO(inicio),
-        periodoFin: fechaISO(fin),
-        plazoPago: fechaISO(sumarDias(fin, DIAS_PLAZO)),
-        ...montos,
-      });
+      const { datos } = await consultarCorte(prisma, req.restaurante.id, inicio);
+      res.json({ ok: true, ...datos });
     } catch (error) {
       next(error);
     }

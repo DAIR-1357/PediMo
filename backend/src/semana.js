@@ -49,15 +49,20 @@ function razonDiaRechazado({ dia, ahora, semanaConCorte }) {
 }
 
 /**
- * Semana en la que se descuenta un reclamo aprobado que aún no tiene corte: la de su creación o,
- * si esa ya se cortó, la siguiente sin corte. Así cada reclamo se descuenta en una sola semana.
- * @param {Date[]} lunesConCorte
+ * Semana en la que se cobra un pedido entregado o se descuenta un reclamo aprobado que aún no tiene corte:
+ * la suya o, si ya no es posterior al último corte, la que sigue a ese corte. Los cortes van en orden.
+ * @param {Date} lunes semana propia
+ * @param {Date|null} ultimoCorte lunes del último corte del restaurante
  */
-function semanaDeDescuento(creadoEn, lunesConCorte) {
-  const cortadas = new Set(lunesConCorte.map((d) => d.getTime()));
-  let lunes = lunesDe(creadoEn);
-  while (cortadas.has(lunes.getTime())) lunes = sumarDias(lunes, 7);
-  return lunes;
+function semanaDeCobro(lunes, ultimoCorte) {
+  return ultimoCorte === null || lunes > ultimoCorte ? lunes : sumarDias(ultimoCorte, 7);
 }
 
-module.exports = { DIAS_PLAZO, sumarDias, esLunes, lunesDe, lunesDelDia, razonDiaRechazado, semanaDeDescuento };
+const formatoLargo = new Intl.DateTimeFormat("es-MX", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+
+/** "7 de diciembre de 2026" */
+function fechaLarga(dia) {
+  return formatoLargo.format(dia);
+}
+
+module.exports = { DIAS_PLAZO, sumarDias, esLunes, lunesDe, lunesDelDia, razonDiaRechazado, semanaDeCobro, fechaLarga };
