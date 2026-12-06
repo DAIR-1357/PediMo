@@ -12,6 +12,17 @@ export function leerRuta(hash) {
   return { pantalla: PANTALLAS.includes(nombre) ? nombre : 'pedidos' }
 }
 
+const PANTALLAS_RESTAURANTE = ['pedidos', 'nuevo', 'ventas', 'reclamos', 'configuracion']
+
+/** '#/restaurante/pedidos/7' → { pantalla: 'detalle', pedidoId: 7 }. Devuelve null si no es una ruta del restaurante. */
+export function leerRutaRestaurante(hash) {
+  const partes = /^#\/restaurante(?:\/(.*))?$/.exec(hash)
+  if (!partes) return null
+  const detalle = /^pedidos\/([1-9]\d{0,9})$/.exec(partes[1])
+  if (detalle) return { pantalla: 'detalle', pedidoId: Number(detalle[1]) }
+  return { pantalla: PANTALLAS_RESTAURANTE.includes(partes[1]) ? partes[1] : 'pedidos' }
+}
+
 /** Sin repartidor configurado, cualquier ruta lleva a configuración. */
 export function resolverRuta(hash, repartidorId) {
   return repartidorId === null ? { pantalla: 'configuracion' } : leerRuta(hash)

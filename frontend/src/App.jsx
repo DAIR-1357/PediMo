@@ -5,8 +5,9 @@ import Configuracion from './pantallas/Configuracion.jsx'
 import Detalle from './pantallas/Detalle.jsx'
 import Disponibles from './pantallas/Disponibles.jsx'
 import Pedidos from './pantallas/Pedidos.jsx'
+import AppRestaurante from './pantallas/restaurante/AppRestaurante.jsx'
 import { leerRepartidorId } from './repartidor/identidad.js'
-import { irA, resolverRuta, useHash } from './rutas.js'
+import { irA, leerRutaRestaurante, resolverRuta, useHash } from './rutas.js'
 import { useRepartidor } from './useRepartidor.js'
 
 const TITULOS = {
@@ -73,9 +74,9 @@ function AppRepartidor({ repartidorId, ruta, alGuardar }) {
   )
 }
 
-export default function App() {
+function InicioRepartidor({ hash }) {
   const [repartidorId, setRepartidorId] = useState(() => leerRepartidorId())
-  const ruta = resolverRuta(useHash(), repartidorId)
+  const ruta = resolverRuta(hash, repartidorId)
 
   function alGuardar(id) {
     setRepartidorId(id)
@@ -93,4 +94,10 @@ export default function App() {
     )
   }
   return <AppRepartidor key={repartidorId} repartidorId={repartidorId} ruta={ruta} alGuardar={alGuardar} />
+}
+
+export default function App() {
+  const hash = useHash()
+  const rutaRestaurante = leerRutaRestaurante(hash)
+  return rutaRestaurante ? <AppRestaurante ruta={rutaRestaurante} /> : <InicioRepartidor hash={hash} />
 }
