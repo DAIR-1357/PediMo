@@ -161,6 +161,25 @@ test('pantallas del repartidor en el navegador', (t) =>
         assert.deepEqual([enServidor.estado, enServidor.repartidorId], ['RECOGIDO', repartidor.id])
       },
 
+      'con pago anticipado no se paga ni se cobra la comida': async () => {
+        const { pedidos: [, anticipado] } = await empezar(['ASIGNADO', 'PENDIENTE'])
+        await prisma.pedido.update({ where: { id: anticipado.id }, data: { pagadoAnticipado: true } })
+        await nav.clic('Disponibles')
+        await nav.esperarTexto(/Pagas al restaurante\s+\$0\.00[\s\S]*Comida ya pagada/)
+        await nav.clic('Tomar pedido 2')
+        await nav.esperarTexto(/Pedido 1[\s\S]*Cobrar al cliente\s+\$330\.00[\s\S]*Pedido 2[\s\S]*Cobrar al cliente\s+\$30\.00/)
+        await nav.clic('Pedido 2')
+        await nav.esperarTexto(/Pagas al restaurante\s+\$0\.00\s+Cobras al cliente\s+\$30\.00\s+Tu ganancia\s+\$27\.00\s+Comida ya pagada/)
+        await captura('detalle-anticipado')
+
+        // El pedido normal no cambia.
+        await nav.clic('Volver a mis pedidos')
+        await nav.esperarTexto(/Mis pedidos[\s\S]*Pedido 1/)
+        await nav.clic('Pedido 1')
+        const normal = await nav.esperarTexto(/Pagas al restaurante\s+\$300\.00\s+Cobras al cliente\s+\$330\.00/)
+        assert.doesNotMatch(normal, /Comida ya pagada/)
+      },
+
       'un cambio con ERROR se queda hasta descartarlo con motivo': async () => {
         const { pedidos: [pedido] } = await empezar(['ASIGNADO'])
         await nav.sinSenal(true)

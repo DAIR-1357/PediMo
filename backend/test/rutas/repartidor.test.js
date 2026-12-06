@@ -384,6 +384,52 @@ describe("rutas /api/repartidor en pedimo_test", () => {
     });
   });
 
+  // --- Pago anticipado: el restaurante ya cobró la comida; el repartidor solo cobra el envío ---
+
+  /** Dos pedidos iguales del repartidor: el primero con la comida pagada por anticipado. */
+  async function anticipadoYNormal(estado) {
+    await limpiarTablas(prisma);
+    const { restaurante, repartidor } = await escenario();
+    const datos = { restauranteId: restaurante.id, repartidorId: estado === "PENDIENTE" ? null : repartidor.id, estado, dia: DIA };
+    const anticipado = await crearPedido(prisma, datos);
+    await prisma.pedido.update({ where: { id: anticipado.id }, data: { pagadoAnticipado: true } });
+    return { repartidor, anticipado, normal: await crearPedido(prisma, datos) };
+  }
+  const montos = (p) => [
+    p.pagadoAnticipado, p.totalCobrarCentavos, p.montoComidaCentavos, p.tarifaClienteCentavos, p.pagoRepartidorCentavos, p.comisionEnvioCentavos,
+  ];
+  const MONTOS_ANTICIPADO = [true, 3000, 30000, 3000, 2700, 300];
+  const MONTOS_NORMAL = [false, 33000, 30000, 3000, 2700, 300];
+
+  test("pago anticipado: al sincronizar ENTREGADO solo se cobra la tarifa; sin él, comida y tarifa", async () => {
+    const { repartidor, anticipado, normal } = await anticipadoYNormal("RECOGIDO");
+    const cambios = [anticipado, normal].map((p) => ({
+      idCambio: `pa-${p.id}`, pedidoId: p.id, a: "ENTREGADO", claveEntrega: CLAVE_PRUEBA, horaTelefono: "2026-11-25T18:00:00.000Z",
+    }));
+    const r = await pedir("/sincronizar", { repartidorId: repartidor.id, metodo: "POST", cuerpo: { cambios } });
+    const { resultados } = await r.json();
+    assert.deepEqual(resultados.map((x) => x.resultado), ["APLICADO", "APLICADO"]);
+    assert.deepEqual(resultados.map((x) => montos(x.pedido)), [MONTOS_ANTICIPADO, MONTOS_NORMAL]);
+  });
+
+  test("pago anticipado: el cierre no cuenta esa comida como cobrada y el envío sigue igual", async () => {
+    const { repartidor } = await anticipadoYNormal("ENTREGADO");
+    const c = await (await pedir(`/cierre?dia=${DIA}`, { repartidorId: repartidor.id })).json();
+    assert.deepEqual(
+      [c.pedidosEntregados, c.totalCobrado.centavos, c.efectivoAEntregar.centavos, c.ganancias.centavos],
+      [2, 3000 + 33000, 600, 5400]
+    );
+  });
+
+  for (const [ruta, estado] of [["/pedidos", "ASIGNADO"], ["/pedidos/disponibles", "PENDIENTE"]]) {
+    test(`pago anticipado: GET ${ruta} lo indica y da el total por cobrar`, async () => {
+      const { repartidor, anticipado, normal } = await anticipadoYNormal(estado);
+      const { pedidos } = await (await pedir(ruta, { repartidorId: repartidor.id })).json();
+      const deId = (id) => montos(pedidos.find((p) => p.id === id));
+      assert.deepEqual([deId(anticipado.id), deId(normal.id)], [MONTOS_ANTICIPADO, MONTOS_NORMAL]);
+    });
+  }
+
   test("cierre sin entregas da ceros; día inválido: 400", async () => {
     await limpiarTablas(prisma);
     const { repartidor } = await escenario();

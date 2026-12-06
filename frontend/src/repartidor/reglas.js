@@ -62,6 +62,14 @@ export function accionesPermitidas(pedido) {
   }
 }
 
+/**
+ * Lo que el repartidor paga al recoger. Con pago anticipado, el restaurante ya cobró la comida.
+ * Un pedido guardado en el teléfono sin el campo se trata como no pagado.
+ */
+export function pagoAlRestaurante(pedido) {
+  return pedido.pagadoAnticipado === true ? 0 : pedido.montoComidaCentavos
+}
+
 /** Formato que espera POST /api/repartidor/sincronizar. Único lugar por donde sale la clave. */
 export function aCambioApi({ idCambio, pedidoId, a, motivo, claveEntrega, horaTelefono }) {
   return { idCambio, pedidoId, a, motivo, claveEntrega, horaTelefono }

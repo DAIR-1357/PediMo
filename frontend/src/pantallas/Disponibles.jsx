@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { formatoPesos } from '../formato.js'
+import { pagoAlRestaurante } from '../repartidor/reglas.js'
 import { irA } from '../rutas.js'
 import { useAccion } from './useAccion.js'
 
@@ -47,10 +48,11 @@ export default function Disponibles({ estado, acciones }) {
           <p>Entregar en {p.clienteDireccion} ({p.distanciaKm} km)</p>
           <dl className="montos">
             <dt>Pagas al restaurante</dt>
-            <dd>{formatoPesos(p.montoComidaCentavos)}</dd>
+            <dd>{formatoPesos(pagoAlRestaurante(p))}</dd>
             <dt>Tu ganancia</dt>
             <dd>{formatoPesos(p.pagoRepartidorCentavos)}</dd>
           </dl>
+          {p.pagadoAnticipado && <p className="nota">Comida ya pagada: cobra solo el envío.</p>}
           <button type="button" className="boton" disabled={ocupado || sinConexion} onClick={() => tomar(p.id)}>
             Tomar pedido {p.id}
           </button>

@@ -35,7 +35,8 @@ function montosPedido(p) {
     pagoRepartidorCentavos: aCentavos(p.pagoRepartidor),
     comisionEnvioCentavos: aCentavos(p.comisionEnvio),
     // Lo que el repartidor cobra al cliente: comida + tarifa del envío.
-    totalCobrarCentavos: montoComidaCentavos + tarifaClienteCentavos,
+    // Con pago anticipado el restaurante ya cobró la comida: solo se cobra la tarifa.
+    totalCobrarCentavos: (p.pagadoAnticipado ? 0 : montoComidaCentavos) + tarifaClienteCentavos,
   };
 }
 
@@ -56,6 +57,7 @@ function presentarPedido(p) {
     distanciaKm: p.distanciaKm.toFixed(2),
     motivoCancelacion: p.motivoCancelacion,
     claveBloqueada: p.claveBloqueada,
+    pagadoAnticipado: p.pagadoAnticipado,
     actualizadoEn: p.actualizadoEn.toISOString(),
     ...montosPedido(p),
   };
@@ -70,6 +72,7 @@ function presentarDisponible(p) {
     restaurante: p.restaurante,
     clienteDireccion: p.clienteDireccion,
     distanciaKm: p.distanciaKm.toFixed(2),
+    pagadoAnticipado: p.pagadoAnticipado,
     ...montosPedido(p),
   };
 }

@@ -289,9 +289,9 @@ test('pantallas del administrador en el navegador', (t) =>
         assert.deepEqual(vigentes.map((x) => x.tarifaCliente.toFixed(2)), ['17.00', '25.00', '30.00', '35.00', '40.00', '45.00', '50.00', '60.00'])
       })
 
-      await paso('11. cuenta: montos del ejemplo, capital provisional y 409 del servidor al superar lo pendiente', async () => {
+      await paso('11. cuenta: montos del ejemplo, capital usado y 409 del servidor al superar lo pendiente', async () => {
         await ir(`#/admin/repartidores/${repartidor.id}`)
-        await nav.esperarTexto(/Ganancia del repartidor\s+\$27\.00\s+Capital usado\s+\$300\.00\s+Capital usado: provisional hasta la etapa 3d[\s\S]*pago anticipado/)
+        await nav.esperarTexto(/Ganancia del repartidor\s+\$27\.00\s+Capital usado\s+\$300\.00\s+Comisión de envío generada\s+\$3\.00/)
         await nav.esperarTexto(/Comisión entregada\s+\$0\.00\s+Pendiente de entregar\s+\$3\.00/)
         await clic('Registrar entrega')
         await nav.escribir('#monto-entrega', '5')

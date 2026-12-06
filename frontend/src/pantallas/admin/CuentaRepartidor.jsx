@@ -24,9 +24,6 @@ export default function CuentaRepartidor({ api, id }) {
               <dt>Capital usado</dt>
               <dd>{formatoPesos(c.capitalUsadoCentavos)}</dd>
             </dl>
-            <p className="nota">
-              Capital usado: provisional hasta la etapa 3d. Todavía incluye pedidos con pago anticipado.
-            </p>
             <dl className="montos">
               <dt>Comisión de envío generada</dt>
               <dd>{formatoPesos(c.comisionGeneradaCentavos)}</dd>

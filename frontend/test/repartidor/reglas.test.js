@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  accionesPermitidas, aCambioApi, construirVista, emparejarResultados, ErrorCambio, esperaReintentoMs, estadoEfectivo, prepararCambio,
+  accionesPermitidas, aCambioApi, construirVista, emparejarResultados, ErrorCambio, esperaReintentoMs, estadoEfectivo, pagoAlRestaurante, prepararCambio,
 } from '../../src/repartidor/reglas.js'
 
 const pedido = { id: 1, estado: 'ASIGNADO', claveBloqueada: false }
@@ -72,4 +72,11 @@ test('accionesPermitidas: con la clave bloqueada avisa a la plataforma y no ofre
   assert.deepEqual(accionesPermitidas({ ...recogido, estado: 'ENTREGADO' }), {
     recoger: false, entregar: false, cancelar: false, avisarPlataforma: false,
   })
+})
+
+test('pagoAlRestaurante: cero solo con pago anticipado; un pedido guardado sin el campo se paga completo', () => {
+  const conComida = { ...pedido, montoComidaCentavos: 30000 }
+  assert.equal(pagoAlRestaurante(conComida), 30000)
+  assert.equal(pagoAlRestaurante({ ...conComida, pagadoAnticipado: false }), 30000)
+  assert.equal(pagoAlRestaurante({ ...conComida, pagadoAnticipado: true }), 0)
 })

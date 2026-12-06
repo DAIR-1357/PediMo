@@ -94,6 +94,20 @@ describe("cuentas, entregas y reportes en /api/admin, en pedimo_test", () => {
     assert.equal((await admin("GET", "/repartidores/abc/cuenta")).status, 400);
   });
 
+  test("pago anticipado: la comida no usa capital del repartidor; ganancia y comisión siguen igual", async () => {
+    await pedido("RECOGIDO");
+    for (const estado of ["RECOGIDO", "ENTREGADO"]) {
+      const { id } = await pedido(estado);
+      await prisma.pedido.update({ where: { id }, data: { pagadoAnticipado: true } });
+    }
+    const c = await cuenta();
+    // Dos ENTREGADO (el del ejemplo y el anticipado); de los dos RECOGIDO, solo el normal usa capital.
+    assert.deepEqual(
+      [c.pedidosEntregados, c.pedidosActivos, c.gananciaCentavos, c.comisionGeneradaCentavos, c.pendienteCentavos, c.capitalUsadoCentavos],
+      [2, 2, 5400, 600, 600, 30000]
+    );
+  });
+
   // --- Entregas ---
 
   test("entrega parcial: baja lo pendiente y la siguiente puede completar", async () => {

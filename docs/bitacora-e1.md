@@ -166,7 +166,6 @@ Pendiente de probar: un teléfono real. Fuera de localhost, el service worker ne
 - E4: saldo a favor cuando los descuentos superan la comisión. Hoy se paga $0 y el saldo solo se muestra; falta definir si pasa al corte siguiente.
 - E4: alta de restaurantes y menú. Mientras tanto, `node prisma/menuPrueba.js` (en backend/) crea "Taquería de prueba" con 5 productos; borrarla antes del piloto.
 - E4: hoy y ayer se aceptan aunque su semana ya tenga corte (por ejemplo, el lunes se puede registrar un pedido del domingo). Para que esos pedidos se cobren, E4 debe generar el corte cuando termine el lunes o pasar al corte siguiente los entregados sin `corteId`.
-- Definir qué cubre `pagadoAnticipado`. El repartidor todavía ve el total completo por cobrar y su cierre lo cuenta.
 - Antes del piloto: reemplazar `X-Restaurante-Id` por PIN o token (frontend/src/restaurante/identidad.js y backend/src/middleware/identificarRestaurante.js).
 - Probar en un teléfono real.
 
@@ -242,9 +241,19 @@ Nota: el capital usado de la cuenta del repartidor es provisional hasta 3d, porq
 - Error corregido al cerrar: tras guardar, los botones seguían activos con los datos anteriores mientras recargaba. En Tarifas, editar en ese momento podía revertir lo recién guardado. Ahora toda acción del administrador se deshabilita mientras su consulta carga o si falló (ConConsulta.jsx, Boton.jsx y bloqueo.js; `useConsulta` suma `cargando`).
 - Pruebas: 68 en `npm test` y 53 en `npm run test:integracion` del frontend; 212 en el backend.
 
+## 3d: pago anticipado en el flujo del repartidor
+
+- `pagadoAnticipado` cubre solo la comida: el repartidor no la paga al recoger ni la cobra al entregar. La tarifa, su ganancia y la comisión de envío no cambian.
+- backend/src/rutas/repartidor.js: el total por cobrar es solo la tarifa, también en la sincronización y en el total cobrado del cierre. Los pedidos y los disponibles incluyen `pagadoAnticipado`.
+- backend/src/rutas/admin/cuentas.js: esa comida no suma al capital usado, que deja de ser provisional.
+- Detalle y Disponibles muestran $0.00 en "Pagas al restaurante" y avisan que la comida ya está pagada. Un pedido guardado en el teléfono sin el campo se trata como no pagado hasta sincronizar.
+- Sin migración y sin cambios en backend/src/calculos/. La comisión del restaurante y los cortes siguen igual.
+- Pruebas: 217 en el backend; en el frontend, 69 en `npm test` y 54 en `npm run test:integracion`.
+
 ## Pendientes antes del piloto
 
-- 3d: `pagadoAnticipado` cubre solo la comida. Cambia el cierre, el cobro y el capital usado, que hoy es provisional.
+- Decidir si la comida pagada por anticipado genera comisión del restaurante. Hoy la genera igual que las demás.
+- El pago anticipado solo se puede marcar por la API: la pantalla del restaurante no lo ofrece.
 - Reemplazar los accesos temporales: `X-Repartidor-Id`, `X-Restaurante-Id` y `PEDIMO_ADMIN_TOKEN` (encabezado `X-Admin-Token`).
 - Editar los porcentajes generales y el pago mínimo (documento, sección 5.3).
 - Probar en un teléfono real con HTTPS, que el service worker necesita.

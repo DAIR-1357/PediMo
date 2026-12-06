@@ -10,14 +10,23 @@ const MAX_ENTREGAS = 50; // las más recientes; los totales cuentan todas
 async function leerCuenta(cliente, repartidorId) {
   const pedidos = await cliente.pedido.findMany({
     where: { repartidorId, estado: { in: ["ASIGNADO", "RECOGIDO", "ENTREGADO"] } },
-    select: { id: true, estado: true, montoComida: true, tarifaCliente: true, pagoRepartidor: true, comisionEnvio: true },
+    select: {
+      id: true,
+      estado: true,
+      montoComida: true,
+      pagadoAnticipado: true,
+      tarifaCliente: true,
+      pagoRepartidor: true,
+      comisionEnvio: true,
+    },
   });
   const entregas = await cliente.entregaEfectivo.findMany({ where: { repartidorId }, orderBy: { id: "desc" } });
   const cuenta = calcularCuentaRepartidor({
     pedidos: pedidos.map((p) => ({
       id: p.id,
       estado: p.estado,
-      montoComidaCentavos: aCentavos(p.montoComida),
+      // Con pago anticipado el repartidor no paga ni cobra la comida: no usa su capital.
+      montoComidaCentavos: p.pagadoAnticipado ? 0 : aCentavos(p.montoComida),
       tarifaClienteCentavos: aCentavos(p.tarifaCliente),
       pagoRepartidorCentavos: aCentavos(p.pagoRepartidor),
       comisionEnvioCentavos: aCentavos(p.comisionEnvio),

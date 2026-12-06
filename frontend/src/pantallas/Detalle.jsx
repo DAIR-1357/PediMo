@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 import { formatoPesos, textoEstado } from '../formato.js'
-import { accionesPermitidas } from '../repartidor/reglas.js'
+import { accionesPermitidas, pagoAlRestaurante } from '../repartidor/reglas.js'
 import { irA } from '../rutas.js'
 import FormularioMotivo from './FormularioMotivo.jsx'
 import { useAccion } from './useAccion.js'
@@ -84,12 +84,13 @@ export default function Detalle({ pedidoId, vista, acciones }) {
         </div>
         <dl className="montos">
           <dt>Pagas al restaurante</dt>
-          <dd>{formatoPesos(pedido.montoComidaCentavos)}</dd>
+          <dd>{formatoPesos(pagoAlRestaurante(pedido))}</dd>
           <dt>Cobras al cliente</dt>
           <dd>{formatoPesos(pedido.totalCobrarCentavos)}</dd>
           <dt>Tu ganancia</dt>
           <dd>{formatoPesos(pedido.pagoRepartidorCentavos)}</dd>
         </dl>
+        {pedido.pagadoAnticipado && <p className="nota">Comida ya pagada: cobra solo el envío.</p>}
       </article>
 
       {permitidas.avisarPlataforma && (
