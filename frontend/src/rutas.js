@@ -1,0 +1,31 @@
+// Navegación con hash, sin librería: funciona igual sin señal porque nunca pide otra página.
+
+import { useSyncExternalStore } from 'react'
+
+const PANTALLAS = ['pedidos', 'disponibles', 'cierre', 'configuracion']
+
+/** Función pura: '#/pedidos/7' → { pantalla: 'detalle', pedidoId: 7 }. Lo desconocido lleva a pedidos. */
+export function leerRuta(hash) {
+  const detalle = /^#\/pedidos\/([1-9]\d{0,9})$/.exec(hash)
+  if (detalle) return { pantalla: 'detalle', pedidoId: Number(detalle[1]) }
+  const nombre = /^#\/([a-z]+)$/.exec(hash)?.[1]
+  return { pantalla: PANTALLAS.includes(nombre) ? nombre : 'pedidos' }
+}
+
+/** Sin repartidor configurado, cualquier ruta lleva a configuración. */
+export function resolverRuta(hash, repartidorId) {
+  return repartidorId === null ? { pantalla: 'configuracion' } : leerRuta(hash)
+}
+
+function suscribir(avisar) {
+  window.addEventListener('hashchange', avisar)
+  return () => window.removeEventListener('hashchange', avisar)
+}
+
+export function useHash() {
+  return useSyncExternalStore(suscribir, () => window.location.hash)
+}
+
+export function irA(hash) {
+  window.location.hash = hash
+}

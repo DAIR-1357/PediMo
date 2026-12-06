@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {
+  accionesPermitidas, aCambioApi, construirVista, emparejarResultados, ErrorCambio, esperaReintentoMs, estadoEfectivo, prepararCambio,
+} from '../../src/repartidor/reglas.js'
+
+const pedido = { id: 1, estado: 'ASIGNADO', claveBloqueada: false }
+const recogido = { ...pedido, estado: 'RECOGIDO' }
+const enCola = (a, extra) => ({ pedidoId: 1, a, estado: 'PENDIENTE', ...extra })
+
+test('estadoEfectivo: aplica los pendientes en orden e ignora errores y otros pedidos', () => {
+  assert.equal(estadoEfectivo(pedido, []), 'ASIGNADO')
+  assert.equal(estadoEfectivo(pedido, [enCola('RECOGIDO'), enCola('ENTREGADO')]), 'ENTREGADO')
+  assert.equal(estadoEfectivo(pedido, [enCola('RECOGIDO', { estado: 'ERROR' }), enCola('RECOGIDO', { pedidoId: 9 })]), 'ASIGNADO')
+})
+
+test('prepararCambio: recoger y entregar sin señal, uno tras otro', () => {
+  assert.deepEqual(prepararCambio(pedido, [], { a: 'RECOGIDO' }), { pedidoId: 1, a: 'RECOGIDO' })
+  assert.deepEqual(prepararCambio(pedido, [enCola('RECOGIDO')], { a: 'ENTREGADO', claveEntrega: ' 0042 ' }), {
+    pedidoId: 1, a: 'ENTREGADO', claveEntrega: '0042',
+  })
+})
+
+test('prepararCambio: rechaza lo que el servidor rechazaría', () => {
+  const casos = [
+    [undefined, [], { a: 'RECOGIDO' }, /no está en este teléfono/],
+    [pedido, [], { a: 'ENTREGADO', claveEntrega: '1' }, /No se puede pasar/],
+    [pedido, [enCola('RECOGIDO')], { a: 'RECOGIDO' }, /No se puede pasar/],
+    [recogido, [], { a: 'ENTREGADO', claveEntrega: ' ' }, /Falta la clave/],
+    [{ ...recogido, claveBloqueada: true }, [], { a: 'ENTREGADO', claveEntrega: '1' }, /avisa a la plataforma/],
+    [pedido, [], { a: 'CANCELADO', motivo: ' ' }, /requiere motivo/],
+    [pedido, [], { a: 'CANCELADO', motivo: 'x'.repeat(501) }, /máximo 500/],
+  ]
+  for (const [p, cola, datos, mensaje] of casos) {
+    assert.throws(() => prepararCambio(p, cola, datos), (e) => e instanceof ErrorCambio && mensaje.test(e.message))
+  }
+})
+
+test('prepararCambio: la clave solo se guarda al entregar', () => {
+  assert.equal('claveEntrega' in prepararCambio(pedido, [], { a: 'RECOGIDO', claveEntrega: '1' }), false)
+  assert.equal('claveEntrega' in prepararCambio(pedido, [], { a: 'CANCELADO', motivo: 'cerrado', claveEntrega: '1' }), false)
+})
+
+test('aCambioApi: solo los campos que espera el servidor', () => {
+  const c = { orden: 7, repartidorId: 2, estado: 'PENDIENTE', idCambio: 'x', pedidoId: 1, a: 'ENTREGADO', claveEntrega: '0042', horaTelefono: 'h' }
+  assert.deepEqual(JSON.parse(JSON.stringify(aCambioApi(c))), { idCambio: 'x', pedidoId: 1, a: 'ENTREGADO', claveEntrega: '0042', horaTelefono: 'h' })
+})
+
+test('emparejarResultados: sin resultado reconocible, el cambio no se resuelve', () => {
+  const lote = ['a', 'b', 'c'].map((idCambio) => ({ idCambio }))
+  const pares = emparejarResultados(lote, [{ idCambio: 'c', resultado: 'RECHAZADO' }, { idCambio: 'a', resultado: 'APLICADO' }, { idCambio: 'b', resultado: 'OTRO' }, null])
+  assert.deepEqual(pares.map((p) => p.cambio.idCambio), ['a', 'c'])
+})
+
+test('construirVista: estado efectivo, marca por enviar y ninguna clave', () => {
+  const vista = construirVista({ pedidos: [recogido], cola: [enCola('ENTREGADO', { claveEntrega: '0042' })], rechazos: [], ultimaSincronizacion: 'f' })
+  assert.equal(vista.pedidos[0].estado, 'ENTREGADO')
+  assert.equal(vista.pedidos[0].porEnviar, true)
+  assert.equal(JSON.stringify(vista).includes('0042'), false)
+})
+
+test('esperaReintentoMs: crece y se detiene en 60 s', () => {
+  assert.deepEqual([1, 2, 3, 6, 50].map(esperaReintentoMs), [2000, 4000, 8000, 60000, 60000])
+})
+
+test('accionesPermitidas: con la clave bloqueada avisa a la plataforma y no ofrece entregar', () => {
+  assert.deepEqual(accionesPermitidas(pedido), { recoger: true, entregar: false, cancelar: true, avisarPlataforma: false })
+  assert.deepEqual(accionesPermitidas(recogido), { recoger: false, entregar: true, cancelar: true, avisarPlataforma: false })
+  assert.deepEqual(accionesPermitidas({ ...recogido, claveBloqueada: true }), {
+    recoger: false, entregar: false, cancelar: true, avisarPlataforma: true,
+  })
+  assert.deepEqual(accionesPermitidas({ ...recogido, estado: 'ENTREGADO' }), {
+    recoger: false, entregar: false, cancelar: false, avisarPlataforma: false,
+  })
+})
