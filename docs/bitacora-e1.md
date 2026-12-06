@@ -120,3 +120,52 @@ Bloque 3 (Cierre, service worker y recorrido):
 - Pruebas: 41 en `npm test`, 21 en `npm run test:integracion` (contando los casos y las 3 pruebas que los agrupan) y 108 en el backend.
 
 Pendiente de probar: un teléfono real. Fuera de localhost, el service worker necesita HTTPS.
+
+# Bitácora — Entregable 3 (pantalla del restaurante)
+
+## 3a: registro de pedidos (backend)
+
+- Migración `registro_restaurante`: `idRegistro` (opcional, único) y `pagadoAnticipado` (false por defecto) en Pedido. Aplicada en `pedimo_test` y en `pedimo`, donde también faltaban `clave_entrega` y `razon_cambio` (E2).
+- backend/src/rutas/restaurante.js: `GET /menu`, `POST /pedidos`, `GET /pedidos?dia=` y `GET /pedidos/:id`. Los precios salen del menú y la comisión, del porcentaje pactado con el restaurante.
+- backend/src/middleware/identificarRestaurante.js: encabezado `X-Restaurante-Id`, temporal y solo para desarrollo.
+- backend/src/claveEntrega.js genera 4 dígitos al registrar. La clave solo sale en el detalle del restaurante dueño.
+- Un `idRegistro` repetido devuelve el pedido guardado, sin crear otro.
+
+## 3b: cancelación, ventas, corte y reclamos (backend)
+
+- backend/src/estadosRestaurante.js: cancela solo desde PENDIENTE o ASIGNADO, con motivo, bloqueo de fila y Auditoría. El restaurante no puede devolver.
+- backend/src/calculos/corte.js: solo ENTREGADO suma comisión. PENDIENTE, ASIGNADO y RECOGIDO van en "en curso"; CANCELADO y DEVUELTO, en "cancelados".
+- backend/src/semana.js: semana de lunes a domingo en hora de México y plazo de pago el martes.
+- Rutas: `POST /pedidos/:id/cancelar`, `GET /ventas?dia=`, `GET /corte?semana=` (lunes) y `GET /reclamos`.
+- Si existe un Corte, se muestran sus montos guardados; si no, un estimado que no se guarda.
+- `Corte.comisionTotal` (antes `montoTotal`) es la comisión antes de descuentos. E4 debe guardarla así. Se renombró solo en Prisma, con `@map("montoTotal")`: la columna no cambia y no hay migración.
+- Un reclamo aprobado sin corte se descuenta en la semana en que se creó o, si ya tiene corte, en la siguiente sin corte. E4 debe usar la misma regla (`semanaDeDescuento`).
+- Pruebas: 144 en el backend al cerrar 3b.
+
+## 3c: pantallas del restaurante (frontend)
+
+- Rutas en `#/restaurante/...`: pedidos, pedidos/:id, nuevo, ventas, reclamos y configuracion. Sin id guardado, todas abren la configuración, que es temporal.
+- frontend/src/pantallas/restaurante/ (pantallas) y frontend/src/restaurante/ (identidad, api, registro, textos y useConsulta). App.jsx elige entre repartidor y restaurante según la ruta. Las pantallas y la cola del repartidor no cambiaron.
+- Ruta nueva en el backend: `POST /pedidos/cotizar` calcula los montos sin guardar, con el mismo cálculo que el registro. El frontend no calcula montos.
+- Nuevo pedido necesita señal y no usa cola. Si se pierde la respuesta al confirmar, solo deja repetir el mismo envío (mismo `idRegistro`), que no duplica.
+- La clave solo aparece en el detalle y mientras el pedido está en curso.
+- `pagadoAnticipado` no se puede marcar ni se muestra. Si un pedido ya lo tiene, el detalle solo avisa que la transferencia debe devolverse fuera del sistema.
+- test/integracion/restaurante.integracion.test.js: recorrido en Edge, en 13 pasos, contra el backend real en `pedimo_test`.
+
+## Cierre de E3: día del pedido
+
+- Motivo: un pedido agregado a una semana que ya tiene corte guardado no se cobraría.
+- Día futuro: 400. Hoy o ayer: se acepta siempre. Antes de ayer: solo si su semana (lunes a domingo) no tiene Corte; si lo tiene, 409 con el lunes de esa semana. Todo en hora de México.
+- La decisión es una función pura, `razonDiaRechazado` en backend/src/semana.js, que recibe la fecha actual. Aplica igual en `POST /pedidos` y en `POST /pedidos/cotizar`, que ahora exige `dia`.
+- Reintentar un `idRegistro` ya guardado devuelve el pedido aunque su semana ya tenga corte.
+- Nuevo pedido muestra el mensaje del servidor y conserva lo escrito.
+- Pruebas al cerrar E3: 153 en el backend; en el frontend, 48 en `npm test` y 35 en `npm run test:integracion`.
+
+## Pendientes de E3
+
+- E4: saldo a favor cuando los descuentos superan la comisión. Hoy se paga $0 y el saldo solo se muestra; falta definir si pasa al corte siguiente.
+- E4: alta de restaurantes y menú. Mientras tanto, `node prisma/menuPrueba.js` (en backend/) crea "Taquería de prueba" con 5 productos; borrarla antes del piloto.
+- E4: hoy y ayer se aceptan aunque su semana ya tenga corte (por ejemplo, el lunes se puede registrar un pedido del domingo). Para que esos pedidos se cobren, E4 debe generar el corte cuando termine el lunes o pasar al corte siguiente los entregados sin `corteId`.
+- Definir qué cubre `pagadoAnticipado`. El repartidor todavía ve el total completo por cobrar y su cierre lo cuenta.
+- Antes del piloto: reemplazar `X-Restaurante-Id` por PIN o token (frontend/src/restaurante/identidad.js y backend/src/middleware/identificarRestaurante.js).
+- Probar en un teléfono real.
