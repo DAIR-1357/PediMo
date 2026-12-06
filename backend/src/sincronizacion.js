@@ -125,9 +125,9 @@ async function revisarClave(tx, pedido, claveRecibida, repartidorId) {
   return { razon: RAZON_CLAVE_INCORRECTA, pedido: actualizado };
 }
 
-/** Copia serializable para Auditoría (Decimal → texto, Date → ISO). */
-function aJson(objeto) {
-  return JSON.parse(JSON.stringify(objeto));
+/** Copia serializable para Auditoría (Decimal → texto, Date → ISO), sin la clave de entrega. */
+function aJson(pedido) {
+  return JSON.parse(JSON.stringify({ ...pedido, claveEntrega: undefined }));
 }
 
 /**

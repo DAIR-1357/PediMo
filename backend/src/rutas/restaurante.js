@@ -3,6 +3,7 @@
 
 const express = require("express");
 const { identificarRestaurante } = require("../middleware/identificarRestaurante");
+const { ID_MAXIMO, ErrorEntrada, fechaISO, leerDia, leerId, leerTexto } = require("../entrada");
 const { cargarParametros } = require("../configuracion");
 const { generarClaveEntrega } = require("../claveEntrega");
 const { cancelarPedido, ErrorEstadoPedido } = require("../estadosRestaurante");
@@ -13,7 +14,6 @@ const { resumirPedidos, aplicarDescuentos, calcularCorte } = require("../calculo
 const { ErrorFueraDeCobertura } = require("../calculos/tarifas");
 const { aCentavos, aPesos, escalarEntero } = require("../calculos/dinero");
 
-const ID_MAXIMO = 2147483647; // Int de PostgreSQL
 const MAX_PRODUCTOS = 50;
 const MAX_CANTIDAD = 100;
 const MONTO_MAXIMO_CENTAVOS = 9_999_999_999; // Decimal(10,2)
@@ -23,42 +23,6 @@ const AVISO_ANTICIPADO = "la transferencia debe devolverse fuera del sistema";
 const INCLUIR_PRODUCTOS = {
   productos: { include: { producto: { select: { nombre: true } } }, orderBy: { id: "asc" } },
 };
-
-class ErrorEntrada extends Error {
-  constructor(mensaje, status = 400, datos = {}) {
-    super(mensaje);
-    this.status = status;
-    this.datos = datos; // campos extra de la respuesta
-  }
-}
-
-function fechaISO(fecha) {
-  return fecha.toISOString().slice(0, 10);
-}
-
-function leerDia(texto) {
-  if (typeof texto !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(texto)) {
-    throw new ErrorEntrada("El día debe tener formato AAAA-MM-DD");
-  }
-  const fecha = new Date(`${texto}T00:00:00.000Z`);
-  if (Number.isNaN(fecha.getTime()) || fechaISO(fecha) !== texto) throw new ErrorEntrada(`Fecha inválida: ${texto}`);
-  return fecha;
-}
-
-function leerIdPedido(texto) {
-  if (!/^[1-9]\d{0,9}$/.test(texto) || Number(texto) > ID_MAXIMO) {
-    throw new ErrorEntrada("El id del pedido debe ser un entero positivo");
-  }
-  return Number(texto);
-}
-
-function leerTexto(valor, nombre, maximo) {
-  const texto = typeof valor === "string" ? valor.trim() : "";
-  if (texto === "") throw new ErrorEntrada(`Falta ${nombre}`);
-  // PostgreSQL no acepta el carácter nulo en textos.
-  if (texto.length > maximo || texto.includes("\0")) throw new ErrorEntrada(`Es inválido o muy largo: ${nombre}`);
-  return texto;
-}
 
 /** Máximo 2 decimales, igual que la columna: la tarifa cobrada corresponde a la distancia guardada. */
 function leerDistancia(valor) {
@@ -333,7 +297,7 @@ function crearRutasRestaurante(prisma, { ahora }) {
   router.get("/pedidos/:id", async (req, res, next) => {
     try {
       const pedido = await prisma.pedido.findFirst({
-        where: { id: leerIdPedido(req.params.id), restauranteId: req.restaurante.id },
+        where: { id: leerId(req.params.id, "del pedido"), restauranteId: req.restaurante.id },
         include: INCLUIR_PRODUCTOS,
       });
       if (!pedido) throw new ErrorEntrada("Pedido no encontrado", 404);
@@ -346,7 +310,7 @@ function crearRutasRestaurante(prisma, { ahora }) {
 
   router.post("/pedidos/:id/cancelar", async (req, res, next) => {
     try {
-      const pedidoId = leerIdPedido(req.params.id);
+      const pedidoId = leerId(req.params.id, "del pedido");
       const motivo = leerTexto(req.body?.motivo, "el motivo de la cancelación", 300);
       const restauranteId = req.restaurante.id;
 

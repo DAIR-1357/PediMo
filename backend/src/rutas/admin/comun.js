@@ -1,0 +1,62 @@
+// Piezas compartidas por las rutas del administrador.
+
+const { ErrorEntrada, leerTexto } = require("../../entrada");
+const { porcentajeABasePuntos, aPesos } = require("../../calculos/dinero");
+
+const USUARIO = "administrador"; // una sola identidad hasta tener inicio de sesión
+const ESTADOS_ALTA = ["ACTIVO", "SUSPENDIDO", "BAJA"];
+const MONTO_MAXIMO_CENTAVOS = 9_999_999_999; // Decimal(10,2)
+
+function leerCentavos(valor, nombre) {
+  if (!Number.isSafeInteger(valor) || valor <= 0 || valor > MONTO_MAXIMO_CENTAVOS) {
+    throw new ErrorEntrada(`${nombre} debe ser un entero de centavos mayor que 0`);
+  }
+  return valor;
+}
+
+/** Devuelve el porcentaje como texto para un campo Decimal(5,2). */
+function leerPorcentaje(valor, nombre) {
+  let puntosBase;
+  try {
+    puntosBase = porcentajeABasePuntos(valor);
+  } catch {
+    throw new ErrorEntrada(`${nombre} debe ser un número con máximo 2 decimales`);
+  }
+  if (puntosBase < 0 || puntosBase > 10000) throw new ErrorEntrada(`${nombre} debe estar entre 0 y 100`);
+  return aPesos(puntosBase); // mismo formato con 2 decimales
+}
+
+/** Aplica cada lector solo a los campos presentes en el cuerpo. */
+function leerCambios(cuerpo, lectores) {
+  const presentes = Object.keys(lectores).filter((campo) => cuerpo?.[campo] !== undefined);
+  if (presentes.length === 0) throw new ErrorEntrada("No hay datos que cambiar");
+  return Object.assign({}, ...presentes.map((campo) => lectores[campo](cuerpo[campo])));
+}
+
+function leerCambioEstado(cuerpo) {
+  const estado = cuerpo?.estado;
+  if (!ESTADOS_ALTA.includes(estado)) throw new ErrorEntrada(`estado debe ser ${ESTADOS_ALTA.join(", ")}`);
+  const motivo = estado === "ACTIVO" && cuerpo.motivo === undefined ? null : leerTexto(cuerpo.motivo, "el motivo", 300);
+  return { estado, motivo };
+}
+
+/** Quien llama pasa valores ya presentados: sin claveEntrega ni INE. */
+function auditar(tx, { entidad, entidadId, accion, valorAnterior, valorNuevo }) {
+  return tx.auditoria.create({
+    data: { entidad, entidadId: String(entidadId), accion, valorAnterior, valorNuevo, usuario: USUARIO },
+  });
+}
+
+/** Evita que dos peticiones iguales a la vez (doble toque) pasen la revisión de duplicados. Dura la transacción. */
+async function bloquearRecurso(tx, recurso) {
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`pedimo:${recurso}`}))::text AS bloqueo`;
+}
+
+module.exports = {
+  leerCentavos,
+  leerPorcentaje,
+  leerCambios,
+  leerCambioEstado,
+  auditar,
+  bloquearRecurso,
+};

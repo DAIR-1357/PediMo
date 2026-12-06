@@ -156,6 +156,37 @@ describe("rutas /api/repartidor en pedimo_test", () => {
     assert.equal(auditoria[0].valorAnterior.estado, "PENDIENTE");
   });
 
+  /** Auditoría debe tener `registros` filas y ninguna con la clave de entrega. */
+  async function verificarAuditoriaSinClave(registros) {
+    const auditoria = await prisma.auditoria.findMany();
+    assert.equal(auditoria.length, registros);
+    const texto = JSON.stringify(auditoria);
+    assert.ok(!texto.includes(CLAVE_PRUEBA) && !texto.includes("claveEntrega"), "la clave está en Auditoría");
+  }
+
+  test("tomar no guarda la clave de entrega en Auditoría", async () => {
+    await limpiarTablas(prisma);
+    const { repartidor, disponibles } = await escenario({ pendientes: 1 });
+    const r = await pedir(`/pedidos/${disponibles[0].id}/tomar`, { repartidorId: repartidor.id, metodo: "POST" });
+    assert.equal(r.status, 200);
+    await verificarAuditoriaSinClave(1);
+  });
+
+  test("recoger, entregar y cancelar no guardan la clave de entrega en Auditoría", async () => {
+    await limpiarTablas(prisma);
+    const { repartidor, asignados } = await escenario({ activos: 2 });
+    const horaTelefono = "2026-11-25T18:00:00Z";
+    const cambios = [
+      { idCambio: "sin-clave-1", pedidoId: asignados[0].id, a: "RECOGIDO", horaTelefono },
+      { idCambio: "sin-clave-2", pedidoId: asignados[0].id, a: "ENTREGADO", claveEntrega: CLAVE_PRUEBA, horaTelefono },
+      { idCambio: "sin-clave-3", pedidoId: asignados[1].id, a: "CANCELADO", motivo: "Cliente no responde", horaTelefono },
+    ];
+    const r = await pedir("/sincronizar", { repartidorId: repartidor.id, metodo: "POST", cuerpo: { cambios } });
+    const { resultados } = await r.json();
+    assert.deepEqual(resultados.map((x) => x.resultado), ["APLICADO", "APLICADO", "APLICADO"]);
+    await verificarAuditoriaSinClave(3);
+  });
+
   test("tomar con 2 pedidos activos: 409 y el pedido sigue PENDIENTE", async () => {
     await limpiarTablas(prisma);
     const { repartidor, disponibles } = await escenario({ activos: 2, pendientes: 1 });

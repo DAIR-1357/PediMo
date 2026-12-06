@@ -1,0 +1,42 @@
+// Lectura y validación de datos de entrada, compartida por las rutas del restaurante y del administrador.
+
+const ID_MAXIMO = 2147483647; // Int de PostgreSQL
+
+class ErrorEntrada extends Error {
+  constructor(mensaje, status = 400, datos = {}) {
+    super(mensaje);
+    this.status = status;
+    this.datos = datos; // campos extra de la respuesta
+  }
+}
+
+function fechaISO(fecha) {
+  return fecha.toISOString().slice(0, 10);
+}
+
+function leerDia(texto) {
+  if (typeof texto !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(texto)) {
+    throw new ErrorEntrada("El día debe tener formato AAAA-MM-DD");
+  }
+  const fecha = new Date(`${texto}T00:00:00.000Z`);
+  if (Number.isNaN(fecha.getTime()) || fechaISO(fecha) !== texto) throw new ErrorEntrada(`Fecha inválida: ${texto}`);
+  return fecha;
+}
+
+/** @param {string} de a quién pertenece el id, para el mensaje: "del pedido" */
+function leerId(texto, de) {
+  if (!/^[1-9]\d{0,9}$/.test(texto) || Number(texto) > ID_MAXIMO) {
+    throw new ErrorEntrada(`El id ${de} debe ser un entero positivo`);
+  }
+  return Number(texto);
+}
+
+function leerTexto(valor, nombre, maximo) {
+  const texto = typeof valor === "string" ? valor.trim() : "";
+  if (texto === "") throw new ErrorEntrada(`Falta ${nombre}`);
+  // PostgreSQL no acepta el carácter nulo en textos.
+  if (texto.length > maximo || texto.includes("\0")) throw new ErrorEntrada(`Es inválido o muy largo: ${nombre}`);
+  return texto;
+}
+
+module.exports = { ID_MAXIMO, ErrorEntrada, fechaISO, leerDia, leerId, leerTexto };

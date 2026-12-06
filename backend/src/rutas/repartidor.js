@@ -178,8 +178,8 @@ function crearRutasRepartidor(prisma) {
             entidad: "Pedido",
             entidadId: String(pedidoId),
             accion: "CAMBIO_ESTADO PENDIENTE → ASIGNADO",
-            valorAnterior: JSON.parse(JSON.stringify(anterior)),
-            valorNuevo: JSON.parse(JSON.stringify({ ...pedido, restaurante: undefined })),
+            valorAnterior: JSON.parse(JSON.stringify({ ...anterior, claveEntrega: undefined })),
+            valorNuevo: JSON.parse(JSON.stringify({ ...pedido, restaurante: undefined, claveEntrega: undefined })),
             usuario: `repartidor:${repartidorId}`,
           },
         });

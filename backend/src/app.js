@@ -2,6 +2,7 @@
 
 const express = require("express");
 const cors = require("cors");
+const { crearRutasAdmin } = require("./rutas/admin");
 const { crearRutasRepartidor } = require("./rutas/repartidor");
 const { crearRutasRestaurante } = require("./rutas/restaurante");
 
@@ -23,6 +24,7 @@ function crearApp(prisma, { ahora = () => new Date() } = {}) {
 
   app.use("/api/repartidor", crearRutasRepartidor(prisma));
   app.use("/api/restaurante", crearRutasRestaurante(prisma, { ahora }));
+  app.use("/api/admin", crearRutasAdmin(prisma, { ahora }));
 
   // JSON mal formado y errores no atendidos por las rutas.
   // eslint-disable-next-line no-unused-vars
