@@ -1,4 +1,4 @@
-const { test, describe, before, after, beforeEach, afterEach } = require("node:test");
+const { test, describe, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const { leerIne } = require("../../src/ine");
 const { crearApp } = require("../../src/app");
@@ -7,6 +7,7 @@ const {
   verificarBase,
   verificarParalelismo,
   limpiarTablas,
+  autorizar,
   crearPedidoEjemplo,
   crearPedido,
   CLAVE_PRUEBA,
@@ -18,7 +19,6 @@ describe("rutas /api/repartidor en pedimo_test", () => {
   let prisma;
   let servidor;
   let base;
-  let entornoOriginal;
 
   before(async () => {
     prisma = crearClientePrueba();
@@ -33,24 +33,11 @@ describe("rutas /api/repartidor en pedimo_test", () => {
     if (prisma) await prisma.$disconnect();
   });
 
-  // Cada prueba fija su entorno y se restaura al final.
-  beforeEach(() => {
-    entornoOriginal = { NODE_ENV: process.env.NODE_ENV, PEDIMO_ID_POR_ENCABEZADO: process.env.PEDIMO_ID_POR_ENCABEZADO };
-    process.env.NODE_ENV = "test";
-    process.env.PEDIMO_ID_POR_ENCABEZADO = "true";
-  });
-  afterEach(() => {
-    for (const [clave, valor] of Object.entries(entornoOriginal)) {
-      if (valor === undefined) delete process.env[clave];
-      else process.env[clave] = valor;
-    }
-  });
-
-  const pedir = (ruta, { repartidorId, metodo = "GET", cuerpo } = {}) =>
+  const pedir = async (ruta, { repartidorId, metodo = "GET", cuerpo } = {}) =>
     fetch(`${base}${ruta}`, {
       method: metodo,
       headers: {
-        ...(repartidorId !== undefined ? { "X-Repartidor-Id": String(repartidorId) } : {}),
+        ...(repartidorId !== undefined ? await autorizar(prisma, "REPARTIDOR", repartidorId) : {}),
         ...(cuerpo !== undefined ? { "Content-Type": "application/json" } : {}),
       },
       body: cuerpo !== undefined ? JSON.stringify(cuerpo) : undefined,
@@ -70,39 +57,15 @@ describe("rutas /api/repartidor en pedimo_test", () => {
 
   // --- Identificación ---
 
-  test("401 sin encabezado X-Repartidor-Id", async () => {
-    await limpiarTablas(prisma);
-    const r = await pedir("/pedidos");
-    assert.equal(r.status, 401);
-    const cuerpo = await r.json();
-    assert.equal(cuerpo.ok, false);
-    assert.match(cuerpo.error, /X-Repartidor-Id/);
-  });
-
-  test("401 con NODE_ENV=production aunque llegue el encabezado", async () => {
+  test("401 sin sesión en todas las rutas; 403 si está suspendido", async () => {
     await limpiarTablas(prisma);
     const { repartidor } = await escenario();
-    process.env.NODE_ENV = "production";
-    for (const ruta of ["/pedidos", "/pedidos/disponibles", `/cierre?dia=${DIA}`]) {
-      const r = await pedir(ruta, { repartidorId: repartidor.id });
+    const rutas = [["/pedidos"], ["/pedidos/disponibles"], [`/cierre?dia=${DIA}`], ["/pedidos/1/tomar", "POST"], ["/sincronizar", "POST"]];
+    for (const [ruta, metodo] of rutas) {
+      const r = await pedir(ruta, { metodo });
       assert.equal(r.status, 401, ruta);
+      assert.equal((await r.json()).ok, false);
     }
-    const r = await pedir("/pedidos/1/tomar", { repartidorId: repartidor.id, metodo: "POST" });
-    assert.equal(r.status, 401);
-  });
-
-  test("401 si PEDIMO_ID_POR_ENCABEZADO no es true", async () => {
-    await limpiarTablas(prisma);
-    const { repartidor } = await escenario();
-    delete process.env.PEDIMO_ID_POR_ENCABEZADO;
-    assert.equal((await pedir("/pedidos", { repartidorId: repartidor.id })).status, 401);
-  });
-
-  test("401 con id inválido o inexistente; 403 si está suspendido", async () => {
-    await limpiarTablas(prisma);
-    const { repartidor } = await escenario();
-    assert.equal((await pedir("/pedidos", { repartidorId: "abc" })).status, 401);
-    assert.equal((await pedir("/pedidos", { repartidorId: 999999 })).status, 401);
     await prisma.repartidor.update({ where: { id: repartidor.id }, data: { estado: "SUSPENDIDO" } });
     assert.equal((await pedir("/pedidos", { repartidorId: repartidor.id })).status, 403);
   });

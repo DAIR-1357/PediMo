@@ -1,4 +1,4 @@
-const { test, describe, before, after, beforeEach, afterEach } = require("node:test");
+const { test, describe, before, after, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const { crearApp } = require("../../src/app");
 const { aplicarCambio } = require("../../src/sincronizacion");
@@ -7,6 +7,7 @@ const {
   verificarBase,
   verificarParalelismo,
   limpiarTablas,
+  autorizar,
   crearPedidoEjemplo,
   crearPedido,
   CLAVE_PRUEBA,
@@ -21,7 +22,6 @@ describe("cancelación, ventas, corte y reclamos del restaurante en pedimo_test"
   let prisma;
   let servidor;
   let base;
-  let entornoOriginal;
   let a; // id del restaurante A
   let b;
   let repartidorId;
@@ -40,9 +40,6 @@ describe("cancelación, ventas, corte y reclamos del restaurante en pedimo_test"
   });
 
   beforeEach(async () => {
-    entornoOriginal = { NODE_ENV: process.env.NODE_ENV, PEDIMO_ID_POR_ENCABEZADO: process.env.PEDIMO_ID_POR_ENCABEZADO };
-    process.env.NODE_ENV = "test";
-    process.env.PEDIMO_ID_POR_ENCABEZADO = "true";
     await limpiarTablas(prisma);
     // El pedido de ejemplo queda en 2026-11-25, fuera de las semanas que se prueban.
     const ejemplo = await crearPedidoEjemplo(prisma);
@@ -50,18 +47,12 @@ describe("cancelación, ventas, corte y reclamos del restaurante en pedimo_test"
     repartidorId = ejemplo.repartidor.id;
     b = (await prisma.restaurante.create({ data: { nombre: "Otra fonda", direccion: "Centro 2", contacto: "555-0009" } })).id;
   });
-  afterEach(() => {
-    for (const [clave, valor] of Object.entries(entornoOriginal)) {
-      if (valor === undefined) delete process.env[clave];
-      else process.env[clave] = valor;
-    }
-  });
 
   async function pedir(ruta, restauranteId, cuerpo) {
     const r = await fetch(`${base}${ruta}`, {
       method: cuerpo === undefined ? "GET" : "POST",
       headers: {
-        "X-Restaurante-Id": String(restauranteId),
+        ...(await autorizar(prisma, "RESTAURANTE", restauranteId)),
         ...(cuerpo !== undefined ? { "Content-Type": "application/json" } : {}),
       },
       body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo),
@@ -290,7 +281,7 @@ describe("cancelación, ventas, corte y reclamos del restaurante en pedimo_test"
       creadoEn: `${LUNES}T18:00:00.000Z`,
     }]);
 
-    const r = await fetch(`${base}/reclamos`, { method: "POST", headers: { "X-Restaurante-Id": String(a) } });
+    const r = await fetch(`${base}/reclamos`, { method: "POST", headers: await autorizar(prisma, "RESTAURANTE", a) });
     assert.equal(r.status, 404);
     assert.equal(await prisma.reclamo.count(), 2);
   });

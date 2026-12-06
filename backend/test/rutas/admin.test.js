@@ -1,6 +1,5 @@
-const { test, describe, before, after, beforeEach, afterEach } = require("node:test");
+const { test, describe, before, after, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
-const crypto = require("node:crypto");
 const { crearApp } = require("../../src/app");
 const { sembrar, TARIFAS } = require("../../prisma/seed");
 const {
@@ -8,20 +7,18 @@ const {
   verificarBase,
   verificarParalelismo,
   limpiarTablas,
+  autorizar,
   crearPedidoEjemplo,
   crearPedido,
   CLAVE_PRUEBA,
 } = require("../ayudantes/baseDatos");
 
-const TOKEN = crypto.randomBytes(32).toString("hex");
 const INE = "ABCDEF12345678XY99";
-const VARIABLES = ["NODE_ENV", "PEDIMO_ID_POR_ENCABEZADO", "PEDIMO_ADMIN_TOKEN"];
 
 describe("rutas /api/admin en pedimo_test", () => {
   let prisma;
   let servidor;
   let base;
-  let entornoOriginal;
 
   /** Deja solo las tarifas del documento, sin el historial que crean estas pruebas. */
   async function restaurarTarifas() {
@@ -47,18 +44,8 @@ describe("rutas /api/admin en pedimo_test", () => {
   });
 
   beforeEach(async () => {
-    entornoOriginal = VARIABLES.map((v) => [v, process.env[v]]);
-    process.env.NODE_ENV = "test";
-    process.env.PEDIMO_ID_POR_ENCABEZADO = "true";
-    process.env.PEDIMO_ADMIN_TOKEN = TOKEN;
     await limpiarTablas(prisma);
     await restaurarTarifas();
-  });
-  afterEach(() => {
-    for (const [clave, valor] of entornoOriginal) {
-      if (valor === undefined) delete process.env[clave];
-      else process.env[clave] = valor;
-    }
   });
 
   async function llamar(metodo, ruta, cuerpo, encabezados = {}) {
@@ -70,7 +57,7 @@ describe("rutas /api/admin en pedimo_test", () => {
     const texto = await r.text();
     return { status: r.status, texto, datos: JSON.parse(texto), encabezados: r.headers };
   }
-  const admin = (metodo, ruta, cuerpo) => llamar(metodo, `/admin${ruta}`, cuerpo, { "X-Admin-Token": TOKEN });
+  const admin = async (metodo, ruta, cuerpo) => llamar(metodo, `/admin${ruta}`, cuerpo, await autorizar(prisma, "ADMINISTRADOR"));
 
   const altaRestaurante = (cambios = {}) =>
     admin("POST", "/restaurantes", { nombre: "Fonda Lupita", direccion: "Centro 5", contacto: "555-0101", ...cambios });
@@ -79,28 +66,15 @@ describe("rutas /api/admin en pedimo_test", () => {
 
   // --- Acceso ---
 
-  test("401 sin token, con token incorrecto, sin configurar, corto o en producción", async () => {
-    const pedir = (token) => llamar("GET", "/admin/restaurantes", undefined, token ? { "X-Admin-Token": token } : {});
+  test("401 sin sesión; 403 con la de un restaurante o repartidor; con la del administrador, sin caché", async () => {
+    const { restaurante, repartidor } = await crearPedidoEjemplo(prisma);
+    const pedir = (encabezados) => llamar("GET", "/admin/restaurantes", undefined, encabezados);
     assert.equal((await pedir()).status, 401);
-    assert.equal((await pedir("x".repeat(64))).status, 401);
-    const bien = await pedir(TOKEN);
+    assert.equal((await pedir(await autorizar(prisma, "RESTAURANTE", restaurante.id))).status, 403);
+    assert.equal((await pedir(await autorizar(prisma, "REPARTIDOR", repartidor.id))).status, 403);
+    const bien = await pedir(await autorizar(prisma, "ADMINISTRADOR"));
     assert.equal(bien.status, 200);
     assert.equal(bien.encabezados.get("cache-control"), "no-store");
-
-    delete process.env.PEDIMO_ADMIN_TOKEN;
-    assert.equal((await pedir(TOKEN)).status, 401);
-    process.env.PEDIMO_ADMIN_TOKEN = "corto";
-    assert.equal((await pedir("corto")).status, 401);
-    process.env.PEDIMO_ADMIN_TOKEN = TOKEN;
-    process.env.NODE_ENV = "production";
-    assert.equal((await pedir(TOKEN)).status, 401);
-  });
-
-  test("los encabezados de restaurante y repartidor no abren el panel", async () => {
-    const { restaurante, repartidor } = await crearPedidoEjemplo(prisma);
-    for (const e of [{ "X-Restaurante-Id": String(restaurante.id) }, { "X-Repartidor-Id": String(repartidor.id) }]) {
-      assert.equal((await llamar("GET", "/admin/pedidos?dia=2026-11-25", undefined, e)).status, 401);
-    }
   });
 
   // --- Restaurantes ---
@@ -149,7 +123,7 @@ describe("rutas /api/admin en pedimo_test", () => {
   test("suspender restaurante pide motivo, le cierra el acceso e informa los pedidos en curso", async () => {
     const { restaurante } = await crearPedidoEjemplo(prisma);
     const estado = (cuerpo) => admin("POST", `/restaurantes/${restaurante.id}/estado`, cuerpo);
-    const menu = () => llamar("GET", "/restaurante/menu", undefined, { "X-Restaurante-Id": String(restaurante.id) });
+    const menu = async () => llamar("GET", "/restaurante/menu", undefined, await autorizar(prisma, "RESTAURANTE", restaurante.id));
 
     assert.equal((await estado({ estado: "SUSPENDIDO" })).status, 400);
     assert.equal((await estado({ estado: "OTRO", motivo: "x" })).status, 400);
@@ -171,7 +145,7 @@ describe("rutas /api/admin en pedimo_test", () => {
   test("menú: alta, edición y desactivación se reflejan en el menú del restaurante", async () => {
     const { id } = (await altaRestaurante()).datos.restaurante;
     const menu = async () =>
-      (await llamar("GET", "/restaurante/menu", undefined, { "X-Restaurante-Id": String(id) })).datos.productos;
+      (await llamar("GET", "/restaurante/menu", undefined, await autorizar(prisma, "RESTAURANTE", id))).datos.productos;
 
     const alta = await admin("POST", `/restaurantes/${id}/menu`, { nombre: "Guisado", precioCentavos: 12550 });
     assert.equal(alta.status, 201);
@@ -255,7 +229,7 @@ describe("rutas /api/admin en pedimo_test", () => {
     assert.equal((await prisma.repartidor.findUnique({ where: { id: repartidor.id } })).estado, "ACTIVO");
     await prisma.pedido.update({ where: { id: pedido.id }, data: { estado: "ENTREGADO" } });
     assert.equal((await suspender()).datos.repartidor.estado, "SUSPENDIDO");
-    const r = await llamar("GET", "/repartidor/pedidos", undefined, { "X-Repartidor-Id": String(repartidor.id) });
+    const r = await llamar("GET", "/repartidor/pedidos", undefined, await autorizar(prisma, "REPARTIDOR", repartidor.id));
     assert.equal(r.status, 403);
   });
 
@@ -274,7 +248,7 @@ describe("rutas /api/admin en pedimo_test", () => {
     const dia = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Mexico_City" }).format(new Date());
     const cotizar = async () =>
       (await llamar("POST", "/restaurante/pedidos/cotizar", { dia, distanciaKm: "2", productos: [{ productoId: producto.id, cantidad: 1 }] },
-        { "X-Restaurante-Id": String(id) })).datos;
+        await autorizar(prisma, "RESTAURANTE", id))).datos;
     assert.equal((await cotizar()).totalClienteCentavos, 33000);
 
     // Cambia 2 km a $32, quita 4.5 km y agrega 5 km; en desorden.
@@ -344,7 +318,7 @@ describe("rutas /api/admin en pedimo_test", () => {
     const entregar = async (claveEntrega) => {
       n += 1;
       const cambio = { idCambio: `c-${n}`, pedidoId: pedido.id, a: "ENTREGADO", claveEntrega, horaTelefono: "2026-11-25T18:00:00Z" };
-      const r = await llamar("POST", "/repartidor/sincronizar", { cambios: [cambio] }, { "X-Repartidor-Id": String(repartidor.id) });
+      const r = await llamar("POST", "/repartidor/sincronizar", { cambios: [cambio] }, await autorizar(prisma, "REPARTIDOR", repartidor.id));
       return r.datos.resultados[0].resultado;
     };
     const desbloquear = () => admin("POST", `/pedidos/${pedido.id}/desbloquear`);

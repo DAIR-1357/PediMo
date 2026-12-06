@@ -128,9 +128,6 @@ export async function conServidores(t, flujo, { produccion = false } = {}) {
         DATABASE_URL,
         PORT: String(PUERTO_API),
         NODE_ENV: 'test',
-        // Accesos temporales apagados: las pantallas solo entran con su sesión.
-        PEDIMO_ID_POR_ENCABEZADO: 'false',
-        PEDIMO_ADMIN_TOKEN: '',
         PEDIMO_CLAVE_INE: ayudantes.CLAVE_INE_PRUEBA,
       }
       const backend = arrancar('Backend', ['index.js'], BACKEND, env)

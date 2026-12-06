@@ -1,6 +1,5 @@
-const { test, describe, before, after, beforeEach, afterEach } = require("node:test");
+const { test, describe, before, after, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
-const crypto = require("node:crypto");
 const { crearApp } = require("../../src/app");
 const { aplicarCambio } = require("../../src/sincronizacion");
 const {
@@ -8,13 +7,12 @@ const {
   verificarBase,
   verificarParalelismo,
   limpiarTablas,
+  autorizar,
   crearPedidoEjemplo,
   crearPedido,
   CLAVE_PRUEBA,
 } = require("../ayudantes/baseDatos");
 
-const TOKEN = crypto.randomBytes(32).toString("hex");
-const VARIABLES = ["NODE_ENV", "PEDIMO_ID_POR_ENCABEZADO", "PEDIMO_ADMIN_TOKEN"];
 const [S1, S2, S3, S4] = ["2026-11-02", "2026-11-09", "2026-11-16", "2026-11-23"]; // lunes
 /** Mediodía en México de un día. */
 const mediodia = (dia) => new Date(`${dia}T18:00:00Z`);
@@ -23,7 +21,6 @@ describe("cortes y reclamos en /api/admin, en pedimo_test", () => {
   let prisma;
   let servidor;
   let base;
-  let entornoOriginal;
   let ahora;
   let a; // id del restaurante
   let repartidorId;
@@ -43,21 +40,11 @@ describe("cortes y reclamos en /api/admin, en pedimo_test", () => {
   });
 
   beforeEach(async () => {
-    entornoOriginal = VARIABLES.map((v) => [v, process.env[v]]);
-    process.env.NODE_ENV = "test";
-    process.env.PEDIMO_ID_POR_ENCABEZADO = "true";
-    process.env.PEDIMO_ADMIN_TOKEN = TOKEN;
     await limpiarTablas(prisma);
     const ejemplo = await crearPedidoEjemplo(prisma); // queda PENDIENTE el 2026-11-25
     a = ejemplo.restaurante.id;
     repartidorId = ejemplo.repartidor.id;
     ahora = mediodia("2026-11-30"); // las semanas S1 a S4 ya terminaron
-  });
-  afterEach(() => {
-    for (const [clave, valor] of entornoOriginal) {
-      if (valor === undefined) delete process.env[clave];
-      else process.env[clave] = valor;
-    }
   });
 
   async function llamar(metodo, ruta, cuerpo, encabezados) {
@@ -69,10 +56,10 @@ describe("cortes y reclamos en /api/admin, en pedimo_test", () => {
     const texto = await r.text();
     return { status: r.status, texto, datos: JSON.parse(texto) };
   }
-  const admin = (metodo, ruta, cuerpo) => llamar(metodo, `/admin${ruta}`, cuerpo, { "X-Admin-Token": TOKEN });
+  const admin = async (metodo, ruta, cuerpo) => llamar(metodo, `/admin${ruta}`, cuerpo, await autorizar(prisma, "ADMINISTRADOR"));
   const generar = (semana, restauranteId = a) => admin("POST", "/cortes", { restauranteId, semana });
   const verComoRestaurante = async (semana, id = a) =>
-    (await llamar("GET", `/restaurante/corte?semana=${semana}`, undefined, { "X-Restaurante-Id": String(id) })).datos;
+    (await llamar("GET", `/restaurante/corte?semana=${semana}`, undefined, await autorizar(prisma, "RESTAURANTE", id))).datos;
 
   /** Pedido de $300 a 2 km: comisión $30 y total $330. */
   const entregado = (dia, restauranteId = a) => crearPedido(prisma, { restauranteId, repartidorId, estado: "ENTREGADO", dia });

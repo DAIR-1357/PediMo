@@ -3,7 +3,7 @@
 const { ErrorEntrada, leerTexto } = require("../../entrada");
 const { porcentajeABasePuntos, aPesos } = require("../../calculos/dinero");
 
-const USUARIO = "administrador"; // una sola identidad hasta tener inicio de sesión
+const USUARIO = "administrador"; // hay un solo administrador
 const ESTADOS_ALTA = ["ACTIVO", "SUSPENDIDO", "BAJA"];
 const MONTO_MAXIMO_CENTAVOS = 9_999_999_999; // Decimal(10,2)
 

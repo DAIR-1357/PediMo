@@ -3,6 +3,7 @@
 const assert = require("node:assert/strict");
 const { PrismaClient } = require("@prisma/client");
 const { leerIne } = require("../../src/ine");
+const { generarToken, resumirToken } = require("../../src/sesiones");
 const { urlBasePrueba, BASE_PRUEBA, POOL_MINIMO } = require("./entornoPrueba");
 
 // Texto distintivo para poder buscarlo en los cuerpos de respuesta.
@@ -47,8 +48,37 @@ async function verificarParalelismo(prisma) {
 
 async function limpiarTablas(prisma) {
   await verificarBase(prisma);
+  sesiones.clear();
   const lista = TABLAS.map((t) => `"${t}"`).join(", ");
   await prisma.$executeRawUnsafe(`TRUNCATE TABLE ${lista} RESTART IDENTITY CASCADE`);
+}
+
+/** Encabezados por dueño. Guarda la promesa: dos peticiones a la vez comparten la sesión. Se vacía con las tablas. */
+const sesiones = new Map();
+
+/**
+ * Encabezado Authorization con una sesión creada directo en la base, sin PIN. No vence con el reloj de ninguna prueba.
+ * El inicio de sesión real se prueba en rutas/sesion.test.js.
+ * @param rol "REPARTIDOR" | "RESTAURANTE" | "ADMINISTRADOR" (sin id)
+ */
+function autorizar(prisma, rol, id) {
+  const llave = `${rol}:${id}`;
+  if (!sesiones.has(llave)) sesiones.set(llave, crearSesionDirecta(prisma, rol, id));
+  return sesiones.get(llave);
+}
+
+async function crearSesionDirecta(prisma, rol, id) {
+  const dueno = { REPARTIDOR: { repartidorId: id }, RESTAURANTE: { restauranteId: id }, ADMINISTRADOR: {} }[rol];
+  const token = generarToken();
+  await prisma.credencial.create({
+    data: {
+      rol,
+      ...dueno,
+      secretoHash: "sin PIN",
+      sesiones: { create: { tokenHash: resumirToken(token), expiraEn: new Date("2100-01-01") } },
+    },
+  });
+  return { Authorization: `Bearer ${token}` };
 }
 
 /** Crea restaurante, repartidor y un pedido del ejemplo ($300 a 2 km). */
@@ -92,4 +122,14 @@ async function crearPedido(
   });
 }
 
-module.exports = { crearClientePrueba, verificarBase, verificarParalelismo, limpiarTablas, crearPedidoEjemplo, crearPedido, CLAVE_PRUEBA, CLAVE_INE_PRUEBA };
+module.exports = {
+  crearClientePrueba,
+  verificarBase,
+  verificarParalelismo,
+  limpiarTablas,
+  autorizar,
+  crearPedidoEjemplo,
+  crearPedido,
+  CLAVE_PRUEBA,
+  CLAVE_INE_PRUEBA,
+};

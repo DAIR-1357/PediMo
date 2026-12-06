@@ -247,7 +247,7 @@ model Auditoria {
   accion        String
   valorAnterior Json?
   valorNuevo    Json?
-  usuario       String // Sin tabla de usuarios hasta tener autenticación
+  usuario       String // "administrador", "repartidor:<id>" o "restaurante:<id>"
   fecha         DateTime @default(now())
 
   @@index([entidad, entidadId])

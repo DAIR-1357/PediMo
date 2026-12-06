@@ -250,10 +250,13 @@ Nota: el capital usado de la cuenta del repartidor es provisional hasta 3d, porq
 - Sin migración y sin cambios en backend/src/calculos/. La comisión del restaurante y los cortes siguen igual.
 - Pruebas: 217 en el backend; en el frontend, 69 en `npm test` y 54 en `npm run test:integracion`.
 
-## Autenticación: credenciales y sesiones (en curso)
+## Autenticación: credenciales y sesiones
 
 - Migración `20261206230000_credenciales_y_sesiones`: tablas `credenciales` y `sesiones`.
 - Las llaves de `credenciales` usan ON DELETE RESTRICT: antes de borrar un repartidor o un restaurante hay que borrar su credencial. Al borrar la credencial se borran sus sesiones (CASCADE). Aplica también al borrar los datos de prueba de `pedimo`.
+
+- Se retiraron los accesos temporales: `X-Repartidor-Id`, `X-Restaurante-Id`, `X-Admin-Token` y las variables `PEDIMO_ID_POR_ENCABEZADO` y `PEDIMO_ADMIN_TOKEN`. La única entrada es `Authorization: Bearer` con una sesión iniciada con PIN o contraseña. Las notas anteriores que los mencionan quedan como historial.
+- Primer uso de una base: `npm run crear-admin` en backend/ y después "Generar PIN" en el detalle de cada repartidor y restaurante.
 
 ### Teléfono perdido o robado
 
@@ -272,11 +275,15 @@ Al cerrar la sesión de un repartidor, los pedidos se borran del teléfono si la
 - Sin `PEDIMO_CLAVE_INE` (mínimo 32 caracteres) el servidor no arranca. Si se pierde o cambia, hay que volver a capturar todas las INE: guardar una copia fuera del equipo y separada de los respaldos.
 - Las filas anteriores quedan con `ineHash` = `RECAPTURAR-<id>` hasta que el administrador vuelva a escribir su INE. Mientras tanto no se detecta si está repetida.
 
+## Riesgos aceptados para el piloto
+
+- Un teléfono perdido conserva los datos ya descargados (nombre, teléfono y dirección de los clientes de los pedidos activos, y los cambios por enviar con su clave de entrega). Generar un PIN nuevo le quita el acceso al servidor, pero no borra esos datos: siguen en el teléfono hasta cerrar la sesión ahí con la cola vacía o borrar los datos de la app.
+- Para reducirlo, el repartidor debe tener bloqueo de pantalla y cerrar sesión al terminar el turno, con señal y sin cambios por enviar.
+
 ## Pendientes antes del piloto
 
 - Decidir si la comida pagada por anticipado genera comisión del restaurante. Hoy la genera igual que las demás.
 - El pago anticipado solo se puede marcar por la API: la pantalla del restaurante no lo ofrece.
-- Reemplazar los accesos temporales: `X-Repartidor-Id`, `X-Restaurante-Id` y `PEDIMO_ADMIN_TOKEN` (encabezado `X-Admin-Token`).
 - Límite de intentos por IP en el inicio de sesión del administrador (`POST /api/sesion/admin`). El bloqueo es por credencial: cualquiera puede impedir que entre con 5 fallos cada 15 minutos.
   - Decidir antes cómo se obtiene la IP detrás del proxy del hosting (`trust proxy` de Express). Sin configurarlo, todos comparten la IP del proxy y el límite los bloquearía juntos; si se confía de más en `X-Forwarded-For`, se puede falsificar para evadirlo.
 - Editar los porcentajes generales y el pago mínimo (documento, sección 5.3).

@@ -1,5 +1,4 @@
 // Inicio de sesión, PIN, bloqueo y Authorization: Bearer, sobre pedimo_test.
-// Los accesos temporales están apagados salvo donde se prueban.
 
 const { test, describe, before, beforeEach, after, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
@@ -272,9 +271,7 @@ describe("inicio de sesión", () => {
     const deBeto = await crearPedido(prisma, { restauranteId: restaurante.id, repartidorId: beto.id, estado: "ASIGNADO" });
     const token = await tokenDe(entrar("REPARTIDOR", ana.id));
 
-    // Aun con el acceso temporal encendido, el token manda sobre el encabezado.
-    process.env.NODE_ENV = "test";
-    process.env.PEDIMO_ID_POR_ENCABEZADO = "true";
+    // Cuenta la sesión, no el número que mande el cliente.
     const encabezados = { "X-Repartidor-Id": String(beto.id) };
     const r = await llamar("GET", "/repartidor/pedidos", { token, encabezados });
     assert.deepEqual(r.datos.pedidos.map((p) => p.id), [deAna.id]);
@@ -288,7 +285,7 @@ describe("inicio de sesión", () => {
     assert.equal((await prisma.pedido.findUnique({ where: { id: deBeto.id } })).estado, "ASIGNADO");
   });
 
-  test("un token inválido no cae al acceso temporal", async () => {
+  test("los encabezados de identificación anteriores dan 401 aunque sus variables estén definidas", async () => {
     process.env.NODE_ENV = "test";
     process.env.PEDIMO_ID_POR_ENCABEZADO = "true";
     process.env.PEDIMO_ADMIN_TOKEN = "t".repeat(32);
@@ -297,10 +294,48 @@ describe("inicio de sesión", () => {
       ["/restaurante/menu", { "X-Restaurante-Id": String(restaurante.id) }],
       ["/admin/repartidores", { "X-Admin-Token": "t".repeat(32) }],
     ];
+    const obtenidos = [];
     for (const [ruta, encabezados] of casos) {
-      assert.equal((await llamar("GET", ruta, { encabezados })).status, 200, ruta); // temporal, como hasta ahora
+      obtenidos.push([ruta, (await llamar("GET", ruta, { encabezados })).status]);
       assert.equal((await llamar("GET", ruta, { encabezados, token: "x".repeat(43) })).status, 401, ruta);
     }
+    assert.deepEqual(obtenidos, casos.map(([ruta]) => [ruta, 401]));
+  });
+
+  test("los encabezados anteriores no abren ninguna ruta: en producción, sin variables, con token corto ni de otro rol", async () => {
+    const pedido = await crearPedido(prisma, { restauranteId: restaurante.id });
+    const rutas = [
+      ["GET", "/repartidor/pedidos"],
+      ["GET", "/repartidor/pedidos/disponibles"],
+      ["GET", "/repartidor/cierre?dia=2026-11-25"],
+      ["POST", `/repartidor/pedidos/${pedido.id}/tomar`],
+      ["GET", "/restaurante/menu"],
+      ["GET", "/admin/repartidores"],
+      ["GET", "/admin/pedidos?dia=2026-11-25"],
+    ];
+    for (const entorno of ["production", "test"]) {
+      for (const tokenAdmin of ["t".repeat(32), "corto", undefined]) {
+        process.env.NODE_ENV = entorno;
+        if (tokenAdmin === undefined) {
+          delete process.env.PEDIMO_ID_POR_ENCABEZADO;
+          delete process.env.PEDIMO_ADMIN_TOKEN;
+        } else {
+          process.env.PEDIMO_ID_POR_ENCABEZADO = "true";
+          process.env.PEDIMO_ADMIN_TOKEN = tokenAdmin;
+        }
+        // Los tres juntos en cada ruta: basta con que una acepte cualquiera, propio o de otro rol, para que falle.
+        const encabezados = {
+          "X-Repartidor-Id": String(ana.id),
+          "X-Restaurante-Id": String(restaurante.id),
+          "X-Admin-Token": tokenAdmin ?? "t".repeat(32),
+        };
+        for (const [metodo, ruta] of rutas) {
+          const { status } = await llamar(metodo, ruta, { encabezados });
+          assert.equal(status, 401, `${metodo} ${ruta} con NODE_ENV=${entorno} y token ${tokenAdmin}`);
+        }
+      }
+    }
+    assert.equal((await prisma.pedido.findUnique({ where: { id: pedido.id } })).estado, "PENDIENTE");
   });
 
   test("DELETE /sesion cierra solo la sesión actual", async () => {

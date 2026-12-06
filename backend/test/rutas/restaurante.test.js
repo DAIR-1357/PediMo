@@ -1,8 +1,8 @@
-const { test, describe, before, after, beforeEach, afterEach } = require("node:test");
+const { test, describe, before, after, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const { crearApp } = require("../../src/app");
 const { sembrar } = require("../../prisma/seed");
-const { crearClientePrueba, verificarBase, verificarParalelismo, limpiarTablas } = require("../ayudantes/baseDatos");
+const { crearClientePrueba, verificarBase, verificarParalelismo, limpiarTablas, autorizar } = require("../ayudantes/baseDatos");
 
 const DIA = "2026-12-04";
 
@@ -10,7 +10,6 @@ describe("rutas /api/restaurante en pedimo_test", () => {
   let prisma;
   let servidor;
   let base;
-  let entornoOriginal;
   let a; // restaurante con { id, guisado, refresco, inactivo }
   let b;
   let ahora; // reloj del servidor en cada prueba
@@ -41,26 +40,17 @@ describe("rutas /api/restaurante en pedimo_test", () => {
   }
 
   beforeEach(async () => {
-    entornoOriginal = { NODE_ENV: process.env.NODE_ENV, PEDIMO_ID_POR_ENCABEZADO: process.env.PEDIMO_ID_POR_ENCABEZADO };
-    process.env.NODE_ENV = "test";
-    process.env.PEDIMO_ID_POR_ENCABEZADO = "true";
     ahora = new Date("2026-12-04T18:00:00Z"); // viernes a mediodía en México
     await limpiarTablas(prisma);
     a = await crearRestaurante("A");
     b = await crearRestaurante("B");
-  });
-  afterEach(() => {
-    for (const [clave, valor] of Object.entries(entornoOriginal)) {
-      if (valor === undefined) delete process.env[clave];
-      else process.env[clave] = valor;
-    }
   });
 
   async function pedir(ruta, restauranteId, cuerpo) {
     const r = await fetch(`${base}${ruta}`, {
       method: cuerpo === undefined ? "GET" : "POST",
       headers: {
-        ...(restauranteId !== undefined ? { "X-Restaurante-Id": String(restauranteId) } : {}),
+        ...(restauranteId !== undefined ? await autorizar(prisma, "RESTAURANTE", restauranteId) : {}),
         ...(cuerpo !== undefined ? { "Content-Type": "application/json" } : {}),
       },
       body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo),
@@ -86,19 +76,12 @@ describe("rutas /api/restaurante en pedimo_test", () => {
 
   // --- Identificación ---
 
-  test("401 sin encabezado, con id inválido o inexistente; 403 si está suspendido", async () => {
-    for (const id of [undefined, "abc", 999999, 9999999999]) assert.equal((await pedir("/menu", id)).status, 401);
+  test("401 sin sesión; 403 si está suspendido", async () => {
+    assert.equal((await pedir("/menu")).status, 401);
+    assert.equal((await pedir("/pedidos", undefined, registro(a))).status, 401);
     await prisma.restaurante.update({ where: { id: a.id }, data: { estado: "SUSPENDIDO" } });
     assert.equal((await pedir("/menu", a.id)).status, 403);
     assert.equal((await pedir("/pedidos", a.id, registro(a))).status, 403);
-  });
-
-  test("401 en producción o sin PEDIMO_ID_POR_ENCABEZADO, aunque llegue el encabezado", async () => {
-    process.env.NODE_ENV = "production";
-    assert.equal((await pedir("/menu", a.id)).status, 401);
-    process.env.NODE_ENV = "test";
-    delete process.env.PEDIMO_ID_POR_ENCABEZADO;
-    assert.equal((await pedir("/menu", a.id)).status, 401);
   });
 
   // --- Menú ---

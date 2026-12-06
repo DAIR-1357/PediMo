@@ -1,6 +1,5 @@
-const { test, describe, before, after, beforeEach, afterEach } = require("node:test");
+const { test, describe, before, after, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
-const crypto = require("node:crypto");
 const { crearApp } = require("../../src/app");
 const { leerIne } = require("../../src/ine");
 const {
@@ -8,19 +7,17 @@ const {
   verificarBase,
   verificarParalelismo,
   limpiarTablas,
+  autorizar,
   crearPedidoEjemplo,
   crearPedido,
 } = require("../ayudantes/baseDatos");
 
-const TOKEN = crypto.randomBytes(32).toString("hex");
-const VARIABLES = ["NODE_ENV", "PEDIMO_ADMIN_TOKEN"];
 const DIA = "2026-11-25";
 
 describe("cuentas, entregas y reportes en /api/admin, en pedimo_test", () => {
   let prisma;
   let servidor;
   let base;
-  let entornoOriginal;
   let restauranteId;
   let repartidorId;
 
@@ -40,25 +37,16 @@ describe("cuentas, entregas y reportes en /api/admin, en pedimo_test", () => {
 
   // Cada prueba empieza con el ejemplo del documento ENTREGADO: el repartidor gana $27 y debe entregar $3.
   beforeEach(async () => {
-    entornoOriginal = VARIABLES.map((v) => [v, process.env[v]]);
-    process.env.NODE_ENV = "test";
-    process.env.PEDIMO_ADMIN_TOKEN = TOKEN;
     await limpiarTablas(prisma);
     const ejemplo = await crearPedidoEjemplo(prisma, { estado: "ENTREGADO", asignado: true });
     restauranteId = ejemplo.restaurante.id;
     repartidorId = ejemplo.repartidor.id;
   });
-  afterEach(() => {
-    for (const [clave, valor] of entornoOriginal) {
-      if (valor === undefined) delete process.env[clave];
-      else process.env[clave] = valor;
-    }
-  });
 
-  async function admin(metodo, ruta, cuerpo, token = TOKEN) {
+  async function admin(metodo, ruta, cuerpo, autorizacion) {
     const r = await fetch(`${base}${ruta}`, {
       method: metodo,
-      headers: { "X-Admin-Token": token, ...(cuerpo !== undefined ? { "Content-Type": "application/json" } : {}) },
+      headers: { ...(autorizacion ?? (await autorizar(prisma, "ADMINISTRADOR"))), ...(cuerpo !== undefined ? { "Content-Type": "application/json" } : {}) },
       body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo),
     });
     const texto = await r.text();
@@ -70,8 +58,8 @@ describe("cuentas, entregas y reportes en /api/admin, en pedimo_test", () => {
   const pedido = (estado, dia = DIA) => crearPedido(prisma, { restauranteId, repartidorId, estado, dia });
   const otroRepartidor = () => prisma.repartidor.create({ data: { nombre: "Otro", telefono: "1", ...leerIne("OTRA00000000000000") } });
 
-  test("401 sin token válido", async () => {
-    const malo = "x".repeat(64);
+  test("401 sin una sesión válida", async () => {
+    const malo = { Authorization: `Bearer ${"x".repeat(43)}` };
     assert.equal((await admin("GET", `/repartidores/${repartidorId}/cuenta`, undefined, malo)).status, 401);
     assert.equal((await admin("POST", `/repartidores/${repartidorId}/entregas`, { idRegistro: "e", montoCentavos: 100 }, malo)).status, 401);
     assert.equal((await admin("GET", `/reportes?desde=${DIA}&hasta=${DIA}`, undefined, malo)).status, 401);
