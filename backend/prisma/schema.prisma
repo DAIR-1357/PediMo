@@ -109,6 +109,9 @@ model Pedido {
   comisionRestaurante Decimal              @db.Decimal(10, 2)
   estado              EstadoPedido         @default(PENDIENTE)
   motivoCancelacion   String?
+  // Id generado por el restaurante al registrar: un doble toque o un reintento no duplica el pedido.
+  idRegistro          String?              @unique
+  pagadoAnticipado    Boolean              @default(false)
   creadoEn            DateTime             @default(now())
   actualizadoEn       DateTime             @updatedAt
   productos           PedidoProducto[]
@@ -181,7 +184,8 @@ model Corte {
   restaurante   Restaurante @relation(fields: [restauranteId], references: [id])
   periodoInicio DateTime    @db.Date
   periodoFin    DateTime    @db.Date
-  montoTotal    Decimal     @db.Decimal(10, 2)
+  // Comisión de la semana antes de descuentos. La columna conserva su nombre original.
+  comisionTotal Decimal     @map("montoTotal") @db.Decimal(10, 2)
   descuentos    Decimal     @default(0) @db.Decimal(10, 2)
   fechaPago     DateTime?
   estado        EstadoCorte @default(PENDIENTE)

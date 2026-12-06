@@ -3,8 +3,10 @@
 const express = require("express");
 const cors = require("cors");
 const { crearRutasRepartidor } = require("./rutas/repartidor");
+const { crearRutasRestaurante } = require("./rutas/restaurante");
 
-function crearApp(prisma) {
+/** ahora: reloj del servidor; las pruebas pasan uno fijo. */
+function crearApp(prisma, { ahora = () => new Date() } = {}) {
   const app = express();
 
   app.use(cors());
@@ -20,8 +22,9 @@ function crearApp(prisma) {
   });
 
   app.use("/api/repartidor", crearRutasRepartidor(prisma));
+  app.use("/api/restaurante", crearRutasRestaurante(prisma, { ahora }));
 
-  // JSON mal formado fuera de las rutas del repartidor.
+  // JSON mal formado y errores no atendidos por las rutas.
   // eslint-disable-next-line no-unused-vars
   app.use((error, req, res, next) => {
     if (error && error.type === "entity.parse.failed") return res.status(400).json({ ok: false, error: "JSON inválido" });
