@@ -1,0 +1,61 @@
+import { useCallback, useEffect, useState } from 'react'
+import { formatoPesos } from '../formato.js'
+import { irA } from '../rutas.js'
+import { useAccion } from './useAccion.js'
+
+export default function Disponibles({ estado, acciones }) {
+  const [pedidos, setPedidos] = useState(null)
+  const [errorCarga, setErrorCarga] = useState(null)
+  const { ocupado, error, ejecutar } = useAccion()
+  const { sinConexion } = estado
+
+  const cargar = useCallback(
+    () =>
+      acciones.obtenerDisponibles().then(
+        (lista) => {
+          setPedidos(lista)
+          setErrorCarga(null)
+        },
+        (e) => setErrorCarga(e.message),
+      ),
+    [acciones],
+  )
+
+  // Al abrir la pantalla y al recuperar señal.
+  useEffect(() => {
+    if (!sinConexion) cargar()
+  }, [sinConexion, cargar])
+
+  async function tomar(pedidoId) {
+    if (await ejecutar(() => acciones.tomarPedido(pedidoId))) irA('#/pedidos')
+  }
+
+  return (
+    <>
+      {sinConexion && <p className="nota">Para ver y tomar pedidos nuevos necesitas señal.</p>}
+      {error && <p className="aviso aviso-error" role="alert">{error}</p>}
+      {errorCarga && !sinConexion && <p className="aviso aviso-error" role="alert">{errorCarga}</p>}
+      <button type="button" className="boton boton-secundario" disabled={sinConexion} onClick={cargar}>
+        Actualizar lista
+      </button>
+
+      {pedidos?.length === 0 && <p className="vacio">No hay pedidos disponibles por ahora.</p>}
+      {pedidos?.map((p) => (
+        <article key={p.id} className="tarjeta">
+          <h2>Pedido {p.id}</h2>
+          <p>Recoger en {p.restaurante.nombre}, {p.restaurante.direccion}</p>
+          <p>Entregar en {p.clienteDireccion} ({p.distanciaKm} km)</p>
+          <dl className="montos">
+            <dt>Pagas al restaurante</dt>
+            <dd>{formatoPesos(p.montoComidaCentavos)}</dd>
+            <dt>Tu ganancia</dt>
+            <dd>{formatoPesos(p.pagoRepartidorCentavos)}</dd>
+          </dl>
+          <button type="button" className="boton" disabled={ocupado || sinConexion} onClick={() => tomar(p.id)}>
+            Tomar pedido {p.id}
+          </button>
+        </article>
+      ))}
+    </>
+  )
+}

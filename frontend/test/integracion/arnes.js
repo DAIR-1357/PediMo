@@ -1,0 +1,138 @@
+// Arnés de integración: arranca el backend real (3100) sobre pedimo_test y Vite (5174), y los detiene al terminar.
+// No correr al mismo tiempo que npm test del backend: ambos limpian las tablas de pedimo_test.
+
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { createRequire } from 'node:module'
+import net from 'node:net'
+import process from 'node:process'
+import { setTimeout as pausa } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
+
+const require = createRequire(import.meta.url)
+const FRONTEND = fileURLToPath(new URL('../../', import.meta.url))
+const BACKEND = fileURLToPath(new URL('../../../backend/', import.meta.url))
+const PUERTO_API = 3100
+const PUERTO_VITE = 5174
+export const URL_API = `http://127.0.0.1:${PUERTO_API}`
+export const URL_VITE = `http://127.0.0.1:${PUERTO_VITE}`
+const ESPERA_MS = 15_000
+
+function responde(puerto, host) {
+  return new Promise((resolve) => {
+    const s = net.connect({ port: puerto, host, timeout: 1000 })
+    const fin = (valor) => { s.destroy(); resolve(valor) }
+    s.once('connect', () => fin(true)).once('error', () => fin(false)).once('timeout', () => fin(false))
+  })
+}
+
+async function puertosOcupados() {
+  const ocupados = []
+  for (const puerto of [PUERTO_API, PUERTO_VITE]) {
+    if ((await responde(puerto, '127.0.0.1')) || (await responde(puerto, '::1'))) ocupados.push(puerto)
+  }
+  return ocupados
+}
+
+/** Arranca node directamente, sin npm ni shell, para que kill() detenga al servidor y no a un intermediario. */
+function arrancar(nombre, args, cwd, env) {
+  const hijo = spawn(process.execPath, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] })
+  const proceso = { nombre, hijo, log: '', terminado: false }
+  hijo.stdout.on('data', (d) => { proceso.log += d })
+  hijo.stderr.on('data', (d) => { proceso.log += d })
+  hijo.once('error', (e) => { proceso.log += e.message; proceso.terminado = true })
+  hijo.once('exit', () => { proceso.terminado = true })
+  process.once('exit', () => hijo.kill()) // por si la prueba se interrumpe
+  return proceso
+}
+
+async function esperar(proceso, url, listo) {
+  const limite = Date.now() + ESPERA_MS
+  while (Date.now() < limite && !proceso.terminado) {
+    try {
+      const r = await fetch(url, { signal: AbortSignal.timeout(2000) })
+      if (await listo(r)) return
+    } catch {
+      // Todavía no acepta conexiones.
+    }
+    await pausa(150)
+  }
+  // El log nunca debe mostrar la cadena de conexión.
+  const log = proceso.log.replace(/postgres(ql)?:\/\/\S+/g, '[URL oculta]')
+  throw new Error(`${proceso.nombre} no respondió en ${url}. Log:\n${log || '(vacío)'}`)
+}
+
+async function detener({ hijo, terminado }) {
+  if (terminado) return
+  const salida = once(hijo, 'exit')
+  hijo.kill()
+  await salida
+}
+
+/**
+ * Ejecuta flujo(prisma, ayudantes, servidores) con los dos servidores arriba. Siempre los detiene y limpia las tablas.
+ * Con produccion = true sirve el build (vite build y vite preview) en lugar del servidor de desarrollo.
+ * servidores.apagar() y servidores.encender() permiten cortar la red de verdad a media prueba.
+ */
+export async function conServidores(t, flujo, { produccion = false } = {}) {
+  // Carga .env.test y lanza si no apunta a pedimo_test. Va antes de arrancar cualquier cosa.
+  const { urlBasePrueba } = require('../../../backend/test/ayudantes/entornoPrueba.js')
+  const DATABASE_URL = urlBasePrueba()
+  // Si ya hubiera un servidor en el puerto, la prueba hablaría con él y no con el suyo.
+  assert.deepEqual(await puertosOcupados(), [], 'Puertos ocupados antes de empezar')
+
+  const ayudantes = require('../../../backend/test/ayudantes/baseDatos.js')
+  const prisma = ayudantes.crearClientePrueba()
+  let procesos = []
+  const problemas = []
+  let fallo = null
+  try {
+    await ayudantes.limpiarTablas(prisma)
+
+    // El proxy de Vite apunta a este backend y no al de desarrollo (3000).
+    const envVite = { ...process.env, PEDIMO_PROXY_API: URL_API }
+    for (const variable of ['DATABASE_URL', 'NODE_ENV', 'VITE_API_URL']) delete envVite[variable]
+    const VITE = 'node_modules/vite/bin/vite.js'
+
+    if (produccion) {
+      const build = arrancar('Build', [VITE, 'build'], FRONTEND, envVite)
+      const [codigo] = await once(build.hijo, 'exit')
+      assert.equal(codigo, 0, `Falló vite build:\n${build.log}`)
+    }
+
+    const encender = async () => {
+      const env = { ...process.env, DATABASE_URL, PORT: String(PUERTO_API), NODE_ENV: 'test', PEDIMO_ID_POR_ENCABEZADO: 'true' }
+      const backend = arrancar('Backend', ['index.js'], BACKEND, env)
+      procesos.push(backend)
+      await esperar(backend, `${URL_API}/api/health`, async (r) => r.ok && (await r.json()).ok === true)
+
+      const puerto = ['--host', '127.0.0.1', '--port', String(PUERTO_VITE), '--strictPort']
+      const vite = arrancar('Vite', [VITE, ...(produccion ? ['preview'] : []), ...puerto], FRONTEND, envVite)
+      procesos.push(vite)
+      await esperar(vite, `${URL_VITE}/`, (r) => r.status === 200)
+    }
+    const apagar = async () => {
+      for (const proceso of procesos) await detener(proceso)
+      procesos = []
+      assert.deepEqual(await puertosOcupados(), [], 'Los servidores siguen respondiendo')
+    }
+
+    await encender()
+    t.diagnostic(`Servidores arriba: backend ${PUERTO_API}, Vite ${PUERTO_VITE}${produccion ? ' (build)' : ''}`)
+    await flujo(prisma, ayudantes, { encender, apagar })
+  } catch (error) {
+    fallo = error
+  } finally {
+    // Cada paso se intenta aunque falle el anterior, y sin tapar el error original.
+    const intentar = (paso) => paso().catch((e) => problemas.push(e.message))
+    for (const proceso of procesos) await intentar(() => detener(proceso))
+    await intentar(async () => assert.deepEqual(await puertosOcupados(), [], 'Puertos ocupados al terminar'))
+    await intentar(() => ayudantes.limpiarTablas(prisma))
+    await intentar(() => prisma.$disconnect())
+  }
+  for (const p of problemas) t.diagnostic(`Limpieza: ${p}`)
+  if (fallo) throw fallo
+  assert.deepEqual(problemas, [])
+  t.diagnostic(`Servidores detenidos y puertos ${PUERTO_API} y ${PUERTO_VITE} libres`)
+}
