@@ -1,16 +1,18 @@
 import { useId, useRef, useState } from 'react'
+import { useBloqueo } from './bloqueo.js'
 import { useAccion } from './useAccion.js'
 
 /** Botón que pide un motivo escrito y una confirmación antes de actuar. */
 export default function FormularioMotivo({ textoAbrir, pregunta, textoConfirmar, alConfirmar }) {
   const [abierto, setAbierto] = useState(false)
   const { ocupado, error, ejecutar } = useAccion()
+  const bloqueado = useBloqueo()
   const campo = useRef(null)
   const id = useId()
 
   if (!abierto) {
     return (
-      <button type="button" className="boton boton-peligro" onClick={() => setAbierto(true)}>
+      <button type="button" className="boton boton-peligro" disabled={bloqueado} onClick={() => setAbierto(true)}>
         {textoAbrir}
       </button>
     )
@@ -29,7 +31,7 @@ export default function FormularioMotivo({ textoAbrir, pregunta, textoConfirmar,
       {error && <p className="texto-error" role="alert">{error}</p>}
       <div className="botones">
         <button type="button" className="boton boton-secundario" onClick={() => setAbierto(false)}>Volver</button>
-        <button type="submit" className="boton boton-peligro" disabled={ocupado}>{textoConfirmar}</button>
+        <button type="submit" className="boton boton-peligro" disabled={ocupado || bloqueado}>{textoConfirmar}</button>
       </div>
     </form>
   )

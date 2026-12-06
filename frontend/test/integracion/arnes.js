@@ -3,6 +3,7 @@
 
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import { createRequire } from 'node:module'
 import net from 'node:net'
@@ -18,6 +19,8 @@ const PUERTO_VITE = 5174
 export const URL_API = `http://127.0.0.1:${PUERTO_API}`
 export const URL_VITE = `http://127.0.0.1:${PUERTO_VITE}`
 const ESPERA_MS = 15_000
+/** Token del panel solo para esta corrida; no usa el de .env. */
+export const TOKEN_ADMIN = randomBytes(32).toString('hex')
 
 function responde(puerto, host) {
   return new Promise((resolve) => {
@@ -102,7 +105,14 @@ export async function conServidores(t, flujo, { produccion = false } = {}) {
     }
 
     const encender = async () => {
-      const env = { ...process.env, DATABASE_URL, PORT: String(PUERTO_API), NODE_ENV: 'test', PEDIMO_ID_POR_ENCABEZADO: 'true' }
+      const env = {
+        ...process.env,
+        DATABASE_URL,
+        PORT: String(PUERTO_API),
+        NODE_ENV: 'test',
+        PEDIMO_ID_POR_ENCABEZADO: 'true',
+        PEDIMO_ADMIN_TOKEN: TOKEN_ADMIN,
+      }
       const backend = arrancar('Backend', ['index.js'], BACKEND, env)
       procesos.push(backend)
       await esperar(backend, `${URL_API}/api/health`, async (r) => r.ok && (await r.json()).ok === true)

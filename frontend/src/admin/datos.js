@@ -1,0 +1,125 @@
+// Prepara lo escrito en los formularios del administrador. Funciones puras; las reglas de negocio las valida el servidor.
+
+import { centavosAPesos, dosDecimales, pesosACentavos } from './montos.js'
+
+const ESTADOS_ALTA = { ACTIVO: 'Activo', SUSPENDIDO: 'Suspendido', BAJA: 'De baja' }
+export const textoEstadoAlta = (estado) => ESTADOS_ALTA[estado] ?? estado
+
+function obligatorio(texto, mensaje) {
+  const limpio = texto.trim()
+  if (limpio === '') throw new Error(mensaje)
+  return limpio
+}
+
+/** Sin comisión no se manda el campo: en el alta, el servidor usa la general. */
+export function prepararRestaurante(v) {
+  return {
+    nombre: obligatorio(v.nombre, 'Escribe el nombre'),
+    direccion: obligatorio(v.direccion, 'Escribe la dirección'),
+    contacto: obligatorio(v.contacto, 'Escribe el contacto'),
+    ...(v.comisionPorcentaje.trim() === ''
+      ? {}
+      : { comisionPorcentaje: dosDecimales(v.comisionPorcentaje, 'Escribe la comisión como porcentaje, por ejemplo 10') }),
+  }
+}
+
+/** INE y capital vacíos no se mandan: al editar no cambian, y en el alta el servidor pone el capital por defecto. */
+export function prepararRepartidor(v) {
+  return {
+    nombre: obligatorio(v.nombre, 'Escribe el nombre'),
+    telefono: obligatorio(v.telefono, 'Escribe el teléfono'),
+    ...(v.ine.trim() === '' ? {} : { ine: v.ine.trim() }),
+    ...(v.capital.trim() === '' ? {} : { capitalMaximoCentavos: pesosACentavos(v.capital, 'el capital máximo') }),
+  }
+}
+
+export function prepararProducto(v) {
+  return {
+    nombre: obligatorio(v.nombre, 'Escribe el nombre del producto'),
+    precioCentavos: pesosACentavos(v.precio, 'el precio'),
+  }
+}
+
+/** @param filas [{ km, pesos }] como se escribieron */
+export function prepararTramos(filas) {
+  return filas.map(({ km, pesos }, i) => ({
+    hastaKm: dosDecimales(km, `Tramo ${i + 1}: escribe la distancia en km, por ejemplo 2.5`),
+    tarifaClienteCentavos: pesosACentavos(pesos, `la tarifa del tramo ${i + 1}`),
+  }))
+}
+
+/** Solo lo que cambió, para no registrar ediciones vacías. */
+export function soloCambios(actual, nuevo) {
+  const cambios = Object.fromEntries(Object.entries(nuevo).filter(([campo, valor]) => actual[campo] !== valor))
+  if (Object.keys(cambios).length === 0) throw new Error('No cambiaste ningún dato')
+  return cambios
+}
+
+// --- Campos de los formularios ---
+
+/** @param r restaurante que se edita; sin él, es un alta */
+export const camposRestaurante = (r) => [
+  { nombre: 'nombre', etiqueta: 'Nombre', inicial: r?.nombre },
+  { nombre: 'direccion', etiqueta: 'Dirección', inicial: r?.direccion },
+  { nombre: 'contacto', etiqueta: 'Contacto', inicial: r?.contacto, ayuda: 'Teléfono o persona responsable' },
+  {
+    nombre: 'comisionPorcentaje',
+    etiqueta: 'Comisión (%)',
+    inicial: r?.comisionPorcentaje,
+    modo: 'decimal',
+    ayuda: r ? 'Solo cambia los pedidos que se registren después' : 'Vacía: se usa la comisión general',
+  },
+]
+
+/** La INE nunca se llena con la guardada: el servidor no la manda. */
+export const camposRepartidor = (r) => [
+  { nombre: 'nombre', etiqueta: 'Nombre', inicial: r?.nombre },
+  { nombre: 'telefono', etiqueta: 'Teléfono', inicial: r?.telefono, modo: 'tel' },
+  {
+    nombre: 'ine',
+    etiqueta: 'INE',
+    ayuda: r ? `Termina en ${r.ineTerminacion}. Déjala vacía para no cambiarla` : 'Letras y números, sin espacios',
+  },
+  {
+    nombre: 'capital',
+    etiqueta: 'Capital máximo ($)',
+    inicial: r && centavosAPesos(r.capitalMaximoCentavos),
+    modo: 'decimal',
+    ayuda: r ? undefined : 'Vacío: se usa el capital por defecto',
+  },
+]
+
+export const camposProducto = (p) => [
+  { nombre: 'nombre', etiqueta: 'Producto', inicial: p?.nombre },
+  { nombre: 'precio', etiqueta: 'Precio ($)', inicial: p && centavosAPesos(p.precioCentavos), modo: 'decimal' },
+]
+
+export const CAMPOS_RECLAMO = [
+  { nombre: 'motivo', etiqueta: 'Motivo del reclamo' },
+  { nombre: 'evidencia', etiqueta: 'Evidencia', ayuda: 'Describe la foto o el mensaje que la respalda' },
+  { nombre: 'monto', etiqueta: 'Monto a descontar ($)', modo: 'decimal', ayuda: 'Como máximo, la comida más el envío' },
+]
+
+export function prepararReclamo(v) {
+  return {
+    motivo: obligatorio(v.motivo, 'Escribe el motivo'),
+    evidencia: obligatorio(v.evidencia, 'Escribe la evidencia'),
+    montoDescontarCentavos: pesosACentavos(v.monto, 'el monto a descontar'),
+  }
+}
+
+// --- Cortes ---
+
+/** Día AAAA-MM-DD más (o menos) varios días. En UTC, para que no se recorra. */
+export function sumarDias(dia, dias) {
+  const fecha = new Date(`${dia}T00:00:00Z`)
+  fecha.setUTCDate(fecha.getUTCDate() + dias)
+  return fecha.toISOString().slice(0, 10)
+}
+
+/** @param hoy AAAA-MM-DD */
+export function estadoCorte({ estimado, estado, plazoPago }, hoy) {
+  if (estimado) return 'Estimado'
+  if (estado === 'PAGADO') return 'Pagado'
+  return hoy > plazoPago ? 'Plazo vencido' : 'Por pagar'
+}

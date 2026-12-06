@@ -5,9 +5,10 @@ import Configuracion from './pantallas/Configuracion.jsx'
 import Detalle from './pantallas/Detalle.jsx'
 import Disponibles from './pantallas/Disponibles.jsx'
 import Pedidos from './pantallas/Pedidos.jsx'
+import AppAdmin from './pantallas/admin/AppAdmin.jsx'
 import AppRestaurante from './pantallas/restaurante/AppRestaurante.jsx'
 import { leerRepartidorId } from './repartidor/identidad.js'
-import { irA, leerRutaRestaurante, resolverRuta, useHash } from './rutas.js'
+import { irA, leerRutaAdmin, leerRutaRestaurante, resolverRuta, useHash } from './rutas.js'
 import { useRepartidor } from './useRepartidor.js'
 
 const TITULOS = {
@@ -98,6 +99,8 @@ function InicioRepartidor({ hash }) {
 
 export default function App() {
   const hash = useHash()
+  const rutaAdmin = leerRutaAdmin(hash)
+  if (rutaAdmin) return <AppAdmin ruta={rutaAdmin} />
   const rutaRestaurante = leerRutaRestaurante(hash)
   return rutaRestaurante ? <AppRestaurante ruta={rutaRestaurante} /> : <InicioRepartidor hash={hash} />
 }

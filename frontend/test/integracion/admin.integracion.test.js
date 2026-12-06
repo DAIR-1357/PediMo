@@ -1,0 +1,558 @@
+// Integración: pantallas del administrador en Edge contra el backend real en pedimo_test.
+// Con PEDIMO_CAPTURAS=<carpeta> guarda una imagen de cada pantalla.
+
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import path from 'node:path'
+import process from 'node:process'
+import test from 'node:test'
+import { setTimeout as pausa } from 'node:timers/promises'
+import { sumarDias } from '../../src/admin/datos.js'
+import { diaLocal } from '../../src/cierre.js'
+import { lunesDe } from '../../src/restaurante/textos.js'
+import { conServidores, TOKEN_ADMIN, URL_VITE } from './arnes.js'
+import { abrirNavegador } from './navegador.js'
+
+const { sembrar } = createRequire(import.meta.url)('../../../backend/prisma/seed.js')
+const INE = 'ABCDEF12345678XY99'
+
+test('pantallas del administrador en el navegador', (t) =>
+  conServidores(t, async (prisma, { verificarBase, crearPedidoEjemplo, crearPedido, CLAVE_PRUEBA }) => {
+    /** Tarifas del documento, sin el historial que crea esta prueba. Solo en pedimo_test. */
+    const restaurarTarifas = async () => {
+      await verificarBase(prisma)
+      await prisma.tarifa.deleteMany()
+      await sembrar(prisma)
+    }
+    await restaurarTarifas()
+
+    const dia = diaLocal(new Date())
+    const { restaurante, repartidor } = await crearPedidoEjemplo(prisma)
+    const bloqueado = await crearPedido(prisma, { restauranteId: restaurante.id, repartidorId: repartidor.id, estado: 'RECOGIDO', dia })
+    await prisma.pedido.update({ where: { id: bloqueado.id }, data: { claveBloqueada: true, intentosClave: 3 } })
+    await crearPedido(prisma, { restauranteId: restaurante.id, dia })
+    // Entregado la semana pasada, la última que ya se puede cortar.
+    const semanaPasada = sumarDias(lunesDe(dia), -7)
+    const entregado = await crearPedido(prisma, { restauranteId: restaurante.id, repartidorId: repartidor.id, estado: 'ENTREGADO', dia: semanaPasada })
+
+    const nav = await abrirNavegador()
+    const captura = (nombre) => process.env.PEDIMO_CAPTURAS && nav.captura(path.join(process.env.PEDIMO_CAPTURAS, `admin-${nombre}.png`))
+    const abrir = (hash) => nav.comando('Page.navigate', { url: `${URL_VITE}/${hash}` })
+    const ir = (hash) => nav.evaluar('(h) => { location.hash = h }', hash)
+    /** Espera una condición de la página, no un tiempo fijo. */
+    const esperar = async (condicion, mensaje) => {
+      const limite = Date.now() + 10_000
+      while (!(await nav.evaluar(condicion).catch(() => false))) {
+        assert.ok(Date.now() < limite, mensaje)
+        await pausa(20)
+      }
+    }
+    /** La app ya se dibujó y ninguna consulta está en curso. */
+    const listo = () => esperar('() => document.querySelector(".app") !== null && document.querySelector("[aria-busy=true]") === null', 'La consulta no terminó')
+    const clic = async (texto) => {
+      await listo()
+      await nav.clic(texto)
+    }
+    /** Page.reload puede volver antes de que cambie la página: sin esto, un clic caería en la vieja. */
+    const recargar = async () => {
+      await nav.evaluar('() => { window.paginaVieja = true }')
+      await nav.comando('Page.reload')
+      await esperar('() => window.paginaVieja !== true', 'La página no se recargó')
+      await listo()
+    }
+    const campo = (nombre, valor) => nav.escribir(`[name="${nombre}"]`, valor)
+    const guardado = () => nav.evaluar('() => ({ sesion: Object.values(sessionStorage), local: Object.values(localStorage), url: location.href })')
+    const ancho = (width, height) => nav.comando('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 600 })
+    const revisarAncho = async () =>
+      assert.ok(await nav.evaluar('() => document.documentElement.scrollWidth <= innerWidth'), 'La página se sale a lo ancho')
+    /** Ni la clave de entrega, ni la INE completa, ni el token están en la página. */
+    const revisarOcultos = async () => {
+      const html = await nav.evaluar('() => document.documentElement.outerHTML + [...document.querySelectorAll("input")].map((i) => i.value)')
+      for (const dato of [CLAVE_PRUEBA, 'PRUEBA000000', INE, TOKEN_ADMIN]) assert.ok(!html.includes(dato), 'Un dato oculto está en la página')
+      assert.doesNotMatch(html, /claveEntrega|auditor/i)
+    }
+    const entrar = async () => {
+      await nav.escribir('#admin-token', TOKEN_ADMIN)
+      await clic('Entrar')
+      await nav.esperarTexto(/Salir/)
+    }
+    let seguir = true
+    /** Cada paso depende del anterior: si uno falla, los siguientes no se dan por verificados. */
+    const paso = (nombre, fn) =>
+      t.test(nombre, { skip: !seguir && 'falló un paso anterior' }, async () => {
+        seguir = false
+        try {
+          await fn()
+        } catch (error) {
+          const pantalla = await nav.evaluar('() => `${location.hash}\\n${document.body.innerText}`').catch(() => '(sin respuesta)')
+          throw new Error(`Falló el paso "${nombre}": ${error.message}\nPantalla: ${pantalla}`, { cause: error })
+        }
+        seguir = true
+      })
+
+    try {
+      await paso('1. acceso: sin token no se ve nada y un token incorrecto no se guarda', async () => {
+        await abrir('#/admin/tarifas')
+        await nav.esperarTexto(/Token de administrador/)
+        assert.equal(await nav.evaluar('() => document.querySelector("nav")'), null)
+        await clic('Entrar')
+        await nav.esperarTexto(/Escribe el token/)
+        await nav.escribir('#admin-token', 'x'.repeat(64))
+        await clic('Entrar')
+        await nav.esperarTexto(/El token no es correcto/)
+        assert.deepEqual((await guardado()).sesion, [])
+        await captura('acceso')
+      })
+
+      await paso('2. acceso: el correcto queda solo en sessionStorage y resiste una recarga', async () => {
+        await entrar()
+        await nav.esperarTexto(/Tarifas vigentes/) // la ruta que se había pedido
+        const { sesion, local, url } = await guardado()
+        assert.deepEqual(sesion, [TOKEN_ADMIN])
+        assert.ok(!JSON.stringify([local, url]).includes(TOKEN_ADMIN))
+        await recargar()
+        await nav.esperarTexto(/Tarifas vigentes/)
+        await revisarOcultos()
+      })
+
+      await paso('3. Salir y un 401 borran el token', async () => {
+        await clic('Salir')
+        await nav.esperarTexto(/Token de administrador/)
+        assert.deepEqual((await guardado()).sesion, [])
+        await entrar()
+        await nav.esperarTexto(/Tarifas vigentes/)
+        // El token deja de servir: se cambia el guardado y se recarga.
+        await nav.evaluar('(v) => { sessionStorage.setItem(sessionStorage.key(0), v) }', 'y'.repeat(64))
+        await recargar()
+        await nav.esperarTexto(/Tu acceso ya no es válido/)
+        assert.deepEqual((await guardado()).sesion, [])
+        await entrar()
+      })
+
+      await paso('4. pedidos del día y Desbloquear clave, con confirmación', async () => {
+        await clic('Pedidos')
+        await nav.esperarTexto(/2 pedidos[\s\S]*Clave bloqueada tras 3 intentos[\s\S]*Desbloquear clave/)
+        await nav.esperarTexto(/Fonda Prueba[\s\S]*Repartidor: Repartidor Prueba[\s\S]*\$330\.00/)
+        await revisarOcultos()
+        await revisarAncho()
+        await captura('pedidos')
+        const estaBloqueado = async () => (await prisma.pedido.findUnique({ where: { id: bloqueado.id } })).claveBloqueada
+
+        await clic('Desbloquear clave')
+        await nav.esperarTexto(/La clave del cliente no cambia/)
+        await clic('Volver')
+        assert.equal(await estaBloqueado(), true) // sin confirmar no pasa nada
+        await clic('Desbloquear clave')
+        await clic('Confirmar desbloqueo')
+        await nav.esperarTexto(/Clave bloqueada/, false)
+        assert.equal(await estaBloqueado(), false)
+        await nav.fijarValor('#dia-admin', '2026-01-01')
+        await nav.esperarTexto(/No hay pedidos de este día/)
+      })
+
+      await paso('5. restaurantes: alta, error del servidor sin borrar lo escrito y edición', async () => {
+        await clic('Restaurantes')
+        await clic('Nuevo restaurante')
+        await campo('nombre', 'Fonda Prueba')
+        await campo('direccion', 'Centro 1')
+        await clic('Dar de alta')
+        await nav.esperarTexto(/Escribe el contacto/)
+        await campo('contacto', '555-1')
+        await clic('Dar de alta')
+        await nav.esperarTexto(/Ya existe ese restaurante/)
+        assert.equal(await nav.evaluar(`() => document.querySelector('[name="contacto"]').value`), '555-1')
+        await campo('nombre', 'Taquería Lupita')
+        await campo('comisionPorcentaje', '8,5')
+        await captura('restaurante-alta')
+        await clic('Dar de alta')
+        await nav.esperarTexto(/Taquería Lupita[\s\S]*Comisión: 8\.50%[\s\S]*Sin productos todavía/)
+
+        await clic('Editar datos')
+        await clic('Guardar datos')
+        await nav.esperarTexto(/No cambiaste ningún dato/)
+        await campo('contacto', '555-2')
+        await clic('Guardar datos')
+        await nav.esperarTexto(/Contacto: 555-2/)
+      })
+
+      await paso('6. menú: alta, edición, desactivación y activación', async () => {
+        const producto = () => prisma.productoMenu.findFirst({ where: { restaurante: { nombre: 'Taquería Lupita' } } })
+        await clic('Nuevo producto')
+        await campo('nombre', 'Guisado')
+        await campo('precio', '12,5')
+        await clic('Agregar al menú')
+        await nav.esperarTexto(/Escribe el precio en pesos/)
+        await campo('precio', '125.50')
+        await clic('Agregar al menú')
+        await nav.esperarTexto(/Guisado\s+\$125\.50/)
+        await clic('Editar Guisado')
+        await campo('precio', '130')
+        await clic('Guardar producto')
+        await nav.esperarTexto(/Guisado\s+\$130\.00/)
+        assert.equal((await producto()).precio.toFixed(2), '130.00')
+
+        await clic('Desactivar Guisado')
+        await clic('Confirmar desactivación')
+        await nav.esperarTexto(/Guisado\s+Desactivado/)
+        assert.equal((await producto()).activo, false)
+        await clic('Activar Guisado')
+        await clic('Confirmar activación')
+        await nav.esperarTexto(/Guisado\s+\$130\.00/)
+        await revisarAncho()
+        await captura('restaurante')
+      })
+
+      await paso('7. suspender un restaurante pide motivo, avisa de los pedidos en curso y se puede reactivar', async () => {
+        await ir(`#/admin/restaurantes/${restaurante.id}`)
+        await nav.esperarTexto(/Fonda Prueba/)
+        await clic('Suspender')
+        await clic('Confirmar suspensión')
+        await nav.esperarTexto(/Falta el motivo/)
+        await nav.escribir('textarea', 'No pagó el corte')
+        await clic('Confirmar suspensión')
+        await nav.esperarTexto(/Tiene 3 pedidos en curso[\s\S]*Estado\s+Suspendido/)
+        await clic('Reactivar')
+        await clic('Confirmar reactivación')
+        await nav.esperarTexto(/Estado\s+Activo/)
+        await nav.esperarTexto(/en curso/, false)
+      })
+
+      await paso('8. repartidores: alta y edición, con solo los últimos 4 caracteres de la INE', async () => {
+        await clic('Repartidores')
+        await clic('Nuevo repartidor')
+        await campo('nombre', 'Ana')
+        await campo('telefono', '555-3')
+        await clic('Dar de alta')
+        await nav.esperarTexto(/Escribe la INE/)
+        await campo('ine', INE)
+        await campo('capital', '800')
+        await clic('Dar de alta')
+        await nav.esperarTexto(/INE: termina en XY99\s+Capital máximo: \$800\.00/)
+        await revisarOcultos()
+        await clic('Editar datos')
+        assert.equal(await nav.evaluar(`() => document.querySelector('[name="ine"]').value`), '')
+        await captura('repartidor-editar')
+        await campo('telefono', '555-4')
+        await clic('Guardar datos')
+        await nav.esperarTexto(/Teléfono: 555-4/)
+        assert.equal((await prisma.repartidor.findFirst({ where: { nombre: 'Ana' } })).ine, INE) // vacía: no cambia
+        await clic('Volver a repartidores')
+        await nav.esperarTexto(/Ana[\s\S]*Repartidor Prueba/)
+        await revisarOcultos()
+      })
+
+      await paso('9. un repartidor con pedidos activos no se suspende y se ve el mensaje del servidor', async () => {
+        const suspender = async () => {
+          await clic('Suspender')
+          await nav.escribir('textarea', 'Faltante')
+          await clic('Confirmar suspensión')
+        }
+        await clic('Repartidor Prueba')
+        await nav.esperarTexto(/Teléfono: 555-0002/)
+        await suspender()
+        await nav.esperarTexto(/Tiene 1 pedido\(s\) sin terminar; espera a que los entregue o cancele/)
+        await captura('repartidor-activo')
+        assert.equal((await prisma.repartidor.findUnique({ where: { id: repartidor.id } })).estado, 'ACTIVO')
+
+        await clic('Repartidores')
+        await clic('Ana')
+        await nav.esperarTexto(/Teléfono: 555-4/)
+        await suspender()
+        await nav.esperarTexto(/Estado\s+Suspendido/)
+        await ir('#/admin/repartidores/999')
+        await nav.esperarTexto(/Repartidor no encontrado/)
+      })
+
+      await paso('10. tarifas: mínima visible, $16 rechazada sin borrar lo escrito y lista completa guardada', async () => {
+        await clic('Tarifas')
+        await nav.esperarTexto(/Tarifa mínima: \$17\.00[\s\S]*Hasta 1\.00 km\s+\$20\.00[\s\S]*Más de 4\.50 km no se atiende/)
+        await captura('tarifas')
+        await clic('Editar tarifas')
+        await nav.esperarTexto(/Tarifa mínima: \$17\.00[\s\S]*Guardar tarifas/) // también al editar
+        await nav.escribir('#pesos-0', '16')
+        await clic('Guardar tarifas')
+        await nav.esperarTexto(/Hasta 1\.00 km: la tarifa mínima es \$17/)
+        assert.equal(await nav.evaluar('() => document.querySelector("#pesos-0").value'), '16')
+        assert.equal(await prisma.tarifa.count(), 8) // no se guardó nada
+
+        await nav.escribir('#pesos-0', '17')
+        await nav.evaluar(`() => document.querySelector('[aria-label="Quitar tramo 8"]').click()`)
+        await clic('Agregar tramo')
+        await nav.esperarTexto(/Quitar/)
+        await nav.escribir('#km-8', '5')
+        await nav.escribir('#pesos-8', '60')
+        await revisarAncho()
+        await captura('tarifas-editar')
+        await clic('Guardar tarifas')
+        await nav.esperarTexto(/Tarifas guardadas[\s\S]*Hasta 1\.00 km\s+\$17\.00[\s\S]*Hasta 5\.00 km\s+\$60\.00[\s\S]*Más de 5\.00 km/)
+        const vigentes = await prisma.tarifa.findMany({ where: { vigenteHasta: null }, orderBy: { hastaKm: 'asc' } })
+        assert.deepEqual(vigentes.map((x) => x.tarifaCliente.toFixed(2)), ['17.00', '25.00', '30.00', '35.00', '40.00', '45.00', '50.00', '60.00'])
+      })
+
+      await paso('11. cuenta: montos del ejemplo, capital provisional y 409 del servidor al superar lo pendiente', async () => {
+        await ir(`#/admin/repartidores/${repartidor.id}`)
+        await nav.esperarTexto(/Ganancia del repartidor\s+\$27\.00\s+Capital usado\s+\$300\.00\s+Capital usado: provisional hasta la etapa 3d[\s\S]*pago anticipado/)
+        await nav.esperarTexto(/Comisión entregada\s+\$0\.00\s+Pendiente de entregar\s+\$3\.00/)
+        await clic('Registrar entrega')
+        await nav.escribir('#monto-entrega', '5')
+        await clic('Guardar entrega')
+        await nav.esperarTexto(/La entrega supera lo pendiente \(\$3\.00\)/)
+        assert.equal(await prisma.entregaEfectivo.count(), 0)
+        await revisarOcultos()
+        await revisarAncho()
+      })
+
+      await paso('12. entrega: si se pierde la respuesta solo se puede repetir igual, y no se duplica', async () => {
+        // El servidor guarda la entrega, pero la página no recibe la respuesta.
+        await nav.evaluar(`() => {
+          const real = window.fetch
+          window.fetch = async (...args) => {
+            const respuesta = await real(...args)
+            if (!String(args[0]).endsWith('/entregas')) return respuesta
+            sessionStorage.setItem('prueba.primera', JSON.stringify([args[1].body, await respuesta.text()]))
+            throw new TypeError('Failed to fetch')
+          }
+        }`)
+        await nav.escribir('#monto-entrega', '1')
+        await clic('Guardar entrega')
+        await nav.esperarTexto(/No sabemos si se guardó la entrega de \$1\.00/)
+        assert.equal(await prisma.entregaEfectivo.count(), 1)
+        const soloRepetir = () => nav.evaluar(`() => document.querySelector('#monto-entrega') === null && !document.body.innerText.includes('Registrar entrega')`)
+        assert.ok(await soloRepetir())
+        await nav.evaluar(`() => document.querySelector('[aria-label="Entrega sin respuesta"]').scrollIntoView({ block: 'center' })`)
+        await captura('entrega-sin-respuesta')
+
+        // Recargar no permite empezar otra.
+        await recargar()
+        await nav.esperarTexto(/Comisión entregada\s+\$1\.00[\s\S]*No sabemos si se guardó la entrega de \$1\.00/)
+        assert.ok(await soloRepetir())
+
+        // Doble toque al repetir: cada envío recibe la misma entrega.
+        await nav.evaluar(`() => {
+          const real = window.fetch
+          window.repetidas = []
+          window.fetch = async (...args) => {
+            if (!String(args[0]).endsWith('/entregas')) return real(...args)
+            const [una, otra] = await Promise.all([real(...args), real(...args)])
+            for (const r of [una, otra]) window.repetidas.push([args[1].body, await r.clone().text(), r.status])
+            return una
+          }
+        }`)
+        await clic('Repetir el mismo envío')
+        await nav.esperarTexto(/Entrega de \$1\.00 registrada/)
+        await nav.esperarTexto(/Comisión entregada\s+\$1\.00\s+Pendiente de entregar\s+\$2\.00/)
+        const [primera, repetidas] = await nav.evaluar(`() => {
+          const p = JSON.parse(sessionStorage.getItem('prueba.primera'))
+          sessionStorage.removeItem('prueba.primera')
+          return [p, window.repetidas]
+        }`)
+        assert.equal(repetidas.length, 2)
+        for (const [cuerpo, texto, status] of repetidas) {
+          assert.equal(cuerpo, primera[0]) // mismo idRegistro y monto
+          assert.equal(status, 200)
+          assert.deepEqual(JSON.parse(texto).entrega, JSON.parse(primera[1]).entrega)
+        }
+        assert.equal(await prisma.entregaEfectivo.count(), 1)
+        assert.deepEqual((await guardado()).sesion, [TOKEN_ADMIN]) // ya no queda nada en duda
+
+        // Otra entrega real del mismo monto sí cuenta.
+        await recargar()
+        await clic('Registrar entrega')
+        await nav.escribir('#monto-entrega', '1')
+        await clic('Guardar entrega')
+        await nav.esperarTexto(/Comisión entregada\s+\$2\.00\s+Pendiente de entregar\s+\$1\.00/)
+        assert.equal(await prisma.entregaEfectivo.count(), 2)
+        await nav.evaluar(`() => document.querySelector('[aria-label="Cuenta"]').scrollIntoView()`)
+        await captura('cuenta')
+      })
+
+      await paso('13. reclamos: registrar desde el pedido, rechazar con motivo y aprobar otro', async () => {
+        const registrar = async (monto) => {
+          await campo('motivo', 'Comida incorrecta')
+          await campo('evidencia', 'Foto del cliente')
+          await campo('monto', monto)
+          await clic('Guardar reclamo')
+        }
+        const abrirReclamo = async () => {
+          await ir('#/admin/pedidos')
+          await nav.esperarTexto(/Pedidos del día/)
+          await nav.fijarValor('#dia-admin', semanaPasada)
+          await nav.esperarTexto(new RegExp(`Pedido ${entregado.id}\\s+Entregado`))
+          await clic('Registrar reclamo')
+        }
+        await abrirReclamo()
+        await registrar('330.01')
+        await nav.esperarTexto(/El máximo por descontar de este pedido es \$330\.00/)
+        await registrar('99')
+        await nav.esperarTexto(/Reclamo registrado/)
+
+        await clic('Reclamos')
+        await nav.esperarTexto(/Reclamo 1\s+En revisión[\s\S]*Fonda Prueba[\s\S]*\$99\.00/)
+        await captura('reclamos')
+        await clic('Rechazar')
+        await clic('Confirmar rechazo')
+        await nav.esperarTexto(/Falta el motivo/)
+        await nav.escribir('textarea', 'La foto es de otro pedido')
+        await clic('Confirmar rechazo')
+        await nav.esperarTexto(/No hay reclamos que mostrar/)
+
+        await abrirReclamo()
+        await registrar('10.50')
+        await nav.esperarTexto(/Reclamo registrado/)
+        await clic('Reclamos')
+        await clic('Aprobar')
+        await nav.esperarTexto(/Se descontarán \$10\.50/)
+        await clic('Confirmar aprobación')
+        await nav.esperarTexto(/No hay reclamos que mostrar/)
+        const estados = await prisma.reclamo.findMany({ orderBy: { id: 'asc' }, select: { estado: true } })
+        assert.deepEqual(estados.map((r) => r.estado), ['RECHAZADO', 'APROBADO'])
+        await revisarOcultos()
+      })
+
+      await paso('14. cortes: motivo del servidor si no se puede, generar con el reclamo y pagar con comprobante', async () => {
+        // Los cortes son de semanas terminadas: el reclamo se mueve a la semana pasada, como si se hubiera creado entonces.
+        await prisma.reclamo.updateMany({ data: { creadoEn: new Date(`${semanaPasada}T18:00:00Z`) } })
+        await clic('Cortes')
+        await nav.esperarTexto(/Fonda Prueba\s+Estimado[\s\S]*Comisión\s+\$30\.00\s+Descuentos por reclamos\s+\$10\.50\s+A pagar\s+\$19\.50[\s\S]*Generar corte/)
+        await clic('Semana siguiente')
+        await nav.esperarTexto(/La semana no ha terminado; el corte se puede generar desde el/)
+        assert.doesNotMatch(await nav.evaluar('() => document.body.innerText'), /Generar corte/)
+        await clic('Semana anterior')
+        await clic('Generar corte')
+        await nav.esperarTexto(/Se guardará con \$19\.50 a pagar/)
+        assert.equal(await prisma.corte.count(), 0) // falta confirmar
+        await clic('Confirmar corte')
+        await nav.esperarTexto(/Fonda Prueba\s+(Por pagar|Plazo vencido)[\s\S]*Registrar pago/)
+        await revisarAncho()
+        await captura('corte')
+
+        await clic('Registrar pago')
+        await clic('Confirmar pago')
+        await nav.esperarTexto(/Falta el comprobante/)
+        assert.equal((await prisma.corte.findFirst()).estado, 'PENDIENTE')
+        await campo('comprobante', 'SPEI 12345')
+        await clic('Confirmar pago')
+        await nav.esperarTexto(/Fonda Prueba\s+Pagado[\s\S]*A pagar\s+\$19\.50[\s\S]*Pagado el/)
+        const cortes = await prisma.corte.findMany({ include: { pedidos: true, reclamos: true } })
+        assert.equal(cortes.length, 1)
+        assert.deepEqual([cortes[0].estado, cortes[0].pedidos.length, cortes[0].reclamos.length], ['PAGADO', 1, 1])
+
+        await ir('#/admin/reclamos')
+        await nav.evaluar(`() => {
+          const s = document.querySelector('#filtro-reclamos')
+          Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, 'APROBADO')
+          s.dispatchEvent(new Event('change', { bubbles: true }))
+        }`)
+        await nav.esperarTexto(/Aprobado[\s\S]*Descontado en el corte de la semana del lunes/)
+        await revisarOcultos()
+      })
+
+      await paso('15. reporte del rango, con sus leyendas y el error de un rango inválido', async () => {
+        await clic('Reportes')
+        await nav.esperarTexto(/Utilidad/)
+        await nav.fijarValor('#desde', semanaPasada)
+        await nav.fijarValor('#hasta', sumarDias(semanaPasada, 6))
+        const texto = await nav.esperarTexto(/Pedidos entregados\s+1\s+Ventas\s+\$300\.00\s+Comisiones de restaurante\s+\$30\.00\s+Comisiones de envío\s+\$3\.00\s+Reclamos aprobados \(1\)\s+-\$10\.50\s+Utilidad\s+\$22\.50/)
+        assert.ok(texto.includes('Los reclamos cuentan por su día de creación, aunque se descuenten en un corte posterior.'))
+        assert.ok(texto.includes('La utilidad no incluye gastos.'))
+        await revisarAncho()
+        await captura('reporte')
+        await nav.fijarValor('#hasta', sumarDias(semanaPasada, -1))
+        await nav.esperarTexto(/hasta no puede ser anterior a desde/)
+        await revisarOcultos()
+      })
+
+      await paso('16. mientras una consulta carga o falla, ninguna acción sobre sus datos está activa', async () => {
+        // Retiene las lecturas hasta soltar(), o las hace fallar. Las escrituras pasan.
+        await nav.evaluar(`() => {
+          const real = window.fetch
+          let abiertas = []
+          window.modo = 'normal'
+          window.soltar = () => { window.modo = 'normal'; abiertas.forEach((seguir) => seguir()); abiertas = [] }
+          window.fetch = async (url, opciones) => {
+            if (opciones.method === 'GET' && window.modo === 'retener') await new Promise((r) => abiertas.push(r))
+            if (opciones.method === 'GET' && window.modo === 'fallar') throw new TypeError('Failed to fetch')
+            return real(url, opciones)
+          }
+        }`)
+        const modo = (m) => nav.evaluar('(m) => { window.modo = m }', m)
+        const botones = () => nav.evaluar(`() => {
+          const todos = [...document.querySelectorAll('[aria-busy] button')].filter((b) => !/^(Volver|Actualizar lista|Reintentar)/.test(b.innerText))
+          return { activos: todos.filter((b) => !b.disabled).map((b) => b.innerText), total: todos.length }
+        }`)
+        const cargando = () => esperar('() => document.querySelector("[aria-busy=true]") !== null', 'No empezó la consulta')
+
+        // Tarifas: editar antes de recibir lo guardado abriría el formulario con los montos anteriores.
+        await clic('Tarifas')
+        await clic('Editar tarifas')
+        await nav.escribir('#pesos-0', '18')
+        await modo('retener')
+        await clic('Guardar tarifas')
+        await nav.esperarTexto(/Tarifas guardadas/)
+        await cargando()
+        assert.deepEqual(await botones(), { activos: [], total: 1 })
+        await nav.evaluar('() => window.soltar()')
+        await clic('Editar tarifas')
+        assert.equal(await nav.evaluar('() => document.querySelector("#pesos-0").value'), '18')
+        await clic('Volver')
+
+        // El resto de las pantallas con acciones: al recargar se deshabilitan todas y al terminar vuelven.
+        const pantallas = [
+          [`#/admin/restaurantes/${restaurante.id}`, /Nuevo producto/],
+          [`#/admin/repartidores/${repartidor.id}`, /Registrar entrega/],
+          ['#/admin/tarifas', /Editar tarifas/],
+          ['#/admin/reclamos', /Aprobar/],
+          ['#/admin/cortes', /Generar corte/],
+          ['#/admin/pedidos', /Registrar reclamo/],
+        ]
+        // Algo por hacer en cada una: un pedido cancelado hoy, un reclamo abierto y un corte por generar.
+        await crearPedido(prisma, { restauranteId: restaurante.id, repartidorId: repartidor.id, estado: 'CANCELADO', dia })
+        await prisma.reclamo.create({ data: { pedidoId: entregado.id, motivo: 'x', evidencia: 'x', montoDescontar: '1.00' } })
+        const { id: otroId } = await prisma.restaurante.findFirst({ where: { nombre: 'Taquería Lupita' } })
+        await crearPedido(prisma, { restauranteId: otroId, repartidorId: repartidor.id, estado: 'ENTREGADO', dia: semanaPasada })
+        for (const [hash, texto] of pantallas) {
+          await ir(hash)
+          await nav.esperarTexto(texto)
+          await listo()
+          const antes = await botones()
+          assert.ok(antes.activos.length > 0, `${hash}: no hay acciones que probar`)
+
+          await modo('retener')
+          await nav.evaluar('() => { window.dispatchEvent(new Event("online")) }') // pide los datos de nuevo
+          await cargando()
+          assert.deepEqual(await botones(), { activos: [], total: antes.total }, `${hash}: cargando`)
+          await nav.evaluar('() => window.soltar()')
+          await listo()
+          assert.deepEqual(await botones(), antes, `${hash}: al terminar`)
+
+          await modo('fallar')
+          await nav.evaluar('() => { window.dispatchEvent(new Event("online")) }')
+          await nav.esperarTexto(/Estos son los últimos datos recibidos/)
+          await listo()
+          assert.deepEqual((await botones()).activos, [], `${hash}: con error`)
+          await modo('normal')
+          while (await nav.evaluar(`() => { const b = [...document.querySelectorAll('button')].find((x) => x.innerText === 'Reintentar'); b?.click(); return Boolean(b) }`)) await listo()
+          assert.deepEqual(await botones(), antes, `${hash}: al reintentar`)
+        }
+      })
+
+      await paso('17. en escritorio cabe, todo pasa por este Vite y no hubo errores en la página', async () => {
+        await ancho(1280, 800)
+        for (const [pestana, texto] of [['Pedidos', /3 pedidos/], ['Restaurantes', /Taquería Lupita/], ['Repartidores', /Ana/], ['Tarifas', /Tarifas vigentes/],
+          ['Cortes', /Fonda Prueba\s+Pagado/], ['Reclamos', /En revisión/], ['Reportes', /Utilidad/]]) {
+          await clic(pestana)
+          await nav.esperarTexto(texto)
+          await revisarAncho()
+          await revisarOcultos()
+          await captura(`escritorio-${pestana.toLowerCase()}`)
+        }
+        // Vite (5174) reenvía /api al backend de prueba (3100). La página no llama a ningún otro servidor.
+        const ajenas = await nav.evaluar('(base) => performance.getEntriesByType("resource").map((r) => r.name).filter((u) => !u.startsWith(base) && !u.startsWith("data:"))', URL_VITE)
+        assert.deepEqual(ajenas, [])
+        assert.deepEqual(nav.errores, [])
+      })
+    } finally {
+      await nav.cerrar()
+      await restaurarTarifas()
+    }
+  }))

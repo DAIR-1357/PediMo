@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 /**
  * Pide datos al abrir la pantalla, al recuperar señal, al volver a la app y con recargar().
+ * `cargando` es true hasta que termina la última consulta pedida, aunque se sigan mostrando los datos anteriores.
  * `consultar` debe ser estable (useCallback): si cambia, los datos anteriores dejan de mostrarse.
  */
 export function useConsulta(consultar) {
@@ -12,9 +13,9 @@ export function useConsulta(consultar) {
   useEffect(() => {
     let vigente = true
     consultar().then(
-      (datos) => vigente && setResultado({ consultar, datos }),
+      (datos) => vigente && setResultado({ consultar, datos, vez }),
       // Si falla al recargar, se conserva lo último recibido junto con el error.
-      (e) => vigente && setResultado((r) => ({ ...(r.consultar === consultar ? r : {}), consultar, error: e.message })),
+      (e) => vigente && setResultado((r) => ({ ...(r.consultar === consultar ? r : {}), consultar, error: e.message, vez })),
     )
     return () => {
       vigente = false
@@ -32,5 +33,5 @@ export function useConsulta(consultar) {
   }, [recargar])
 
   const actual = resultado.consultar === consultar ? resultado : {}
-  return { datos: actual.datos, error: actual.error, recargar }
+  return { datos: actual.datos, error: actual.error, cargando: actual.vez !== vez, recargar }
 }

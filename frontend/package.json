@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
-    "test": "node --test \"test/*.test.js\" \"test/repartidor/**/*.test.js\" \"test/restaurante/**/*.test.js\"",
+    "test": "node --test \"test/*.test.js\" \"test/repartidor/**/*.test.js\" \"test/restaurante/**/*.test.js\" \"test/admin/**/*.test.js\"",
     "test:integracion": "node --test --test-concurrency=1 \"test/integracion/*.test.js\"",
     "preview": "vite preview"
   },

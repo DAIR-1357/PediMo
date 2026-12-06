@@ -49,6 +49,7 @@ label {
 }
 
 input,
+select,
 textarea {
   width: 100%;
   min-height: 3rem;
@@ -271,4 +272,97 @@ main a:not(.tarjeta-enlace) {
   font-weight: 700;
   letter-spacing: 0.2em;
   overflow-wrap: anywhere;
+}
+
+/* Panel del administrador */
+.contenido {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.app-admin {
+  max-width: 64rem;
+}
+
+.acceso {
+  width: 100%;
+  max-width: 28rem;
+  margin: 1rem auto;
+}
+
+.boton-salir {
+  min-height: 2.75rem;
+  padding: 0.4rem 0.9rem;
+  font: inherit;
+  font-size: 0.85rem;
+  color: inherit;
+  background: none;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.pestanas-admin {
+  grid-template-columns: repeat(4, 1fr); /* dos filas en el teléfono: todo queda a la vista */
+}
+
+.pestanas-admin a {
+  min-height: 2.75rem;
+  font-size: 0.75rem;
+}
+
+@media (min-width: 40rem) {
+  .pestanas-admin {
+    grid-template-columns: repeat(7, 1fr);
+  }
+
+  .pestanas-admin a {
+    min-height: 3.5rem;
+    font-size: 0.85rem;
+  }
+}
+
+.rejilla {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.campo {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.conteos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.25rem;
+}
+
+.conteos div {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.conteos dd {
+  font-weight: 700;
+}
+
+.estado-inactivo {
+  color: var(--error-texto);
+}
+
+.fila-montos {
+  display: contents;
+}
+
+.tramo {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 0.6rem;
+  align-items: end;
 }

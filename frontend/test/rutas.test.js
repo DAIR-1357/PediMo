@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { leerRuta, leerRutaRestaurante, resolverRuta } from '../src/rutas.js'
+import { leerRuta, leerRutaAdmin, leerRutaRestaurante, resolverRuta } from '../src/rutas.js'
 
 test('leerRuta: cada pantalla y el detalle de un pedido', () => {
   for (const pantalla of ['pedidos', 'disponibles', 'cierre', 'configuracion']) {
@@ -29,4 +29,16 @@ test('leerRutaRestaurante: pantallas, detalle y rutas que no son del restaurante
     assert.deepEqual(leerRutaRestaurante(hash), { pantalla: 'pedidos' }, hash)
   }
   for (const hash of ['', '#/pedidos', '#/pedidos/7', '#/restaurantes', '#/cierre']) assert.equal(leerRutaRestaurante(hash), null, hash)
+})
+
+test('leerRutaAdmin: pantallas, detalles y rutas que no son del administrador', () => {
+  for (const pantalla of ['pedidos', 'restaurantes', 'repartidores', 'tarifas', 'cortes', 'reclamos', 'reportes']) {
+    assert.deepEqual(leerRutaAdmin(`#/admin/${pantalla}`), { pantalla })
+  }
+  assert.deepEqual(leerRutaAdmin('#/admin/restaurantes/7'), { pantalla: 'restaurantes', id: 7 })
+  assert.deepEqual(leerRutaAdmin('#/admin/repartidores/12'), { pantalla: 'repartidores', id: 12 })
+  for (const hash of ['#/admin', '#/admin/', '#/admin/otra', '#/admin/restaurantes/0', '#/admin/tarifas/1', '#/admin/constructor']) {
+    assert.deepEqual(leerRutaAdmin(hash), { pantalla: 'pedidos' }, hash)
+  }
+  for (const hash of ['', '#/pedidos', '#/administrador', '#/restaurante/pedidos']) assert.equal(leerRutaAdmin(hash), null, hash)
 })
