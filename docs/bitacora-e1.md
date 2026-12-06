@@ -169,3 +169,84 @@ Pendiente de probar: un teléfono real. Fuera de localhost, el service worker ne
 - Definir qué cubre `pagadoAnticipado`. El repartidor todavía ve el total completo por cobrar y su cierre lo cuenta.
 - Antes del piloto: reemplazar `X-Restaurante-Id` por PIN o token (frontend/src/restaurante/identidad.js y backend/src/middleware/identificarRestaurante.js).
 - Probar en un teléfono real.
+
+# Bitácora — Entregable 4 (panel de administrador)
+
+Estado: E4 cerrado en código el 6 de diciembre de 2026. Los pendientes antes del piloto están al final.
+
+## 4a-1: altas, menú, tarifas y pedidos del día (backend)
+
+- Sin migración. Rutas en backend/src/rutas/admin/ (`/api/admin`): restaurantes, repartidores, menú, tarifas, pedidos del día y desbloqueo de la clave. Cada cambio queda en Auditoría con usuario `administrador`.
+- Acceso temporal: encabezado `X-Admin-Token` contra `PEDIMO_ADMIN_TOKEN` (mínimo 32 caracteres). Sin la variable o en producción, el panel queda cerrado.
+- backend/src/entrada.js: validaciones que estaban en restaurante.js, ahora compartidas con el administrador.
+- Tarifa mínima (backend/src/tarifaMinima.js): pesos enteros y que el 90% cubra el pago mínimo. Con 10% y $15 son $17. Se calcula con los parámetros vigentes.
+- `PUT /tarifas` recibe la lista completa, cierra los tramos que cambian y crea los nuevos. `npm run seed` regresaría las tarifas a la propuesta: no correrlo después de editarlas.
+- Un repartidor con pedidos activos no se puede suspender, porque ya no podría sincronizar. Un restaurante sí, y sus pedidos en curso continúan.
+- La INE solo se muestra por sus últimos 4 caracteres y no va a Auditoría.
+- Auditoría ya no guarda `claveEntrega` al tomar (repartidor.js) ni al recoger, entregar o cancelar (sincronizacion.js). En `pedimo` se quitó de los 6 registros que la tenían, con respaldo previo de la tabla fuera del repositorio.
+- Pruebas: 175 en el backend (153 + 22) y 35 en `npm run test:integracion`.
+
+Pendientes:
+- Antes del piloto: editar los porcentajes generales y el pago mínimo (documento, sección 5.3). Al cambiarlos hay que revisar que las tarifas vigentes sigan cumpliendo la mínima.
+- Antes del piloto: reemplazar `X-Admin-Token` por inicio de sesión.
+- Cambiar el nombre de un producto también lo cambia en los pedidos anteriores: PedidoProducto guarda el precio, no el nombre.
+
+## 4a-2: cortes y reclamos (backend)
+
+- Migración `corte_saldo`: `Corte.saldoAnterior` e índice de `Pedido.corteId` (la columna ya existía desde E1). Aplicada en `pedimo_test` y en `pedimo`, que no tenía cortes.
+- backend/src/cortes.js decide qué entra en cada semana. Lo usan el administrador y `GET /api/restaurante/corte`, para que el estimado y el corte guardado coincidan.
+- Semana de cobro (`semanaDeCobro` en semana.js, reemplaza a `semanaDeDescuento`): la del día del pedido o de la creación del reclamo; si ya no es posterior al último corte, la siguiente a ese corte.
+- Rutas en `/api/admin`: `GET /cortes?semana=`, `POST /cortes`, `POST /cortes/:id/pagar`, `GET` y `POST /reclamos`, `POST /reclamos/:id/aprobar` y `/rechazar`.
+- El corte se genera desde el lunes a las 00:00 de México y en orden: con pendientes de una semana anterior responde 409 con esa semana. Una semana sin movimientos no crea corte ni estorba. Repetir la petición devuelve el guardado.
+- A pagar = comisionTotal - descuentos - saldoAnterior, mínimo $0. En $0 queda PAGADO sin fecha de pago. El saldo a favor pasa al siguiente corte que se genere.
+- Generar un corte, registrar y resolver un reclamo bloquean la fila del restaurante: lo simultáneo espera y no se duplica.
+- Reclamos: solo de pedidos ENTREGADO, CANCELADO o DEVUELTO, uno abierto por pedido y, como máximo, comida más envío. Una decisión no se puede revertir.
+- Pagar exige comprobante, que queda en Auditoría. No hay pagos parciales.
+- Ventas.jsx muestra el saldo a favor del corte anterior.
+- Pruebas: 194 en el backend; en el frontend, 48 en `npm test` y 35 en `npm run test:integracion`.
+
+Con esto quedan resueltos los pendientes de E3 sobre saldo a favor y pedidos entregados después del corte.
+
+## 4a-3: cuentas, entregas de efectivo y reportes (backend)
+
+- Migración `entrega_id_registro`: `EntregaEfectivo.idRegistro` (opcional, único). Aplicada en `pedimo_test` y en `pedimo`, que no tenía entregas.
+- backend/src/calculos/reporte.js (nuevo, funciones puras): `calcularCuentaRepartidor` y `calcularReporte`. Reutiliza cierre.js y corte.js, sin cambiarlos.
+- `GET /api/admin/repartidores/:id/cuenta`: totales acumulados desde el alta y las últimas 50 entregas. Pendiente = comisión de envío de los ENTREGADO menos lo entregado. Capital usado = comida de los RECOGIDO.
+- `POST /api/admin/repartidores/:id/entregas` (`idRegistro`, `montoCentavos`): repetir el `idRegistro` con el mismo repartidor y monto devuelve la entrega guardada. Si alguno no coincide, da 409. Más de lo pendiente también da 409.
+- `GET /api/admin/reportes?desde=&hasta=`: ambos días incluidos, máximo 366. Ventas es solo la comida de los ENTREGADO, por día del pedido. Los reclamos aprobados cuentan por su día de creación en México, aunque se descuenten en un corte posterior.
+- Utilidad = comisiones de restaurante + comisiones de envío - reclamos aprobados. No incluye gastos.
+- Pruebas: 212 en el backend (194 + 18); en el frontend, 48 en `npm test` y 35 en `npm run test:integracion`, sin cambios.
+
+Nota: el capital usado de la cuenta del repartidor es provisional hasta 3d, porque todavía incluye pedidos con `pagadoAnticipado`.
+
+## 4b, bloque 1: pantallas del administrador (acceso, pedidos, restaurantes, repartidores y tarifas)
+
+- Rutas en `#/admin/...`: pedidos, restaurantes, restaurantes/:id, repartidores, repartidores/:id y tarifas. Sin token, todas muestran el acceso. El backend no cambió.
+- frontend/src/admin/ (sesion, api, montos y datos) y frontend/src/pantallas/admin/ (pantallas). Reutiliza useConsulta, EstadoConsulta, useAccion, FormularioMotivo, formato.js y textos.js sin cambiarlos.
+- El token se valida contra el servidor antes de guardarlo, solo en sessionStorage. Se borra con Salir, con un 401 o al cerrar la pestaña. Edge puede recuperarlo si se reabre esa pestaña: lo seguro es Salir.
+- La INE se ve solo con los últimos 4 caracteres, y al editar su campo empieza vacío. La clave de entrega y Auditoría no aparecen en ninguna pantalla.
+- Los montos escritos se convierten a centavos con sus dígitos, sin floats. "12,5" se rechaza: la coma solo separa miles.
+- Para usarlo en desarrollo hace falta `PEDIMO_ADMIN_TOKEN` en backend/.env (ver .env.example).
+- El arnés de integración crea un token al azar para su backend. test/integracion/admin.integracion.test.js: 11 pasos en Edge, con 3100 y 5174 sobre `pedimo_test`. Al terminar deja las tarifas del documento.
+- Pruebas del frontend: 61 en `npm test` y 47 en `npm run test:integracion`.
+
+## 4b, bloque 2: cuenta y entregas, cortes, reclamos y reportes
+
+- Rutas nuevas: `#/admin/cortes`, `reclamos` y `reportes`. La cuenta está en `repartidores/:id`. El backend no cambió.
+- Entregas (src/admin/entregas.js): cada formulario genera su `idRegistro`. Si se pierde la respuesta, el envío queda anotado en sessionStorage y solo se puede repetir igual, aunque se recargue. Se borra cuando el servidor confirma o rechaza.
+- La cuenta avisa que el capital usado es provisional hasta la etapa 3d.
+- Cortes abre en la última semana terminada. Muestra el motivo del servidor cuando no se puede generar, y "Plazo vencido" si pasó el martes sin pago. El pago exige comprobante.
+- Los reclamos se registran desde el pedido (entregado, cancelado o devuelto) y se aprueban o rechazan en Reclamos. Ninguna decisión se puede revertir.
+- Reportes aclara que los reclamos cuentan por su día de creación, que las ventas son solo la comida y que la utilidad no incluye gastos.
+- Recorrido completo en Edge sobre `pedimo_test`: 17 pasos en test/integracion/admin.integracion.test.js. Cada clic espera a que termine la consulta, y un fallo dice el paso y lo que había en pantalla. Para cortar una semana terminada, la prueba mueve en la base la fecha del reclamo a la semana pasada.
+- Error corregido al cerrar: tras guardar, los botones seguían activos con los datos anteriores mientras recargaba. En Tarifas, editar en ese momento podía revertir lo recién guardado. Ahora toda acción del administrador se deshabilita mientras su consulta carga o si falló (ConConsulta.jsx, Boton.jsx y bloqueo.js; `useConsulta` suma `cargando`).
+- Pruebas: 68 en `npm test` y 53 en `npm run test:integracion` del frontend; 212 en el backend.
+
+## Pendientes antes del piloto
+
+- 3d: `pagadoAnticipado` cubre solo la comida. Cambia el cierre, el cobro y el capital usado, que hoy es provisional.
+- Reemplazar los accesos temporales: `X-Repartidor-Id`, `X-Restaurante-Id` y `PEDIMO_ADMIN_TOKEN` (encabezado `X-Admin-Token`).
+- Editar los porcentajes generales y el pago mínimo (documento, sección 5.3).
+- Probar en un teléfono real con HTTPS, que el service worker necesita.
+- Borrar los datos de prueba de `pedimo`: restaurante 1 y repartidor 2, con sus pedidos.
+- Eliminar el respaldo de Auditoría (`PediMo_respaldos`, fuera del repositorio): contiene claves de entrega y datos de clientes.
