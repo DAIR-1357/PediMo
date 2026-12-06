@@ -250,6 +250,11 @@ Nota: el capital usado de la cuenta del repartidor es provisional hasta 3d, porq
 - Sin migración y sin cambios en backend/src/calculos/. La comisión del restaurante y los cortes siguen igual.
 - Pruebas: 217 en el backend; en el frontend, 69 en `npm test` y 54 en `npm run test:integracion`.
 
+## Autenticación: credenciales y sesiones (en curso)
+
+- Migración `20261206230000_credenciales_y_sesiones`: tablas `credenciales` y `sesiones`.
+- Las llaves de `credenciales` usan ON DELETE RESTRICT: antes de borrar un repartidor o un restaurante hay que borrar su credencial. Al borrar la credencial se borran sus sesiones (CASCADE). Aplica también al borrar los datos de prueba de `pedimo`.
+
 ## Pendientes antes del piloto
 
 - Decidir si la comida pagada por anticipado genera comisión del restaurante. Hoy la genera igual que las demás.
