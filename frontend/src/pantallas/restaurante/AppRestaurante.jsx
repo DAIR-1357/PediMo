@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import { crearApiRestaurante } from '../../restaurante/api.js'
-import { leerRestauranteId } from '../../restaurante/identidad.js'
 import { irA } from '../../rutas.js'
-import ConfiguracionRestaurante from './ConfiguracionRestaurante.jsx'
+import { EVENTO_ENTRAR } from '../../sesion.js'
+import { AccesoConPin } from '../Acceso.jsx'
+import Cuenta from '../Cuenta.jsx'
+import { useSesion } from '../useSesion.js'
 import DetallePedido from './DetallePedido.jsx'
 import NuevoPedido from './NuevoPedido.jsx'
 import PedidosDelDia from './PedidosDelDia.jsx'
@@ -24,8 +26,8 @@ const PESTANAS = [
   ['reclamos', 'Reclamos'],
 ]
 
-function Pantalla({ ruta, restauranteId }) {
-  const [api] = useState(() => crearApiRestaurante(restauranteId))
+function Pantalla({ ruta, restauranteId, alPerderAcceso }) {
+  const [api] = useState(() => crearApiRestaurante(restauranteId, { alPerderAcceso }))
   if (ruta.pantalla === 'nuevo') return <NuevoPedido api={api} />
   if (ruta.pantalla === 'ventas') return <Ventas api={api} />
   if (ruta.pantalla === 'reclamos') return <Reclamos api={api} />
@@ -33,39 +35,55 @@ function Pantalla({ ruta, restauranteId }) {
   return <PedidosDelDia api={api} />
 }
 
-/** Pantallas del restaurante (#/restaurante/...). Sin restaurante configurado, solo se ve la configuración. */
-export default function AppRestaurante({ ruta }) {
-  const [restauranteId, setRestauranteId] = useState(() => leerRestauranteId())
-  const pantalla = restauranteId === null ? 'configuracion' : ruta.pantalla
+/** Pantallas del restaurante (#/restaurante/...). Sin sesión, toda ruta muestra el acceso. */
+export default function AppRestaurante({ ruta: { pantalla, ...resto } }) {
+  const { sesion, releer, cerrar } = useSesion('restaurante')
+
+  if (sesion === null) {
+    return (
+      <div className="app">
+        <header className="encabezado"><h1>Restaurante</h1></header>
+        <main><AccesoConPin rol="restaurante" alEntrar={releer} /></main>
+      </div>
+    )
+  }
+
   const pestanaActiva = pantalla === 'detalle' ? 'pedidos' : pantalla
 
-  function alGuardar(id) {
-    setRestauranteId(id)
+  function alVolverAEntrar() {
+    releer()
+    window.dispatchEvent(new Event(EVENTO_ENTRAR))
+  }
+
+  function alSalir() {
     irA('#/restaurante/pedidos')
+    cerrar()
   }
 
   return (
     <div className="app">
       <header className="encabezado">
         <h1>{TITULOS[pantalla]}</h1>
-        {restauranteId !== null && <a href="#/restaurante/configuracion">Restaurante {restauranteId}</a>}
+        <a href="#/restaurante/configuracion">Restaurante {sesion.id}</a>
       </header>
       <main>
+        {/* La pantalla sigue abierta debajo: no se pierde un pedido a medio registrar ni su protección contra duplicados. */}
+        {sesion.token === null && (
+          <AccesoConPin rol="restaurante" id={sesion.id} aviso="Tu sesión venció. Escribe tu PIN para continuar." alEntrar={alVolverAEntrar} />
+        )}
         {pantalla === 'configuracion' ? (
-          <ConfiguracionRestaurante restauranteId={restauranteId} alGuardar={alGuardar} />
+          <Cuenta nombre={`Restaurante ${sesion.id}`} alSalir={alSalir} />
         ) : (
-          <Pantalla key={restauranteId} ruta={ruta} restauranteId={restauranteId} />
+          <Pantalla key={sesion.id} ruta={{ pantalla, ...resto }} restauranteId={sesion.id} alPerderAcceso={releer} />
         )}
       </main>
-      {restauranteId !== null && (
-        <nav className="pestanas pestanas-restaurante" aria-label="Principal">
-          {PESTANAS.map(([nombre, texto]) => (
-            <a key={nombre} href={`#/restaurante/${nombre}`} aria-current={nombre === pestanaActiva ? 'page' : undefined}>
-              {texto}
-            </a>
-          ))}
-        </nav>
-      )}
+      <nav className="pestanas pestanas-restaurante" aria-label="Principal">
+        {PESTANAS.map(([nombre, texto]) => (
+          <a key={nombre} href={`#/restaurante/${nombre}`} aria-current={nombre === pestanaActiva ? 'page' : undefined}>
+            {texto}
+          </a>
+        ))}
+      </nav>
     </div>
   )
 }

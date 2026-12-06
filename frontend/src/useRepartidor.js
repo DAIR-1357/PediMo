@@ -8,13 +8,14 @@ import { crearApi } from './repartidor/api.js'
 import { crearSincronizador } from './repartidor/sincronizador.js'
 
 const almacen = crearAlmacen()
-const api = crearApi()
 
-export function useRepartidor(repartidorId) {
+/** alPerderAcceso debe ser estable: se usa la primera que se recibe. */
+export function useRepartidor(repartidorId, alPerderAcceso) {
   const [vista, setVista] = useState(null)
   const [errorLocal, setErrorLocal] = useState(null)
   const [estado, setEstado] = useState({ sincronizando: false, sinConexion: false, error: null })
   const [acciones] = useState(() => {
+    const api = crearApi({ alPerderAcceso })
     const s = crearSincronizador({ almacen, api, leerRepartidorId: () => repartidorId, alCambiar: setEstado })
     return {
       iniciar: s.iniciar,
@@ -25,6 +26,7 @@ export function useRepartidor(repartidorId) {
       obtenerCierre: (dia) => api.obtenerCierre(repartidorId, dia),
       descartarError: (idCambio, motivo) => almacen.descartarError(repartidorId, idCambio, motivo),
       descartarRechazo: (idCambio) => almacen.descartarRechazo(idCambio),
+      limpiarAlSalir: () => almacen.limpiarAlSalir(repartidorId),
     }
   })
 

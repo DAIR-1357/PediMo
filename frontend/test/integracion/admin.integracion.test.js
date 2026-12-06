@@ -10,7 +10,7 @@ import { setTimeout as pausa } from 'node:timers/promises'
 import { sumarDias } from '../../src/admin/datos.js'
 import { diaLocal } from '../../src/cierre.js'
 import { lunesDe } from '../../src/restaurante/textos.js'
-import { conServidores, TOKEN_ADMIN, URL_VITE } from './arnes.js'
+import { conServidores, CONTRASENA_ADMIN, crearAdministrador, TEXTO_INTENTOS, URL_API, URL_VITE } from './arnes.js'
 import { abrirNavegador } from './navegador.js'
 
 const { sembrar } = createRequire(import.meta.url)('../../../backend/prisma/seed.js')
@@ -25,6 +25,7 @@ test('pantallas del administrador en el navegador', (t) =>
       await sembrar(prisma)
     }
     await restaurarTarifas()
+    await crearAdministrador(prisma)
 
     const dia = diaLocal(new Date())
     const { restaurante, repartidor } = await crearPedidoEjemplo(prisma)
@@ -65,14 +66,15 @@ test('pantallas del administrador en el navegador', (t) =>
     const ancho = (width, height) => nav.comando('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 600 })
     const revisarAncho = async () =>
       assert.ok(await nav.evaluar('() => document.documentElement.scrollWidth <= innerWidth'), 'La página se sale a lo ancho')
-    /** Ni la clave de entrega, ni la INE completa, ni el token están en la página. */
+    const leerToken = async () => (await guardado()).sesion.find((v) => /^[\w-]{43}$/.test(v))
+    /** Ni la clave de entrega, ni la INE completa, ni la contraseña, ni el token están en la página. */
     const revisarOcultos = async () => {
       const html = await nav.evaluar('() => document.documentElement.outerHTML + [...document.querySelectorAll("input")].map((i) => i.value)')
-      for (const dato of [CLAVE_PRUEBA, 'PRUEBA000000', INE, 'ineHash', TOKEN_ADMIN]) assert.ok(!html.includes(dato), 'Un dato oculto está en la página')
+      for (const dato of [CLAVE_PRUEBA, 'PRUEBA000000', INE, 'ineHash', CONTRASENA_ADMIN, await leerToken()]) assert.ok(!html.includes(dato), 'Un dato oculto está en la página')
       assert.doesNotMatch(html, /claveEntrega|auditor/i)
     }
     const entrar = async () => {
-      await nav.escribir('#admin-token', TOKEN_ADMIN)
+      await nav.escribir('#contrasena', CONTRASENA_ADMIN)
       await clic('Entrar')
       await nav.esperarTexto(/Salir/)
     }
@@ -91,40 +93,43 @@ test('pantallas del administrador en el navegador', (t) =>
       })
 
     try {
-      await paso('1. acceso: sin token no se ve nada y un token incorrecto no se guarda', async () => {
+      await paso('1. acceso: sin sesión no se ve nada y una contraseña incorrecta no guarda nada', async () => {
         await abrir('#/admin/tarifas')
-        await nav.esperarTexto(/Token de administrador/)
+        assert.ok((await nav.esperarTexto(/Contraseña de administrador/)).includes(TEXTO_INTENTOS))
         assert.equal(await nav.evaluar('() => document.querySelector("nav")'), null)
         await clic('Entrar')
-        await nav.esperarTexto(/Escribe el token/)
-        await nav.escribir('#admin-token', 'x'.repeat(64))
+        await nav.esperarTexto(/Escribe la contraseña/)
+        await nav.escribir('#contrasena', 'otra contraseña cualquiera')
         await clic('Entrar')
-        await nav.esperarTexto(/El token no es correcto/)
+        assert.ok((await nav.esperarTexto(/Los datos de acceso no son correctos/)).includes(TEXTO_INTENTOS))
         assert.deepEqual((await guardado()).sesion, [])
         await captura('acceso')
       })
 
-      await paso('2. acceso: el correcto queda solo en sessionStorage y resiste una recarga', async () => {
+      await paso('2. acceso: el token queda solo en sessionStorage y resiste una recarga', async () => {
         await entrar()
         await nav.esperarTexto(/Tarifas vigentes/) // la ruta que se había pedido
         const { sesion, local, url } = await guardado()
-        assert.deepEqual(sesion, [TOKEN_ADMIN])
-        assert.ok(!JSON.stringify([local, url]).includes(TOKEN_ADMIN))
+        const token = await leerToken()
+        assert.ok(token)
+        assert.deepEqual(sesion, [token])
+        assert.ok(!JSON.stringify([local, url]).includes(token))
         await recargar()
         await nav.esperarTexto(/Tarifas vigentes/)
         await revisarOcultos()
       })
 
-      await paso('3. Salir y un 401 borran el token', async () => {
+      await paso('3. Salir cierra la sesión en el servidor, y una vencida vuelve a pedir la contraseña', async () => {
         await clic('Salir')
-        await nav.esperarTexto(/Token de administrador/)
+        await nav.esperarTexto(/Contraseña de administrador/)
         assert.deepEqual((await guardado()).sesion, [])
+        const limite = Date.now() + 5000
+        while ((await prisma.sesion.count()) !== 0) assert.ok(Date.now() < limite, 'La sesión sigue en el servidor')
         await entrar()
         await nav.esperarTexto(/Tarifas vigentes/)
-        // El token deja de servir: se cambia el guardado y se recarga.
-        await nav.evaluar('(v) => { sessionStorage.setItem(sessionStorage.key(0), v) }', 'y'.repeat(64))
+        await prisma.sesion.updateMany({ data: { expiraEn: new Date(0) } })
         await recargar()
-        await nav.esperarTexto(/Tu acceso ya no es válido/)
+        await nav.esperarTexto(/Tu sesión venció/)
         assert.deepEqual((await guardado()).sesion, [])
         await entrar()
       })
@@ -242,6 +247,40 @@ test('pantallas del administrador en el navegador', (t) =>
         await revisarOcultos()
       })
 
+      await paso('8b. generar PIN: se confirma, se muestra una sola vez y sirve para entrar', async () => {
+        for (const [recurso, rol, id] of [['repartidores', 'REPARTIDOR', repartidor.id], ['restaurantes', 'RESTAURANTE', restaurante.id]]) {
+          await ir(`#/admin/${recurso}/${id}`)
+          await nav.esperarTexto(/Generar PIN/)
+          await clic('Generar PIN')
+          await nav.esperarTexto(/El PIN anterior deja de servir/)
+          assert.equal(await prisma.credencial.count({ where: { rol } }), 0) // sin confirmar no pasa nada
+          await clic('Confirmar PIN nuevo')
+          await nav.esperarTexto(/No se volverá a mostrar/)
+          const pin = await nav.evaluar('() => document.querySelector(".clave").innerText')
+          assert.match(pin, /^\d{6}$/)
+          await revisarAncho()
+          await nav.evaluar('() => document.querySelector(".clave").scrollIntoView({ block: "center" })')
+          await captura(`pin-${recurso}`)
+          const r = await fetch(`${URL_API}/api/sesion`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rol, id, secreto: pin }),
+          })
+          assert.equal(r.status, 200)
+
+          const revisarSinPin = async () => {
+            const { sesion, local, url } = await guardado()
+            const html = await nav.evaluar('() => document.documentElement.outerHTML')
+            assert.ok(![html, ...sesion, ...local, url].join('\n').includes(pin), 'El PIN sigue en la página')
+          }
+          await clic('Ya lo anoté')
+          await nav.esperarTexto(/No se volverá a mostrar/, false)
+          await revisarSinPin()
+          await recargar()
+          await nav.esperarTexto(/Generar PIN/)
+          await revisarSinPin()
+        }
+        await clic('Repartidores')
+      })
+
       await paso('9. un repartidor con pedidos activos no se suspende y se ve el mensaje del servidor', async () => {
         const suspender = async () => {
           await clic('Suspender')
@@ -354,7 +393,7 @@ test('pantallas del administrador en el navegador', (t) =>
           assert.deepEqual(JSON.parse(texto).entrega, JSON.parse(primera[1]).entrega)
         }
         assert.equal(await prisma.entregaEfectivo.count(), 1)
-        assert.deepEqual((await guardado()).sesion, [TOKEN_ADMIN]) // ya no queda nada en duda
+        assert.deepEqual((await guardado()).sesion, [await leerToken()]) // ya no queda nada en duda
 
         // Otra entrega real del mismo monto sí cuenta.
         await recargar()

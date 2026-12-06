@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
+import { EVENTO_ENTRAR } from '../sesion.js'
 
 /**
- * Pide datos al abrir la pantalla, al recuperar señal, al volver a la app y con recargar().
+ * Pide datos al abrir la pantalla, al recuperar señal, al volver a la app, al volver a entrar y con recargar().
  * `cargando` es true hasta que termina la última consulta pedida, aunque se sigan mostrando los datos anteriores.
  * `consultar` debe ser estable (useCallback): si cambia, los datos anteriores dejan de mostrarse.
  */
@@ -25,9 +26,11 @@ export function useConsulta(consultar) {
   useEffect(() => {
     const alVolver = () => document.visibilityState === 'visible' && recargar()
     window.addEventListener('online', recargar)
+    window.addEventListener(EVENTO_ENTRAR, recargar)
     document.addEventListener('visibilitychange', alVolver)
     return () => {
       window.removeEventListener('online', recargar)
+      window.removeEventListener(EVENTO_ENTRAR, recargar)
       document.removeEventListener('visibilitychange', alVolver)
     }
   }, [recargar])

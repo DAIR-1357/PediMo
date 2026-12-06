@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 import process from 'node:process'
 import test from 'node:test'
-import { conServidores, URL_VITE } from './arnes.js'
+import { conServidores, darPin, entrarConPin, PIN, TEXTO_INTENTOS, URL_VITE } from './arnes.js'
 import { abrirNavegador } from './navegador.js'
 
 /** Contenido de IndexedDB por tabla, leído sin pasar por almacen.js. */
@@ -72,7 +72,7 @@ test('pantallas del repartidor en el navegador', (t) =>
     const captura = (nombre) => process.env.PEDIMO_CAPTURAS && nav.captura(path.join(process.env.PEDIMO_CAPTURAS, `${nombre}.png`))
 
     /** Base y navegador limpios, y la app abierta con un repartidor que tiene un pedido por estado pedido. */
-    async function empezar(estados) {
+    async function empezar(estados, { pinMalo } = {}) {
       await nav.sinSenal(false)
       await nav.comando('Page.navigate', { url: 'about:blank' })
       await nav.comando('Storage.clearDataForOrigin', { origin: URL_VITE, storageTypes: 'all' })
@@ -84,10 +84,10 @@ test('pantallas del repartidor en el navegador', (t) =>
           restauranteId: restaurante.id, repartidorId: estado === 'PENDIENTE' ? null : repartidor.id, estado,
         }))
       }
+      await darPin(prisma, { repartidorId: repartidor.id })
       await nav.comando('Page.navigate', { url: `${URL_VITE}/` })
-      await nav.esperarTexto(/Número de repartidor/)
-      await nav.escribir('#repartidor-id', String(repartidor.id))
-      await nav.clic('Guardar')
+      await entrarConPin(nav, 'repartidor', repartidor.id, pinMalo)
+      if (pinMalo) return { pedidos, repartidor }
       await nav.esperarTexto(/Última sincronización/)
       await nav.esperarTexto(/Pedido 1/)
       return { pedidos, repartidor }
@@ -248,7 +248,97 @@ test('pantallas del repartidor en el navegador', (t) =>
       },
     }
 
+    const leerGuardado = () => nav.evaluar('() => ({ ...localStorage })')
+    const estadoEnServidor = async ({ id }) => (await prisma.pedido.findUnique({ where: { id } })).estado
+    /** Sin señal, marca recogido el pedido 1. Termina en su detalle, con un cambio en la cola. */
+    async function recogerSinSenal() {
+      await nav.sinSenal(true)
+      await nav.esperarTexto(/Sin conexión/)
+      await nav.clic('Pedido 1')
+      await nav.esperarTexto(/Marcar recogido/)
+      await nav.clic('Marcar recogido')
+      await nav.esperarTexto(/Recogido, por enviar/)
+    }
+
     Object.assign(casos, {
+      'acceso: un PIN incorrecto muestra el error y el texto fijo, sin guardar nada; el correcto guarda el token': async () => {
+        const { repartidor } = await empezar(['ASIGNADO'], { pinMalo: '111111' })
+        const texto = await nav.esperarTexto(/Los datos de acceso no son correctos/)
+        assert.ok(texto.includes(TEXTO_INTENTOS))
+        assert.deepEqual(await leerGuardado(), {})
+        await captura('acceso')
+        await entrarConPin(nav, 'repartidor', repartidor.id)
+        await nav.esperarTexto(/Última sincronización[\s\S]*Pedido 1/)
+        const guardado = await leerGuardado()
+        const { id, token } = JSON.parse(guardado['pedimo.repartidorSesion'])
+        assert.equal(id, repartidor.id)
+        assert.match(token, /^[\w-]{43}$/)
+        assert.ok(!JSON.stringify(guardado).includes(PIN))
+        assert.deepEqual(await nav.evaluar(BUSCAR_EN_PAGINA, PIN), [])
+      },
+
+      'sesión vencida: conserva número, pedidos y cola; con el PIN se envía la cola': async () => {
+        const { pedidos: [pedido], repartidor } = await empezar(['ASIGNADO'])
+        await recogerSinSenal()
+        await prisma.sesion.updateMany({ data: { expiraEn: new Date(0) } })
+        const antes = await leerLocal()
+        assert.equal(antes.cola.length, 1)
+
+        await nav.sinSenal(false)
+        assert.ok((await nav.esperarTexto(/Tu sesión venció[\s\S]*Calle 2/)).includes(TEXTO_INTENTOS)) // el pedido sigue a la vista
+        await nav.comando('Page.reload')
+        await nav.esperarTexto(/Tu sesión venció[\s\S]*Calle 2/)
+        await captura('sesion-vencida')
+        const despues = await leerLocal()
+        for (const tabla of ['pedidos', 'cola']) assert.deepEqual(despues[tabla], antes[tabla], tabla)
+        assert.deepEqual(JSON.parse((await leerGuardado())['pedimo.repartidorSesion']), { id: repartidor.id, token: null })
+        assert.equal(await estadoEnServidor(pedido), 'ASIGNADO')
+
+        // También se puede seguir trabajando sin la sesión.
+        await nav.escribir('#clave-entrega', CLAVE_PRUEBA)
+        await nav.clic('Marcar entregado')
+        await nav.esperarTexto(/2 cambios por enviar/)
+
+        assert.equal(await nav.evaluar('() => document.querySelector("#repartidor-id")'), null) // solo pide el PIN
+        await nav.escribir('#pin', PIN)
+        await nav.clic('Entrar')
+        await nav.esperarTexto(/No tienes pedidos asignados/)
+        await nav.esperarTexto(/Tu sesión venció|por enviar/, false)
+        assert.equal(await estadoEnServidor(pedido), 'ENTREGADO')
+        assert.equal((await leerLocal()).cola.length, 0)
+      },
+
+      'cerrar sesión: con cambios por enviar conserva pedidos y cola; sin ellos, los borra del teléfono': async () => {
+        const { pedidos: [pedido], repartidor } = await empezar(['ASIGNADO'])
+        await recogerSinSenal()
+        await nav.clic(`Repartidor ${repartidor.id}`)
+        await nav.esperarTexto(/1 cambio por enviar/)
+        await captura('configuracion')
+        await nav.clic('Cerrar sesión')
+        assert.doesNotMatch(await nav.esperarTexto(/Número de repartidor/), /Pedido 1|Calle 2/)
+        assert.equal((await leerGuardado())['pedimo.repartidorSesion'], undefined)
+        const conCola = await leerLocal()
+        assert.deepEqual([conCola.pedidos.length, conCola.cola.length], [1, 1])
+
+        await nav.sinSenal(false)
+        assert.equal(await nav.evaluar('() => document.querySelector("#repartidor-id").value'), String(repartidor.id))
+        await entrarConPin(nav, 'repartidor', repartidor.id)
+        await nav.esperarTexto(/Pedido 1\s+Recogido/)
+        await nav.esperarTexto(/por enviar/, false)
+        assert.equal(await estadoEnServidor(pedido), 'RECOGIDO')
+
+        // Con señal, la sesión también desaparece del servidor.
+        const sesiones = await prisma.sesion.count()
+        await nav.clic(`Repartidor ${repartidor.id}`)
+        await nav.clic('Cerrar sesión')
+        await nav.esperarTexto(/Número de repartidor/)
+        const limite = Date.now() + 5000
+        while ((await prisma.sesion.count()) !== sesiones - 1) assert.ok(Date.now() < limite, 'La sesión sigue en el servidor')
+        const sinCola = await leerLocal()
+        assert.deepEqual([sinCola.pedidos, sinCola.cola], [[], []])
+        assert.ok(!JSON.stringify(sinCola).includes('Calle 2'))
+      },
+
       'el cierre separa los montos y avisa de los cambios no incluidos': async () => {
         const { pedidos } = await empezar(['ASIGNADO', 'ENTREGADO'])
         await nav.clic('Cierre')

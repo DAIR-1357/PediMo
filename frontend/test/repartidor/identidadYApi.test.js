@@ -1,27 +1,21 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { crearApi } from '../../src/repartidor/api.js'
-import { guardarRepartidorId, leerRepartidorId } from '../../src/repartidor/identidad.js'
+import { guardarSesion, leerSesion } from '../../src/sesion.js'
 
 function almacenamiento() {
   const m = new Map()
-  return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) }
+  const a = { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) }
+  guardarSesion('repartidor', { id: 2, token: 'secreto' }, a)
+  return a
 }
 
 const json = (cuerpo, status = 200) => async () => new Response(JSON.stringify(cuerpo), { status })
 
-test('identidad: guarda y lee el id; rechaza valores inválidos', () => {
-  const a = almacenamiento()
-  assert.equal(leerRepartidorId(a), null)
-  assert.equal(guardarRepartidorId(' 2 ', a), 2)
-  assert.equal(leerRepartidorId(a), 2)
-  for (const malo of ['', '0', '-1', '1.5', 'abc', null]) assert.throws(() => guardarRepartidorId(malo, a), TypeError)
-  assert.equal(leerRepartidorId(a), 2)
-})
-
-test('api: manda el encabezado de identidad y el lote en el cuerpo', async () => {
+test('api: manda la sesión en Authorization y el lote en el cuerpo', async () => {
   let llamada
   const api = crearApi({
+    almacenamiento: almacenamiento(),
     fetch: async (url, opciones) => {
       llamada = { url, ...opciones }
       return new Response(JSON.stringify({ ok: true, resultados: [] }))
@@ -30,7 +24,7 @@ test('api: manda el encabezado de identidad y el lote en el cuerpo', async () =>
   await api.enviarCambios(2, [{ idCambio: 'x' }])
   assert.equal(llamada.url, '/api/repartidor/sincronizar')
   assert.equal(llamada.method, 'POST')
-  assert.equal(llamada.headers['X-Repartidor-Id'], '2')
+  assert.deepEqual(llamada.headers, { Authorization: 'Bearer secreto', 'Content-Type': 'application/json' })
   assert.deepEqual(JSON.parse(llamada.body), { cambios: [{ idCambio: 'x' }] })
 })
 
@@ -42,9 +36,14 @@ test('api: clasifica los fallos', async () => {
     [async () => new Response('<html>portal</html>'), 'SERVIDOR'],
     [json({ ok: true }), 'SERVIDOR'],
     [json({ ok: false, error: 'Repartidor suspendido' }, 403), 'PETICION'],
+    [async () => new Response('<html>proxy</html>', { status: 401 }), 'SERVIDOR'],
+    [json({ ok: false, error: 'Tu sesión venció' }, 401), 'ACCESO'],
   ]
   for (const [fetch, tipo] of casos) {
-    await assert.rejects(crearApi({ fetch }).obtenerPedidos(2), { name: 'ErrorApi', tipo })
+    const a = almacenamiento()
+    await assert.rejects(crearApi({ fetch, almacenamiento: a }).obtenerPedidos(2), { name: 'ErrorApi', tipo })
+    // Solo un 401 de la API vence la sesión.
+    assert.equal(leerSesion('repartidor', a).token, tipo === 'ACCESO' ? null : 'secreto')
   }
-  await assert.rejects(crearApi({ fetch: casos[5][0] }).obtenerPedidos(2), { message: 'Repartidor suspendido' })
+  await assert.rejects(crearApi({ fetch: casos[5][0], almacenamiento: almacenamiento() }).obtenerPedidos(2), { message: 'Repartidor suspendido' })
 })

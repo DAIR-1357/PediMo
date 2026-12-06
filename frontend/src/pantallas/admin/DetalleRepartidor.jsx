@@ -6,6 +6,7 @@ import ConConsulta from './ConConsulta.jsx'
 import CuentaRepartidor from './CuentaRepartidor.jsx'
 import DatosAlta from './DatosAlta.jsx'
 import EstadoAlta from './EstadoAlta.jsx'
+import GenerarPin from './GenerarPin.jsx'
 
 export default function DetalleRepartidor({ api, id }) {
   // La API no tiene consulta de un solo repartidor: se toma de la lista.
@@ -34,6 +35,7 @@ export default function DetalleRepartidor({ api, id }) {
               <p className="nota">Número de repartidor: {r.id}</p>
             </DatosAlta>
             <CuentaRepartidor api={api} id={id} />
+            <GenerarPin numero={id} generar={() => api.generarPinRepartidor(id)} />
             <EstadoAlta
               estado={r.estado}
               efecto="Suspendido o de baja no puede entrar ni tomar pedidos. Antes debe terminar los que tenga activos."

@@ -5,12 +5,14 @@ import 'fake-indexeddb/auto'
 import assert from 'node:assert/strict'
 import process from 'node:process'
 import test from 'node:test'
-import { conServidores, URL_API } from './arnes.js'
+import { conServidores, darPin, PIN, URL_API } from './arnes.js'
 
 async function flujo(prisma, ayudantes) {
   const { crearPedidoEjemplo, crearPedido, CLAVE_PRUEBA } = ayudantes
   const { restaurante, repartidor, pedido } = await crearPedidoEjemplo(prisma, { estado: 'ASIGNADO', asignado: true })
   const otro = await crearPedido(prisma, { restauranteId: restaurante.id, repartidorId: repartidor.id, estado: 'RECOGIDO' })
+
+  await darPin(prisma, { repartidorId: repartidor.id })
 
   // api.js lee la URL al cargarse.
   process.env.VITE_API_URL = URL_API
@@ -18,7 +20,11 @@ async function flujo(prisma, ayudantes) {
   const { crearAlmacen } = await import('../../src/repartidor/almacen.js')
   const { crearSincronizador } = await import('../../src/repartidor/sincronizador.js')
   const { aCambioApi } = await import('../../src/repartidor/reglas.js')
-  const api = crearApi()
+  const { entrar } = await import('../../src/acceso.js')
+  const m = new Map()
+  const almacenamiento = { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) }
+  await entrar('repartidor', repartidor.id, PIN, { almacenamiento })
+  const api = crearApi({ almacenamiento })
   const almacen = crearAlmacen('integracion')
   const s = crearSincronizador({ almacen, api, leerRepartidorId: () => repartidor.id })
   const sincronizar = async () => {

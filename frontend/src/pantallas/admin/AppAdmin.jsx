@@ -1,7 +1,8 @@
 import { useState } from 'react'
+import { salir } from '../../acceso.js'
 import { crearApiAdmin } from '../../admin/api.js'
 import { borrarToken, leerToken } from '../../admin/sesion.js'
-import Acceso from './Acceso.jsx'
+import { AccesoAdmin } from '../Acceso.jsx'
 import Cortes from './Cortes.jsx'
 import DetalleRepartidor from './DetalleRepartidor.jsx'
 import DetalleRestaurante from './DetalleRestaurante.jsx'
@@ -34,7 +35,7 @@ function Pantalla({ ruta: { pantalla, id }, token, alPerderAcceso }) {
   return <PedidosAdmin api={api} />
 }
 
-/** Panel del administrador (#/admin/...). Sin token, toda ruta muestra el acceso. */
+/** Panel del administrador (#/admin/...). Sin sesión, toda ruta muestra el acceso. */
 export default function AppAdmin({ ruta }) {
   const [token, setToken] = useState(() => leerToken())
   const [aviso, setAviso] = useState(null)
@@ -45,20 +46,25 @@ export default function AppAdmin({ ruta }) {
     setAviso(mensaje)
   }
 
+  function alSalir() {
+    cerrar(null)
+    salir(token)
+  }
+
   /** Un 401 atrasado de una sesión anterior no debe cerrar la actual. */
   function perderAcceso() {
-    if (leerToken() === token) cerrar('Tu acceso ya no es válido. Escribe el token de nuevo.')
+    if (leerToken() === token) cerrar('Tu sesión venció. Escribe la contraseña de nuevo.')
   }
 
   return (
     <div className="app app-admin">
       <header className="encabezado">
         <h1>{token === null ? 'Administrador' : TITULOS[ruta.pantalla]}</h1>
-        {token !== null && <button type="button" className="boton-salir" onClick={() => cerrar(null)}>Salir</button>}
+        {token !== null && <button type="button" className="boton-salir" onClick={alSalir}>Salir</button>}
       </header>
       <main>
         {token === null ? (
-          <Acceso aviso={aviso} alEntrar={setToken} />
+          <AccesoAdmin aviso={aviso} alEntrar={setToken} />
         ) : (
           <Pantalla ruta={ruta} token={token} alPerderAcceso={perderAcceso} />
         )}

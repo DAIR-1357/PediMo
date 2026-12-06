@@ -7,7 +7,7 @@ import path from 'node:path'
 import process from 'node:process'
 import test from 'node:test'
 import { diaLocal } from '../../src/cierre.js'
-import { conServidores, URL_VITE } from './arnes.js'
+import { conServidores, darPin, entrarConPin, PIN, TEXTO_INTENTOS, URL_VITE } from './arnes.js'
 import { abrirNavegador } from './navegador.js'
 
 const { sembrar } = createRequire(import.meta.url)('../../../backend/prisma/seed.js')
@@ -36,6 +36,8 @@ test('recorrido del restaurante en el navegador', (t) =>
     const ajeno = await crearPedido(prisma, { restauranteId: b.id, dia, claveEntrega: 'CLAVE-AJENA' })
     await prisma.pedido.update({ where: { id: ajeno.id }, data: { clienteNombre: 'Cliente ajeno' } })
 
+    for (const { id } of [a, b]) await darPin(prisma, { restauranteId: id })
+
     const nav = await abrirNavegador()
     const captura = (nombre) => process.env.PEDIMO_CAPTURAS && nav.captura(path.join(process.env.PEDIMO_CAPTURAS, `restaurante-${nombre}.png`))
     const ir = (hash) => nav.evaluar('(h) => { location.hash = h }', hash)
@@ -52,14 +54,45 @@ test('recorrido del restaurante en el navegador', (t) =>
     let nuevo // pedido creado desde la pantalla
 
     try {
-      await paso('1. sin id, cualquier ruta del restaurante abre la configuración', async () => {
+      await paso('1. sin sesión, cualquier ruta del restaurante pide el PIN', async () => {
         await nav.comando('Page.navigate', { url: `${URL_VITE}/#/restaurante/ventas` })
-        await nav.esperarTexto(/Pantalla temporal[\s\S]*Número de restaurante/)
-        await nav.clic('Guardar')
-        await nav.esperarTexto(/entero positivo/)
-        await nav.escribir('#restaurante-id', String(a.id))
-        await nav.clic('Guardar')
+        assert.ok((await nav.esperarTexto(/Número de restaurante/)).includes(TEXTO_INTENTOS))
+        await nav.clic('Entrar')
+        await nav.esperarTexto(/Escribe tu número/)
+        await entrarConPin(nav, 'restaurante', a.id, '111111')
+        assert.ok((await nav.esperarTexto(/Los datos de acceso no son correctos/)).includes(TEXTO_INTENTOS))
+        assert.deepEqual(await nav.evaluar('() => ({ ...localStorage })'), {})
+        await captura('acceso')
+        await entrarConPin(nav, 'restaurante', a.id)
+        await nav.esperarTexto(/Plazo de pago/) // la ruta que se había pedido
+        assert.ok(!(await nav.evaluar('() => JSON.stringify({ ...localStorage })')).includes(PIN))
+        await nav.clic('Pedidos')
         await nav.esperarTexto(new RegExp(`Pedido ${entregado.id}\\s+Entregado`))
+      })
+
+      await paso('1b. si la sesión vence a medio pedido, pide el PIN sin borrar lo escrito', async () => {
+        await nav.clic('Nuevo')
+        await nav.esperarTexto(/Guisado/)
+        await agregar('Guisado')
+        await nav.escribir('#distanciaKm', '2')
+        for (const campo of ['clienteNombre', 'clienteTelefono', 'clienteDireccion']) await nav.escribir(`#${campo}`, 'Prueba')
+        await prisma.sesion.updateMany({ data: { expiraEn: new Date(0) } })
+        await nav.clic('Ver total')
+        assert.ok((await nav.esperarTexto(/Tu sesión venció/)).includes(TEXTO_INTENTOS))
+        await nav.escribir('#pin', PIN)
+        await nav.clic('Entrar')
+        await nav.esperarTexto(/Después de 5 intentos/, false)
+        assert.equal(await nav.evaluar('() => document.querySelector("#clienteNombre").value'), 'Prueba')
+        await nav.clic('Ver total')
+        await nav.esperarTexto(/Total que paga el cliente\s+\$155\.50/)
+        // Las consultas de una pantalla también se repiten solas al volver a entrar.
+        await prisma.sesion.updateMany({ data: { expiraEn: new Date(0) } })
+        await nav.clic('Reclamos')
+        await nav.esperarTexto(/Después de 5 intentos/)
+        await nav.escribir('#pin', PIN)
+        await nav.clic('Entrar')
+        await nav.esperarTexto(/Pedimo revisa/)
+        await nav.esperarTexto(/Tu sesión|Después de 5 intentos/, false)
       })
 
       await paso('2. nuevo pedido: solo su menú activo, y pide los datos del cliente', async () => {
@@ -234,9 +267,8 @@ test('recorrido del restaurante en el navegador', (t) =>
         // Al cambiar de restaurante no queda nada del anterior.
         for (const [desde, hacia, propio, deOtro] of [[a, b, /Cliente ajeno/, /Ana Prueba/], [b, a, /Ana Prueba/, /Cliente ajeno/]]) {
           await nav.clic(`Restaurante ${desde.id}`)
-          await nav.esperarTexto(/Número de restaurante/)
-          await nav.escribir('#restaurante-id', String(hacia.id))
-          await nav.clic('Guardar')
+          await nav.clic('Cerrar sesión')
+          await entrarConPin(nav, 'restaurante', hacia.id)
           await nav.esperarTexto(propio)
           assert.doesNotMatch(await html(), deOtro)
         }

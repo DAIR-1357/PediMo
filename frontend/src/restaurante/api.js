@@ -1,13 +1,25 @@
 // Llamadas a /api/restaurante. Necesitan señal: no hay cola ni datos guardados en el teléfono.
 
 import { ErrorApi } from '../repartidor/api.js'
-import { encabezadosIdentidad } from './identidad.js'
+import { leerSesion, vencerSesion } from '../sesion.js'
 
 const BASE = (import.meta.env?.VITE_API_URL ?? '') + '/api/restaurante'
 const ESPERA_MAXIMA_MS = 15_000
 
-export function crearApiRestaurante(restauranteId, { fetch = (...args) => globalThis.fetch(...args) } = {}) {
+/** alPerderAcceso se llama cuando la sesión guardada ya no sirve para este restaurante. */
+export function crearApiRestaurante(
+  restauranteId,
+  { fetch = (...args) => globalThis.fetch(...args), almacenamiento, alPerderAcceso = () => {} } = {},
+) {
+  function sinAcceso() {
+    alPerderAcceso()
+    return new ErrorApi('ACCESO', 'Tu sesión venció. Escribe tu PIN para continuar.')
+  }
+
   async function pedir(ruta, cuerpo) {
+    const sesion = leerSesion('restaurante', almacenamiento)
+    if (sesion?.id !== restauranteId || sesion.token === null) throw sinAcceso()
+
     let respuesta
     let texto
     try {
@@ -15,7 +27,7 @@ export function crearApiRestaurante(restauranteId, { fetch = (...args) => global
         method: cuerpo ? 'POST' : 'GET',
         cache: 'no-store',
         headers: {
-          ...encabezadosIdentidad(restauranteId),
+          Authorization: `Bearer ${sesion.token}`,
           ...(cuerpo ? { 'Content-Type': 'application/json' } : {}),
         },
         signal: AbortSignal.timeout(ESPERA_MAXIMA_MS),
@@ -31,6 +43,10 @@ export function crearApiRestaurante(restauranteId, { fetch = (...args) => global
       datos = JSON.parse(texto)
     } catch {
       // Respuesta que no es JSON (proxy, portal cautivo): se trata abajo.
+    }
+    if (respuesta.status === 401 && datos?.ok === false) {
+      vencerSesion('restaurante', sesion.token, almacenamiento)
+      throw sinAcceso()
     }
     // PETICION solo si lo dijo la API: únicamente entonces se sabe que no se guardó nada.
     if (respuesta.status >= 400 && respuesta.status < 500 && typeof datos?.error === 'string') {

@@ -4,7 +4,7 @@ import { pagoAlRestaurante } from '../repartidor/reglas.js'
 import { irA } from '../rutas.js'
 import { useAccion } from './useAccion.js'
 
-export default function Disponibles({ estado, acciones }) {
+export default function Disponibles({ estado, acciones, sinSesion }) {
   const [pedidos, setPedidos] = useState(null)
   const [errorCarga, setErrorCarga] = useState(null)
   const { ocupado, error, ejecutar } = useAccion()
@@ -22,10 +22,10 @@ export default function Disponibles({ estado, acciones }) {
     [acciones],
   )
 
-  // Al abrir la pantalla y al recuperar señal.
+  // Al abrir la pantalla, al recuperar señal y al volver a entrar.
   useEffect(() => {
-    if (!sinConexion) cargar()
-  }, [sinConexion, cargar])
+    if (!sinConexion && !sinSesion) cargar()
+  }, [sinConexion, sinSesion, cargar])
 
   async function tomar(pedidoId) {
     if (await ejecutar(() => acciones.tomarPedido(pedidoId))) irA('#/pedidos')

@@ -1,17 +1,18 @@
-import { useState } from 'react'
 import './App.css'
+import { AccesoConPin } from './pantallas/Acceso.jsx'
 import Cierre from './pantallas/Cierre.jsx'
-import Configuracion from './pantallas/Configuracion.jsx'
+import Cuenta from './pantallas/Cuenta.jsx'
 import Detalle from './pantallas/Detalle.jsx'
 import Disponibles from './pantallas/Disponibles.jsx'
 import Pedidos from './pantallas/Pedidos.jsx'
 import AppAdmin from './pantallas/admin/AppAdmin.jsx'
 import AppRestaurante from './pantallas/restaurante/AppRestaurante.jsx'
-import { leerRepartidorId } from './repartidor/identidad.js'
-import { irA, leerRutaAdmin, leerRutaRestaurante, resolverRuta, useHash } from './rutas.js'
+import { useSesion } from './pantallas/useSesion.js'
+import { irA, leerRuta, leerRutaAdmin, leerRutaRestaurante, useHash } from './rutas.js'
 import { useRepartidor } from './useRepartidor.js'
 
 const TITULOS = {
+  acceso: 'Repartidor',
   pedidos: 'Mis pedidos',
   detalle: 'Pedido',
   disponibles: 'Disponibles',
@@ -33,8 +34,8 @@ function Encabezado({ pantalla, children }) {
   )
 }
 
-function Pantalla({ ruta, vista, estado, acciones }) {
-  if (ruta.pantalla === 'disponibles') return <Disponibles estado={estado} acciones={acciones} />
+function Pantalla({ ruta, vista, estado, acciones, sinSesion }) {
+  if (ruta.pantalla === 'disponibles') return <Disponibles estado={estado} acciones={acciones} sinSesion={sinSesion} />
   if (vista === null) return <p className="nota">Cargando…</p>
   if (ruta.pantalla === 'cierre') return <Cierre vista={vista} estado={estado} acciones={acciones} />
   if (ruta.pantalla === 'detalle') {
@@ -43,9 +44,34 @@ function Pantalla({ ruta, vista, estado, acciones }) {
   return <Pedidos vista={vista} estado={estado} acciones={acciones} />
 }
 
-function AppRepartidor({ repartidorId, ruta, alGuardar }) {
-  const { vista, estado, errorLocal, acciones } = useRepartidor(repartidorId)
+function AvisoPorEnviar({ vista }) {
+  const pendientes = vista?.cola.filter((c) => c.estado === 'PENDIENTE').length ?? 0
+  if (pendientes === 0) return null
+  return (
+    <p className="aviso aviso-alerta">
+      Tienes {pendientes === 1 ? '1 cambio por enviar' : `${pendientes} cambios por enviar`}. Si cierras la sesión, se quedan en
+      este teléfono hasta que vuelvas a entrar.
+    </p>
+  )
+}
+
+function AppRepartidor({ sesion, ruta, releer, cerrar }) {
+  const repartidorId = sesion.id
+  const sinSesion = sesion.token === null
+  const { vista, estado, errorLocal, acciones } = useRepartidor(repartidorId, releer)
   const pestanaActiva = ruta.pantalla === 'detalle' ? 'pedidos' : ruta.pantalla
+
+  function alVolverAEntrar() {
+    releer()
+    acciones.sincronizar()
+  }
+
+  function alSalir() {
+    irA('#/pedidos')
+    cerrar()
+    // Después de cerrar: desde ahí ninguna descarga en camino vuelve a guardar pedidos.
+    acciones.limpiarAlSalir().catch(() => {}) // si falla, los datos siguen ocultos y se intenta en la próxima salida
+  }
 
   return (
     <div className="app">
@@ -56,12 +82,23 @@ function AppRepartidor({ repartidorId, ruta, alGuardar }) {
         <p className="aviso-conexion" role="status">Sin conexión. Tus cambios se guardan y se envían al recuperar señal.</p>
       )}
       <main>
+        {/* Los pedidos siguen a la vista y se pueden registrar cambios: la cola se envía al escribir el PIN. */}
+        {sinSesion && (
+          <AccesoConPin
+            rol="repartidor"
+            id={repartidorId}
+            aviso="Tu sesión venció. Escribe tu PIN para enviar tus cambios y recibir pedidos."
+            alEntrar={alVolverAEntrar}
+          />
+        )}
         {errorLocal && <p className="aviso aviso-error" role="alert">{errorLocal}</p>}
-        {estado.error && !estado.sinConexion && <p className="aviso aviso-error" role="alert">{estado.error}</p>}
+        {estado.error && !estado.sinConexion && !sinSesion && <p className="aviso aviso-error" role="alert">{estado.error}</p>}
         {ruta.pantalla === 'configuracion' ? (
-          <Configuracion repartidorId={repartidorId} alGuardar={alGuardar} />
+          <Cuenta nombre={`Repartidor ${repartidorId}`} alSalir={alSalir}>
+            <AvisoPorEnviar vista={vista} />
+          </Cuenta>
         ) : (
-          <Pantalla ruta={ruta} vista={vista} estado={estado} acciones={acciones} />
+          <Pantalla ruta={ruta} vista={vista} estado={estado} acciones={acciones} sinSesion={sinSesion} />
         )}
       </main>
       <nav className="pestanas" aria-label="Principal">
@@ -76,25 +113,19 @@ function AppRepartidor({ repartidorId, ruta, alGuardar }) {
 }
 
 function InicioRepartidor({ hash }) {
-  const [repartidorId, setRepartidorId] = useState(() => leerRepartidorId())
-  const ruta = resolverRuta(hash, repartidorId)
+  const { sesion, releer, cerrar } = useSesion('repartidor')
 
-  function alGuardar(id) {
-    setRepartidorId(id)
-    irA('#/pedidos')
-  }
-
-  if (repartidorId === null) {
+  if (sesion === null) {
     return (
       <div className="app">
-        <Encabezado pantalla="configuracion" />
+        <Encabezado pantalla="acceso" />
         <main>
-          <Configuracion repartidorId={null} alGuardar={alGuardar} />
+          <AccesoConPin rol="repartidor" alEntrar={releer} />
         </main>
       </div>
     )
   }
-  return <AppRepartidor key={repartidorId} repartidorId={repartidorId} ruta={ruta} alGuardar={alGuardar} />
+  return <AppRepartidor key={sesion.id} sesion={sesion} ruta={leerRuta(hash)} releer={releer} cerrar={cerrar} />
 }
 
 export default function App() {

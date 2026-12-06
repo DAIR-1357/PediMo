@@ -59,7 +59,7 @@ export function crearSincronizador({
       actualizar({ sinConexion: false, error: null })
     } catch (error) {
       const tipo = error instanceof ErrorApi ? error.tipo : 'LOCAL'
-      fallos = tipo === 'PETICION' ? 0 : fallos + 1
+      fallos = tipo === 'PETICION' || tipo === 'ACCESO' ? 0 : fallos + 1
       actualizar({ sinConexion: tipo === 'RED', error: error.message })
     }
   }

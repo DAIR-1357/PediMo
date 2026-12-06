@@ -87,6 +87,19 @@ export function crearAlmacen(nombre = 'pedimo-repartidor') {
       return db.pedidos.put(pedido)
     },
 
+    /**
+     * Al cerrar la sesión: con la cola vacía borra los pedidos, que tienen datos de clientes. Con cambios por enviar
+     * o con ERROR conserva todo hasta que su dueño vuelva a entrar. Devuelve true si borró.
+     */
+    limpiarAlSalir(repartidorId) {
+      return db.transaction('rw', db.pedidos, db.cola, db.sincronizaciones, async () => {
+        if ((await db.cola.where({ repartidorId }).count()) > 0) return false
+        await db.pedidos.where({ repartidorId }).delete()
+        await db.sincronizaciones.delete(repartidorId)
+        return true
+      })
+    },
+
     leerVista(repartidorId) {
       return db.transaction('r', db.pedidos, db.cola, db.rechazos, db.sincronizaciones, async () =>
         construirVista({

@@ -5,6 +5,7 @@ import { useConsulta } from '../../restaurante/useConsulta.js'
 import ConConsulta from './ConConsulta.jsx'
 import DatosAlta from './DatosAlta.jsx'
 import EstadoAlta from './EstadoAlta.jsx'
+import GenerarPin from './GenerarPin.jsx'
 import Menu from './Menu.jsx'
 
 export default function DetalleRestaurante({ api, id }) {
@@ -42,6 +43,7 @@ export default function DetalleRestaurante({ api, id }) {
             {enCurso > 0 && (
               <p className="aviso aviso-alerta" role="status">Tiene {contarPedidos(enCurso)} en curso, que continúan hasta terminar.</p>
             )}
+            <GenerarPin numero={id} generar={() => api.generarPinRestaurante(id)} />
             <EstadoAlta
               estado={r.estado}
               efecto="Suspendido o de baja no puede entrar ni registrar pedidos. Lo que debe se sigue cobrando en su corte."

@@ -1,9 +1,9 @@
 // Llamadas a /api/repartidor. Todo fallo se convierte en ErrorApi para decidir si se reintenta.
 
-import { encabezadosIdentidad } from './identidad.js'
+import { leerSesion, vencerSesion } from '../sesion.js'
 
 // Vacío por defecto: mismo origen que la página. Node (pruebas) no tiene import.meta.env.
-const ORIGEN = import.meta.env?.VITE_API_URL ?? globalThis.process?.env?.VITE_API_URL ?? ''
+export const ORIGEN = import.meta.env?.VITE_API_URL ?? globalThis.process?.env?.VITE_API_URL ?? ''
 const BASE = ORIGEN + '/api/repartidor'
 const ESPERA_MAXIMA_MS = 15_000
 
@@ -12,6 +12,7 @@ const ESPERA_MAXIMA_MS = 15_000
  * - RED: no hubo respuesta (sin señal o tiempo agotado).
  * - SERVIDOR: fallo pasajero o respuesta que no es la de la API.
  * - PETICION: el servidor no aceptó la petición (por ejemplo, repartidor suspendido).
+ * - ACCESO: no hay sesión o venció; hay que volver a entrar.
  */
 export class ErrorApi extends Error {
   constructor(tipo, mensaje) {
@@ -22,16 +23,26 @@ export class ErrorApi extends Error {
 }
 
 function esPasajero(status) {
-  return status >= 500 || status === 408 || status === 429
+  return status >= 500 || status === 401 || status === 408 || status === 429
 }
 
-export function crearApi({ fetch = (...args) => globalThis.fetch(...args) } = {}) {
+/** alPerderAcceso se llama cuando la sesión guardada ya no sirve para este repartidor. */
+export function crearApi({ fetch = (...args) => globalThis.fetch(...args), almacenamiento, alPerderAcceso = () => {} } = {}) {
+  function sinAcceso() {
+    alPerderAcceso()
+    return new ErrorApi('ACCESO', 'Tu sesión venció. Escribe tu PIN para continuar.')
+  }
+
   async function pedir(repartidorId, ruta, cuerpo) {
+    // La sesión debe ser de quien hizo el cambio: la cola de uno nunca sale con el token de otro.
+    const sesion = leerSesion('repartidor', almacenamiento)
+    if (sesion?.id !== repartidorId || sesion.token === null) throw sinAcceso()
+
     const opciones = {
       method: cuerpo ? 'POST' : 'GET',
       cache: 'no-store',
       headers: {
-        ...encabezadosIdentidad(repartidorId),
+        Authorization: `Bearer ${sesion.token}`,
         ...(cuerpo ? { 'Content-Type': 'application/json' } : {}),
       },
       signal: AbortSignal.timeout(ESPERA_MAXIMA_MS),
@@ -47,11 +58,20 @@ export function crearApi({ fetch = (...args) => globalThis.fetch(...args) } = {}
       throw new ErrorApi('RED', 'Sin conexión con el servidor')
     }
 
+    // Si la sesión se cerró mientras llegaba la respuesta, no se usa: guardaría otra vez los pedidos ya borrados.
+    // Un cambio enviado se queda en la cola y se reenvía con el mismo idCambio, que no lo duplica.
+    if (leerSesion('repartidor', almacenamiento)?.token !== sesion.token) throw sinAcceso()
+
     let datos = null
     try {
       datos = JSON.parse(texto)
     } catch {
       // Respuesta que no es JSON (proxy, portal cautivo): se trata abajo.
+    }
+    // Un 401 que no viene de la API (proxy, portal cautivo) no vence la sesión.
+    if (respuesta.status === 401 && datos?.ok === false) {
+      vencerSesion('repartidor', sesion.token, almacenamiento)
+      throw sinAcceso()
     }
     if (!respuesta.ok) {
       const tipo = esPasajero(respuesta.status) ? 'SERVIDOR' : 'PETICION'

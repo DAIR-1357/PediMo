@@ -255,6 +255,16 @@ Nota: el capital usado de la cuenta del repartidor es provisional hasta 3d, porq
 - Migración `20261206230000_credenciales_y_sesiones`: tablas `credenciales` y `sesiones`.
 - Las llaves de `credenciales` usan ON DELETE RESTRICT: antes de borrar un repartidor o un restaurante hay que borrar su credencial. Al borrar la credencial se borran sus sesiones (CASCADE). Aplica también al borrar los datos de prueba de `pedimo`.
 
+### Teléfono perdido o robado
+
+1. En el panel, abrir el detalle del repartidor o restaurante y tocar "Generar PIN". El PIN anterior deja de servir y se cierran todas las sesiones de esa persona, en todos sus teléfonos.
+2. Entregarle el PIN nuevo en persona. Solo se muestra una vez.
+3. Si era de un repartidor, revisar con él sus pedidos activos: los cambios que no alcanzó a enviar se quedaron en ese teléfono.
+
+Esto no borra el teléfono perdido: si la app tenía la sesión abierta, los pedidos ya descargados (nombre, teléfono y dirección del cliente) siguen a la vista ahí, aunque no puede recibir ni enviar nada.
+
+Al cerrar la sesión de un repartidor, los pedidos se borran del teléfono si la cola está vacía. Si hay cambios por enviar o con error, pedidos y cola se conservan hasta que vuelva a entrar y sincronice.
+
 ## INE con hash
 
 - `repartidores.ine` se reemplaza por `ineHash` (único, HMAC-SHA256 con `PEDIMO_CLAVE_INE`) e `ineUltimos4`. Migración `20261206234000_ine_hash`.

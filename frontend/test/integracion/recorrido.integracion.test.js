@@ -6,7 +6,7 @@ import path from 'node:path'
 import process from 'node:process'
 import test from 'node:test'
 import { diaLocal } from '../../src/cierre.js'
-import { conServidores, URL_VITE } from './arnes.js'
+import { conServidores, darPin, entrarConPin, URL_VITE } from './arnes.js'
 import { abrirNavegador } from './navegador.js'
 
 test('recorrido del repartidor con el build', (t) =>
@@ -15,6 +15,7 @@ test('recorrido del repartidor con el build', (t) =>
     const dia = diaLocal(new Date())
     const { restaurante, repartidor, pedido } = await crearPedidoEjemplo(prisma, { estado: 'ASIGNADO', asignado: true })
     const disponible = await crearPedido(prisma, { restauranteId: restaurante.id, dia })
+    await darPin(prisma, { repartidorId: repartidor.id })
     const estadoEnServidor = async ({ id }) => (await prisma.pedido.findUnique({ where: { id } })).estado
 
     const nav = await abrirNavegador()
@@ -31,9 +32,7 @@ test('recorrido del repartidor con el build', (t) =>
     try {
       await paso('1. carga los pedidos con señal', async () => {
         await nav.comando('Page.navigate', { url: `${URL_VITE}/` })
-        await nav.esperarTexto(/Número de repartidor/)
-        await nav.escribir('#repartidor-id', String(repartidor.id))
-        await nav.clic('Guardar')
+        await entrarConPin(nav, 'repartidor', repartidor.id)
         await nav.esperarTexto(/Última sincronización[\s\S]*Pedido 1/)
       })
       await paso('2. toma un pedido disponible', async () => {

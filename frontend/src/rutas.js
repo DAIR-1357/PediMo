@@ -34,11 +34,6 @@ export function leerRutaAdmin(hash) {
   return { pantalla: PANTALLAS_ADMIN.includes(partes[1]) ? partes[1] : 'pedidos' }
 }
 
-/** Sin repartidor configurado, cualquier ruta lleva a configuración. */
-export function resolverRuta(hash, repartidorId) {
-  return repartidorId === null ? { pantalla: 'configuracion' } : leerRuta(hash)
-}
-
 function suscribir(avisar) {
   window.addEventListener('hashchange', avisar)
   return () => window.removeEventListener('hashchange', avisar)

@@ -1,25 +1,23 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { crearApiRestaurante } from '../../src/restaurante/api.js'
-import { guardarRestauranteId, leerRestauranteId } from '../../src/restaurante/identidad.js'
 import { nuevoIdRegistro, prepararRegistro } from '../../src/restaurante/registro.js'
 import { formatoDia, lunesDe } from '../../src/restaurante/textos.js'
+import { guardarSesion, leerSesion } from '../../src/sesion.js'
 
 const json = (cuerpo, status = 200) => async () => new Response(JSON.stringify(cuerpo), { status })
 
-test('identidad: guarda y lee el id, sin mezclarse con el del repartidor', () => {
-  const m = new Map([['pedimo.repartidorId', '9']])
-  const a = { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) }
-  assert.equal(leerRestauranteId(a), null)
-  assert.equal(guardarRestauranteId(' 2 ', a), 2)
-  assert.equal(leerRestauranteId(a), 2)
-  assert.equal(m.get('pedimo.repartidorId'), '9')
-  for (const malo of ['', '0', '-1', '1.5', 'abc', null]) assert.throws(() => guardarRestauranteId(malo, a), TypeError)
-})
+function almacenamiento() {
+  const m = new Map()
+  const a = { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) }
+  guardarSesion('restaurante', { id: 3, token: 'secreto' }, a)
+  return a
+}
 
-test('api: manda X-Restaurante-Id y cotiza sin datos del cliente', async () => {
+test('api: manda la sesión en Authorization y cotiza sin datos del cliente', async () => {
   let llamada
   const api = crearApiRestaurante(3, {
+    almacenamiento: almacenamiento(),
     fetch: async (url, opciones) => {
       llamada = { url, ...opciones }
       return new Response(JSON.stringify({ ok: true }))
@@ -27,7 +25,7 @@ test('api: manda X-Restaurante-Id y cotiza sin datos del cliente', async () => {
   })
   await api.cotizar({ dia: '2026-12-04', distanciaKm: '2', productos: [], clienteNombre: 'Ana' })
   assert.equal(llamada.url, '/api/restaurante/pedidos/cotizar')
-  assert.equal(llamada.headers['X-Restaurante-Id'], '3')
+  assert.deepEqual(llamada.headers, { Authorization: 'Bearer secreto', 'Content-Type': 'application/json' })
   assert.deepEqual(JSON.parse(llamada.body), { dia: '2026-12-04', distanciaKm: '2', productos: [] })
 })
 
@@ -38,9 +36,13 @@ test('api: solo es PETICION lo que rechazó la API; lo demás deja en duda si se
     [async () => new Response('<html>portal</html>'), 'SERVIDOR'],
     [async () => new Response('<html>proxy</html>', { status: 408 }), 'SERVIDOR'],
     [json({ ok: false, error: 'Falta el nombre' }, 400), 'PETICION'],
+    [async () => new Response('<html>proxy</html>', { status: 401 }), 'SERVIDOR'],
+    [json({ ok: false, error: 'Tu sesión venció' }, 401), 'ACCESO'],
   ]
   for (const [fetch, tipo] of casos) {
-    await assert.rejects(crearApiRestaurante(1, { fetch }).registrarPedido({}), { name: 'ErrorApi', tipo })
+    const a = almacenamiento()
+    await assert.rejects(crearApiRestaurante(3, { fetch, almacenamiento: a }).registrarPedido({}), { name: 'ErrorApi', tipo })
+    assert.equal(leerSesion('restaurante', a).token, tipo === 'ACCESO' ? null : 'secreto')
   }
 })
 

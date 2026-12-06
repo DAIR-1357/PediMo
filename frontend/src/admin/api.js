@@ -5,7 +5,7 @@ import { ErrorApi } from '../repartidor/api.js'
 const BASE = (import.meta.env?.VITE_API_URL ?? '') + '/api/admin'
 const ESPERA_MAXIMA_MS = 15_000
 
-/** alPerderAcceso se llama con cada 401: el token ya no sirve. */
+/** alPerderAcceso se llama con cada 401: la sesión ya no sirve. */
 export function crearApiAdmin(token, { alPerderAcceso = () => {}, fetch = (...args) => globalThis.fetch(...args) } = {}) {
   async function pedir(metodo, ruta, cuerpo) {
     let respuesta
@@ -14,7 +14,7 @@ export function crearApiAdmin(token, { alPerderAcceso = () => {}, fetch = (...ar
       respuesta = await fetch(BASE + ruta, {
         method: metodo,
         cache: 'no-store',
-        headers: { 'X-Admin-Token': token, ...(cuerpo ? { 'Content-Type': 'application/json' } : {}) },
+        headers: { Authorization: `Bearer ${token}`, ...(cuerpo ? { 'Content-Type': 'application/json' } : {}) },
         signal: AbortSignal.timeout(ESPERA_MAXIMA_MS),
         ...(cuerpo ? { body: JSON.stringify(cuerpo) } : {}),
       })
@@ -25,7 +25,7 @@ export function crearApiAdmin(token, { alPerderAcceso = () => {}, fetch = (...ar
 
     if (respuesta.status === 401) {
       alPerderAcceso()
-      throw new ErrorApi('ACCESO', 'El token no es correcto o el panel no está habilitado')
+      throw new ErrorApi('ACCESO', 'Tu sesión venció. Vuelve a entrar.')
     }
     let datos = null
     try {
@@ -58,6 +58,9 @@ export function crearApiAdmin(token, { alPerderAcceso = () => {}, fetch = (...ar
     crearRepartidor: async (datos) => (await pedir('POST', '/repartidores', datos)).repartidor,
     editarRepartidor: (id, cambios) => pedir('PATCH', `/repartidores/${id}`, cambios),
     cambiarEstadoRepartidor: (id, cambio) => pedir('POST', `/repartidores/${id}/estado`, cambio),
+
+    generarPinRepartidor: async (id) => (await pedir('POST', `/repartidores/${id}/pin`)).pin,
+    generarPinRestaurante: async (id) => (await pedir('POST', `/restaurantes/${id}/pin`)).pin,
 
     obtenerCuenta: (id) => pedir('GET', `/repartidores/${id}/cuenta`),
     registrarEntrega: (id, entrega) => pedir('POST', `/repartidores/${id}/entregas`, entrega),

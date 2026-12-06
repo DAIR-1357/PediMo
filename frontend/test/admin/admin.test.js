@@ -3,7 +3,7 @@ import test from 'node:test'
 import { crearApiAdmin } from '../../src/admin/api.js'
 import { camposRepartidor, prepararProducto, prepararRepartidor, prepararRestaurante, prepararTramos, soloCambios } from '../../src/admin/datos.js'
 import { centavosAPesos, dosDecimales, pesosACentavos } from '../../src/admin/montos.js'
-import { borrarToken, guardarToken, leerToken, limpiarToken } from '../../src/admin/sesion.js'
+import { borrarToken, guardarToken, leerToken } from '../../src/admin/sesion.js'
 
 const json = (cuerpo, status = 200) => async () => new Response(JSON.stringify(cuerpo), { status })
 
@@ -17,11 +17,6 @@ test('sesión: guarda, lee y borra el token', () => {
   assert.equal(leerToken(a), 'abc')
   borrarToken(a)
   assert.equal(m.size, 0)
-})
-
-test('limpiarToken quita espacios al pegar y rechaza lo que no cabe en un encabezado', () => {
-  assert.equal(limpiarToken('  abc123\n'), 'abc123')
-  for (const malo of ['', '   ', 'a b', 'contraseña', 'a\nb']) assert.throws(() => limpiarToken(malo), Error, malo)
 })
 
 // --- API ---
@@ -41,10 +36,22 @@ test('api: manda el token solo en el encabezado, sin caché', async () => {
   assert.deepEqual(JSON.parse(put.body), { tramos: [{ hastaKm: '1.00', tarifaClienteCentavos: 2000 }] })
   assert.deepEqual([get.method, get.url, get.body], ['GET', '/api/admin/pedidos?dia=2026-12-04', undefined])
   for (const l of llamadas) {
-    assert.equal(l.headers['X-Admin-Token'], 'secreto')
+    assert.equal(l.headers.Authorization, 'Bearer secreto')
+    assert.equal(Object.keys(l.headers).some((h) => /^x-/i.test(h)), false)
     assert.equal(l.cache, 'no-store')
     assert.ok(!`${l.url}${l.body}`.includes('secreto'))
   }
+})
+
+test('api: generar PIN devuelve el PIN del servidor', async () => {
+  const llamadas = []
+  const fetch = async (url, { method }) => {
+    llamadas.push([method, url])
+    return new Response('{"ok":true,"pin":"048213"}')
+  }
+  const api = crearApiAdmin('t', { fetch })
+  assert.deepEqual([await api.generarPinRepartidor(2), await api.generarPinRestaurante(3)], ['048213', '048213'])
+  assert.deepEqual(llamadas, [['POST', '/api/admin/repartidores/2/pin'], ['POST', '/api/admin/restaurantes/3/pin']])
 })
 
 test('api: solo un 401 cierra la sesión; cada error trae su tipo y el mensaje del servidor', async () => {
