@@ -267,6 +267,8 @@ Nota: el capital usado de la cuenta del repartidor es provisional hasta 3d, porq
 - Decidir si la comida pagada por anticipado genera comisión del restaurante. Hoy la genera igual que las demás.
 - El pago anticipado solo se puede marcar por la API: la pantalla del restaurante no lo ofrece.
 - Reemplazar los accesos temporales: `X-Repartidor-Id`, `X-Restaurante-Id` y `PEDIMO_ADMIN_TOKEN` (encabezado `X-Admin-Token`).
+- Límite de intentos por IP en el inicio de sesión del administrador (`POST /api/sesion/admin`). El bloqueo es por credencial: cualquiera puede impedir que entre con 5 fallos cada 15 minutos.
+  - Decidir antes cómo se obtiene la IP detrás del proxy del hosting (`trust proxy` de Express). Sin configurarlo, todos comparten la IP del proxy y el límite los bloquearía juntos; si se confía de más en `X-Forwarded-For`, se puede falsificar para evadirlo.
 - Editar los porcentajes generales y el pago mínimo (documento, sección 5.3).
 - Probar en un teléfono real con HTTPS, que el service worker necesita.
 - Borrar los datos de prueba de `pedimo`: restaurante 1 y repartidor 2, con sus pedidos.
