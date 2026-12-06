@@ -16,6 +16,12 @@ enum EstadoAlta {
   BAJA
 }
 
+enum RolAcceso {
+  REPARTIDOR
+  RESTAURANTE
+  ADMINISTRADOR
+}
+
 enum EstadoPedido {
   PENDIENTE
   ASIGNADO
@@ -52,6 +58,7 @@ model Restaurante {
   productos          ProductoMenu[]
   pedidos            Pedido[]
   cortes             Corte[]
+  credencial         Credencial?
 
   @@map("restaurantes")
 }
@@ -80,6 +87,7 @@ model Repartidor {
   pedidos          Pedido[]
   entregasEfectivo EntregaEfectivo[]
   cambios          CambioSincronizado[]
+  credencial       Credencial?
 
   @@map("repartidores")
 }
@@ -242,4 +250,36 @@ model Auditoria {
 
   @@index([entidad, entidadId])
   @@map("auditoria")
+}
+
+// Acceso de un repartidor, un restaurante o el administrador (uno solo, sin dueño).
+// La migración agrega un CHECK: el dueño debe corresponder al rol.
+model Credencial {
+  id               Int          @id @default(autoincrement())
+  rol              RolAcceso
+  repartidorId     Int?         @unique
+  repartidor       Repartidor?  @relation(fields: [repartidorId], references: [id], onDelete: Restrict)
+  restauranteId    Int?         @unique
+  restaurante      Restaurante? @relation(fields: [restauranteId], references: [id], onDelete: Restrict)
+  secretoHash      String // scrypt con sal; el PIN o la contraseña nunca se guardan
+  intentosFallidos Int          @default(0)
+  // Solo impide nuevos inicios de sesión; las sesiones abiertas siguen válidas.
+  bloqueadaHasta   DateTime?
+  creadaEn         DateTime     @default(now())
+  actualizadaEn    DateTime     @updatedAt
+  sesiones         Sesion[]
+
+  @@map("credenciales")
+}
+
+model Sesion {
+  id           Int        @id @default(autoincrement())
+  credencialId Int
+  credencial   Credencial @relation(fields: [credencialId], references: [id], onDelete: Cascade)
+  tokenHash    String     @unique // SHA-256 del token; el token nunca se guarda
+  creadaEn     DateTime   @default(now())
+  expiraEn     DateTime
+
+  @@index([credencialId])
+  @@map("sesiones")
 }
