@@ -7,6 +7,7 @@ const { ErrorEntrada } = require("../../entrada");
 const { ErrorConfiguracion } = require("../../configuracion");
 const { registrarRestaurantes } = require("./restaurantes");
 const { registrarRepartidores } = require("./repartidores");
+const { registrarPines } = require("./pines");
 const { registrarTarifas } = require("./tarifas");
 const { registrarPedidos } = require("./pedidos");
 const { registrarCortes } = require("./cortes");
@@ -16,10 +17,11 @@ const { registrarReportes } = require("./reportes");
 
 function crearRutasAdmin(prisma, { ahora }) {
   const router = express.Router();
-  router.use(identificarAdministrador);
+  router.use(identificarAdministrador(prisma, { ahora }));
 
   registrarRestaurantes(router, prisma);
   registrarRepartidores(router, prisma);
+  registrarPines(router, prisma);
   registrarTarifas(router, prisma, { ahora });
   registrarPedidos(router, prisma);
   registrarCortes(router, prisma, { ahora });

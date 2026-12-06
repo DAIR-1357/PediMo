@@ -5,6 +5,7 @@ const cors = require("cors");
 const { crearRutasAdmin } = require("./rutas/admin");
 const { crearRutasRepartidor } = require("./rutas/repartidor");
 const { crearRutasRestaurante } = require("./rutas/restaurante");
+const { crearRutasSesion } = require("./rutas/sesion");
 
 /** ahora: reloj del servidor; las pruebas pasan uno fijo. */
 function crearApp(prisma, { ahora = () => new Date() } = {}) {
@@ -22,7 +23,8 @@ function crearApp(prisma, { ahora = () => new Date() } = {}) {
     }
   });
 
-  app.use("/api/repartidor", crearRutasRepartidor(prisma));
+  app.use("/api/sesion", crearRutasSesion(prisma, { ahora }));
+  app.use("/api/repartidor", crearRutasRepartidor(prisma, { ahora }));
   app.use("/api/restaurante", crearRutasRestaurante(prisma, { ahora }));
   app.use("/api/admin", crearRutasAdmin(prisma, { ahora }));
 

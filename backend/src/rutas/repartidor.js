@@ -120,9 +120,9 @@ function errorDeCambio(c) {
   return null;
 }
 
-function crearRutasRepartidor(prisma) {
+function crearRutasRepartidor(prisma, { ahora }) {
   const router = express.Router();
-  router.use(identificarRepartidor(prisma));
+  router.use(identificarRepartidor(prisma, { ahora }));
 
   // Pedidos asignados y activos del repartidor.
   router.get("/pedidos", async (req, res, next) => {

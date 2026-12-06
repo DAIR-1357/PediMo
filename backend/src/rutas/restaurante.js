@@ -181,7 +181,7 @@ async function guardarPedido(prisma, restauranteId, registro, { productos, monto
 
 function crearRutasRestaurante(prisma, { ahora }) {
   const router = express.Router();
-  router.use(identificarRestaurante(prisma));
+  router.use(identificarRestaurante(prisma, { ahora }));
 
   const buscarRegistro = (restauranteId, idRegistro) =>
     prisma.pedido.findFirst({ where: { idRegistro, restauranteId }, include: INCLUIR_PRODUCTOS });
