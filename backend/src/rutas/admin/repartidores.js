@@ -1,21 +1,18 @@
-// Altas, edición y estado de los repartidores. La INE se guarda, pero nunca sale completa ni va a Auditoría.
+// Altas, edición y estado de los repartidores. La INE completa no se guarda (ver src/ine.js) ni va a Auditoría.
 
 const { ErrorEntrada, leerId, leerTexto } = require("../../entrada");
+const { leerIne } = require("../../ine");
 const { aCentavos, aPesos } = require("../../calculos/dinero");
 const { leerCentavos, leerCambios, leerCambioEstado, auditar, bloquearRecurso, bloquearRepartidor } = require("./comun");
 
 const LECTORES = {
   nombre: (v) => ({ nombre: leerTexto(v, "el nombre", 100) }),
   telefono: (v) => ({ telefono: leerTexto(v, "el teléfono", 30) }),
-  ine: (v) => {
-    const ine = leerTexto(v, "la INE", 30).toUpperCase();
-    if (!/^[A-Z0-9]{10,30}$/.test(ine)) throw new ErrorEntrada("La INE debe tener de 10 a 30 letras y números, sin espacios");
-    return { ine };
-  },
+  ine: leerIne,
   capitalMaximoCentavos: (v) => ({ capitalMaximo: aPesos(leerCentavos(v, "capitalMaximoCentavos")) }),
 };
 
-/** Datos sin ningún dígito de la INE; así van a Auditoría. */
+/** Datos sin el hash ni ningún dígito de la INE; así van a Auditoría. */
 function datosSinIne(r) {
   return {
     id: r.id,
@@ -28,12 +25,12 @@ function datosSinIne(r) {
 }
 
 function presentarRepartidor(r) {
-  return { ...datosSinIne(r), ineTerminacion: r.ine.slice(-4) };
+  return { ...datosSinIne(r), ineTerminacion: r.ineUltimos4 };
 }
 
-async function rechazarIneRepetida(tx, ine, exceptoId) {
+async function rechazarIneRepetida(tx, ineHash, exceptoId) {
   const repetido = await tx.repartidor.findFirst({
-    where: { ine, ...(exceptoId ? { id: { not: exceptoId } } : {}) },
+    where: { ineHash, ...(exceptoId ? { id: { not: exceptoId } } : {}) },
     select: { id: true },
   });
   if (repetido) throw new ErrorEntrada(`Esa INE ya es del repartidor número ${repetido.id}`, 409);
@@ -56,7 +53,7 @@ function registrarRepartidores(router, prisma) {
     };
     const repartidor = await prisma.$transaction(async (tx) => {
       await bloquearRecurso(tx, "repartidores");
-      await rechazarIneRepetida(tx, datos.ine);
+      await rechazarIneRepetida(tx, datos.ineHash);
       const creado = await tx.repartidor.create({ data: datos });
       await auditar(tx, { entidad: "Repartidor", entidadId: creado.id, accion: "ALTA", valorNuevo: datosSinIne(creado) });
       return creado;
@@ -70,14 +67,14 @@ function registrarRepartidores(router, prisma) {
     const repartidor = await prisma.$transaction(async (tx) => {
       await bloquearRecurso(tx, "repartidores");
       const anterior = await bloquearRepartidor(tx, id);
-      if (cambios.ine !== undefined) await rechazarIneRepetida(tx, cambios.ine, id);
+      if (cambios.ineHash !== undefined) await rechazarIneRepetida(tx, cambios.ineHash, id);
       const editado = await tx.repartidor.update({ where: { id }, data: cambios });
       await auditar(tx, {
         entidad: "Repartidor",
         entidadId: id,
         accion: "EDICION",
         valorAnterior: datosSinIne(anterior),
-        valorNuevo: { ...datosSinIne(editado), ineCambiada: anterior.ine !== editado.ine },
+        valorNuevo: { ...datosSinIne(editado), ineCambiada: anterior.ineHash !== editado.ineHash },
       });
       return editado;
     });

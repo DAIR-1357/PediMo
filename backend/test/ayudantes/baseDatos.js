@@ -2,10 +2,15 @@
 
 const assert = require("node:assert/strict");
 const { PrismaClient } = require("@prisma/client");
+const { leerIne } = require("../../src/ine");
 const { urlBasePrueba, BASE_PRUEBA, POOL_MINIMO } = require("./entornoPrueba");
 
 // Texto distintivo para poder buscarlo en los cuerpos de respuesta.
 const CLAVE_PRUEBA = "QZ7K-CLAVE";
+
+// Clave fija de las pruebas, nunca la de .env. El arnés del frontend la pasa a su servidor.
+const CLAVE_INE_PRUEBA = "clave-de-prueba-para-la-ine-0123456789";
+process.env.PEDIMO_CLAVE_INE = CLAVE_INE_PRUEBA;
 
 const TABLAS = [
   "cambios_sincronizados",
@@ -52,7 +57,7 @@ async function crearPedidoEjemplo(prisma, { estado = "PENDIENTE", asignado = fal
     data: { nombre: "Fonda Prueba", direccion: "Centro 1", contacto: "555-0001" },
   });
   const repartidor = await prisma.repartidor.create({
-    data: { nombre: "Repartidor Prueba", telefono: "555-0002", ine: "PRUEBA000000" },
+    data: { nombre: "Repartidor Prueba", telefono: "555-0002", ...leerIne("PRUEBA000000000000") },
   });
   const pedido = await crearPedido(prisma, {
     restauranteId: restaurante.id,
@@ -87,4 +92,4 @@ async function crearPedido(
   });
 }
 
-module.exports = { crearClientePrueba, verificarBase, verificarParalelismo, limpiarTablas, crearPedidoEjemplo, crearPedido, CLAVE_PRUEBA };
+module.exports = { crearClientePrueba, verificarBase, verificarParalelismo, limpiarTablas, crearPedidoEjemplo, crearPedido, CLAVE_PRUEBA, CLAVE_INE_PRUEBA };

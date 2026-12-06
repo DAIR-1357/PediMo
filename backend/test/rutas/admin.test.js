@@ -206,7 +206,7 @@ describe("rutas /api/admin en pedimo_test", () => {
 
   // --- Repartidores ---
 
-  test("repartidor: la INE no sale completa ni llega a Auditoría", async () => {
+  test("repartidor: la INE completa no se guarda, no sale ni llega a Auditoría", async () => {
     const alta = await altaRepartidor();
     assert.equal(alta.status, 201);
     const { repartidor } = alta.datos;
@@ -217,26 +217,32 @@ describe("rutas /api/admin en pedimo_test", () => {
     const edicion = await admin("PATCH", `/repartidores/${repartidor.id}`, { ine: nueva, capitalMaximoCentavos: 80000 });
     assert.equal(edicion.datos.repartidor.ineTerminacion, "WW11");
     assert.equal(edicion.datos.repartidor.capitalMaximoCentavos, 80000);
-    assert.equal((await prisma.repartidor.findUnique({ where: { id: repartidor.id } })).ine, nueva);
+    const guardado = await prisma.repartidor.findUnique({ where: { id: repartidor.id } });
+    assert.match(guardado.ineHash, /^[0-9a-f]{64}$/);
+    assert.equal(guardado.ineUltimos4, "WW11");
 
     const lista = await admin("GET", "/repartidores");
     const auditoria = await prisma.auditoria.findMany({ orderBy: { id: "asc" } });
     assert.equal(auditoria.length, 2);
     assert.equal(auditoria[1].valorNuevo.ineCambiada, true);
+    for (const texto of [alta.texto, edicion.texto, lista.texto, JSON.stringify(auditoria)]) {
+      assert.ok(!texto.includes("ineHash") && !texto.includes(guardado.ineHash));
+    }
     for (const ine of [INE, nueva]) {
+      assert.ok(!JSON.stringify(guardado).includes(ine));
       for (const texto of [alta.texto, edicion.texto, lista.texto]) assert.ok(!texto.includes(ine));
       assert.ok(!JSON.stringify(auditoria).includes(ine.slice(-4)));
     }
   });
 
   test("repartidor: datos inválidos 400; INE repetida 409", async () => {
-    for (const cambios of [{ nombre: "" }, { telefono: null }, { ine: "123" }, { ine: "ABC 123 456 789" }, { capitalMaximoCentavos: 0 }]) {
+    for (const cambios of [{ nombre: "" }, { telefono: null }, { ine: "123" }, { ine: "ABC 123 456 789 00" }, { ine: INE.slice(1) }, { ine: `${INE}0` }, { capitalMaximoCentavos: 0 }]) {
       assert.equal((await altaRepartidor(cambios)).status, 400, JSON.stringify(cambios));
     }
     const dobles = await Promise.all([altaRepartidor(), altaRepartidor()]);
     assert.deepEqual(dobles.map((r) => r.status).sort(), [201, 409]);
     assert.equal((await altaRepartidor({ ine: INE.toLowerCase() })).status, 409);
-    const otro = (await altaRepartidor({ ine: "OTRA0000000001" })).datos.repartidor;
+    const otro = (await altaRepartidor({ ine: "OTRA00000000000001" })).datos.repartidor;
     assert.equal((await admin("PATCH", `/repartidores/${otro.id}`, { ine: INE })).status, 409);
     assert.equal((await admin("PATCH", "/repartidores/999", { nombre: "X" })).status, 404);
   });

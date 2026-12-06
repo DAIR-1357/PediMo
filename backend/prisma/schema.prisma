@@ -80,7 +80,9 @@ model Repartidor {
   id               Int                  @id @default(autoincrement())
   nombre           String
   telefono         String
-  ine              String // Dato personal sensible (LFPDPPP)
+  // La INE completa no se guarda (LFPDPPP): HMAC-SHA256 con PEDIMO_CLAVE_INE y últimos 4 caracteres.
+  ineHash          String               @unique
+  ineUltimos4      String
   capitalMaximo    Decimal              @default(500) @db.Decimal(10, 2)
   estado           EstadoAlta           @default(ACTIVO)
   fechaAlta        DateTime             @default(now())

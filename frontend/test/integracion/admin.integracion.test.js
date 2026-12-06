@@ -68,7 +68,7 @@ test('pantallas del administrador en el navegador', (t) =>
     /** Ni la clave de entrega, ni la INE completa, ni el token están en la página. */
     const revisarOcultos = async () => {
       const html = await nav.evaluar('() => document.documentElement.outerHTML + [...document.querySelectorAll("input")].map((i) => i.value)')
-      for (const dato of [CLAVE_PRUEBA, 'PRUEBA000000', INE, TOKEN_ADMIN]) assert.ok(!html.includes(dato), 'Un dato oculto está en la página')
+      for (const dato of [CLAVE_PRUEBA, 'PRUEBA000000', INE, 'ineHash', TOKEN_ADMIN]) assert.ok(!html.includes(dato), 'Un dato oculto está en la página')
       assert.doesNotMatch(html, /claveEntrega|auditor/i)
     }
     const entrar = async () => {
@@ -229,13 +229,14 @@ test('pantallas del administrador en el navegador', (t) =>
         await clic('Dar de alta')
         await nav.esperarTexto(/INE: termina en XY99\s+Capital máximo: \$800\.00/)
         await revisarOcultos()
+        const { ineHash } = await prisma.repartidor.findFirst({ where: { nombre: 'Ana' } })
         await clic('Editar datos')
         assert.equal(await nav.evaluar(`() => document.querySelector('[name="ine"]').value`), '')
         await captura('repartidor-editar')
         await campo('telefono', '555-4')
         await clic('Guardar datos')
         await nav.esperarTexto(/Teléfono: 555-4/)
-        assert.equal((await prisma.repartidor.findFirst({ where: { nombre: 'Ana' } })).ine, INE) // vacía: no cambia
+        assert.equal((await prisma.repartidor.findFirst({ where: { nombre: 'Ana' } })).ineHash, ineHash) // vacía: no cambia
         await clic('Volver a repartidores')
         await nav.esperarTexto(/Ana[\s\S]*Repartidor Prueba/)
         await revisarOcultos()

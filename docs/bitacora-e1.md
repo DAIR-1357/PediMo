@@ -255,6 +255,13 @@ Nota: el capital usado de la cuenta del repartidor es provisional hasta 3d, porq
 - Migración `20261206230000_credenciales_y_sesiones`: tablas `credenciales` y `sesiones`.
 - Las llaves de `credenciales` usan ON DELETE RESTRICT: antes de borrar un repartidor o un restaurante hay que borrar su credencial. Al borrar la credencial se borran sus sesiones (CASCADE). Aplica también al borrar los datos de prueba de `pedimo`.
 
+## INE con hash
+
+- `repartidores.ine` se reemplaza por `ineHash` (único, HMAC-SHA256 con `PEDIMO_CLAVE_INE`) e `ineUltimos4`. Migración `20261206234000_ine_hash`.
+- Se exige la clave de elector: 18 letras y números. Se pasa a mayúsculas antes de calcular el hash.
+- Sin `PEDIMO_CLAVE_INE` (mínimo 32 caracteres) el servidor no arranca. Si se pierde o cambia, hay que volver a capturar todas las INE: guardar una copia fuera del equipo y separada de los respaldos.
+- Las filas anteriores quedan con `ineHash` = `RECAPTURAR-<id>` hasta que el administrador vuelva a escribir su INE. Mientras tanto no se detecta si está repetida.
+
 ## Pendientes antes del piloto
 
 - Decidir si la comida pagada por anticipado genera comisión del restaurante. Hoy la genera igual que las demás.
@@ -264,3 +271,5 @@ Nota: el capital usado de la cuenta del repartidor es provisional hasta 3d, porq
 - Probar en un teléfono real con HTTPS, que el service worker necesita.
 - Borrar los datos de prueba de `pedimo`: restaurante 1 y repartidor 2, con sus pedidos.
 - Eliminar el respaldo de Auditoría (`PediMo_respaldos`, fuera del repositorio): contiene claves de entrega y datos de clientes.
+- Eliminar también los respaldos de `pedimo` anteriores a la migración de la INE, como `pedimo_antes_credenciales_20261206224758.dump` en `PediMo_respaldos`: contienen INE completas, datos de clientes y claves de entrega.
+- Limpiar el WAL de PostgreSQL: borrar la columna `ine` y ejecutar VACUUM FULL no quita la INE del WAL ya escrito. Tras un CHECKPOINT, PostgreSQL recicla esos archivos poco a poco; revisar también si hay copias archivadas. No borrar archivos de `pg_wal` a mano.

@@ -2,6 +2,7 @@ const { test, describe, before, after, beforeEach, afterEach } = require("node:t
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
 const { crearApp } = require("../../src/app");
+const { leerIne } = require("../../src/ine");
 const {
   crearClientePrueba,
   verificarBase,
@@ -67,7 +68,7 @@ describe("cuentas, entregas y reportes en /api/admin, en pedimo_test", () => {
   const entregar = (idRegistro, montoCentavos, id = repartidorId) =>
     admin("POST", `/repartidores/${id}/entregas`, { idRegistro, montoCentavos });
   const pedido = (estado, dia = DIA) => crearPedido(prisma, { restauranteId, repartidorId, estado, dia });
-  const otroRepartidor = () => prisma.repartidor.create({ data: { nombre: "Otro", telefono: "1", ine: "OTRA000000" } });
+  const otroRepartidor = () => prisma.repartidor.create({ data: { nombre: "Otro", telefono: "1", ...leerIne("OTRA00000000000000") } });
 
   test("401 sin token válido", async () => {
     const malo = "x".repeat(64);
@@ -89,7 +90,7 @@ describe("cuentas, entregas y reportes en /api/admin, en pedimo_test", () => {
       [1, 2, 2700, 300, 0, 300, 30000]
     );
     assert.deepEqual(c.entregas, []);
-    assert.ok(!JSON.stringify(c).includes("PRUEBA000000")); // INE
+    assert.deepEqual(Object.keys(c.repartidor).filter((campo) => /^ine/.test(campo)), []);
     assert.equal((await admin("GET", "/repartidores/999/cuenta")).status, 404);
     assert.equal((await admin("GET", "/repartidores/abc/cuenta")).status, 400);
   });

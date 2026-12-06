@@ -1,5 +1,6 @@
 const { test, describe, before, after } = require("node:test");
 const assert = require("node:assert/strict");
+const { leerIne } = require("../src/ine");
 const {
   transicionValida,
   razonRechazo,
@@ -172,7 +173,7 @@ describe("aplicarCambio en pedimo_test", () => {
   test("pedido de otro repartidor: rechazado", async () => {
     await limpiarTablas(prisma);
     const { pedido } = await crearPedidoEjemplo(prisma, { estado: "ASIGNADO", asignado: true });
-    const otro = await prisma.repartidor.create({ data: { nombre: "Otro", telefono: "555-0009", ine: "OTRO00000000" } });
+    const otro = await prisma.repartidor.create({ data: { nombre: "Otro", telefono: "555-0009", ...leerIne("OTRO00000000000000") } });
 
     const r = await aplicar(cambio({ pedidoId: pedido.id, repartidorId: otro.id, estadoNuevo: "RECOGIDO" }));
     assert.equal(r.resultado, "RECHAZADO");
@@ -343,7 +344,7 @@ describe("aplicarCambio en pedimo_test", () => {
       prisma.pedido.create({
         data: { ...datosPedido(pendiente), restauranteId: restaurante.id, repartidorId: repartidor.id, estado },
       });
-    const otro = await prisma.repartidor.create({ data: { nombre: "Otro", telefono: "555-0009", ine: "OTRO00000000" } });
+    const otro = await prisma.repartidor.create({ data: { nombre: "Otro", telefono: "555-0009", ...leerIne("OTRO00000000000000") } });
     const [asignado, recogido, recogidoClave, cancelado] = await Promise.all([
       nuevo("ASIGNADO"),
       nuevo("RECOGIDO"),

@@ -77,8 +77,8 @@ export const camposRepartidor = (r) => [
   { nombre: 'telefono', etiqueta: 'Teléfono', inicial: r?.telefono, modo: 'tel' },
   {
     nombre: 'ine',
-    etiqueta: 'INE',
-    ayuda: r ? `Termina en ${r.ineTerminacion}. Déjala vacía para no cambiarla` : 'Letras y números, sin espacios',
+    etiqueta: 'Clave de elector (INE)',
+    ayuda: r ? `Termina en ${r.ineTerminacion}. Déjala vacía para no cambiarla` : '18 letras y números, sin espacios',
   },
   {
     nombre: 'capital',

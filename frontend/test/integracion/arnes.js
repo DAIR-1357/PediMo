@@ -112,6 +112,7 @@ export async function conServidores(t, flujo, { produccion = false } = {}) {
         NODE_ENV: 'test',
         PEDIMO_ID_POR_ENCABEZADO: 'true',
         PEDIMO_ADMIN_TOKEN: TOKEN_ADMIN,
+        PEDIMO_CLAVE_INE: ayudantes.CLAVE_INE_PRUEBA,
       }
       const backend = arrancar('Backend', ['index.js'], BACKEND, env)
       procesos.push(backend)

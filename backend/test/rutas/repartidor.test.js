@@ -1,5 +1,6 @@
 const { test, describe, before, after, beforeEach, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
+const { leerIne } = require("../../src/ine");
 const { crearApp } = require("../../src/app");
 const {
   crearClientePrueba,
@@ -202,7 +203,7 @@ describe("rutas /api/repartidor en pedimo_test", () => {
   test("tomar un pedido ya tomado: 409; inexistente: 404; id inválido: 400", async () => {
     await limpiarTablas(prisma);
     const { restaurante, repartidor, disponibles } = await escenario({ pendientes: 1 });
-    const otro = await prisma.repartidor.create({ data: { nombre: "Otro", telefono: "555-0009", ine: "OTRO00000000" } });
+    const otro = await prisma.repartidor.create({ data: { nombre: "Otro", telefono: "555-0009", ...leerIne("OTRO00000000000000") } });
     assert.equal((await pedir(`/pedidos/${disponibles[0].id}/tomar`, { repartidorId: otro.id, metodo: "POST" })).status, 200);
     assert.equal((await pedir(`/pedidos/${disponibles[0].id}/tomar`, { repartidorId: repartidor.id, metodo: "POST" })).status, 409);
     assert.equal((await pedir(`/pedidos/999999/tomar`, { repartidorId: repartidor.id, metodo: "POST" })).status, 404);
@@ -283,7 +284,7 @@ describe("rutas /api/repartidor en pedimo_test", () => {
   test("sincronizar rechazado de otro repartidor no expone datos del cliente", async () => {
     await limpiarTablas(prisma);
     const { asignados } = await escenario({ activos: 1 });
-    const otro = await prisma.repartidor.create({ data: { nombre: "Otro", telefono: "555-0009", ine: "OTRO00000000" } });
+    const otro = await prisma.repartidor.create({ data: { nombre: "Otro", telefono: "555-0009", ...leerIne("OTRO00000000000000") } });
 
     const r = await pedir("/sincronizar", {
       repartidorId: otro.id,
