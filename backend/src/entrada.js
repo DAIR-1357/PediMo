@@ -31,6 +31,11 @@ function leerId(texto, de) {
   return Number(texto);
 }
 
+function leerUuid(texto) {
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(texto)) throw new ErrorEntrada("El id de la foto no es válido");
+  return texto;
+}
+
 function leerTexto(valor, nombre, maximo) {
   const texto = typeof valor === "string" ? valor.trim() : "";
   if (texto === "") throw new ErrorEntrada(`Falta ${nombre}`);
@@ -39,4 +44,12 @@ function leerTexto(valor, nombre, maximo) {
   return texto;
 }
 
-module.exports = { ID_MAXIMO, ErrorEntrada, fechaISO, leerDia, leerId, leerTexto };
+/** Teléfono para entrar. Acepta espacios, guiones, paréntesis y +52; devuelve solo los 10 dígitos. */
+function leerTelefono(valor) {
+  const limpio = typeof valor === "string" ? valor.replace(/[\s().+-]/g, "") : "";
+  const partes = /^(?:521?)?(\d{10})$/.exec(limpio);
+  if (!partes) throw new ErrorEntrada("El teléfono debe tener 10 dígitos");
+  return partes[1];
+}
+
+module.exports = { ID_MAXIMO, ErrorEntrada, fechaISO, leerDia, leerId, leerUuid, leerTexto, leerTelefono };

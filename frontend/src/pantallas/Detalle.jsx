@@ -83,14 +83,14 @@ export default function Detalle({ pedidoId, vista, acciones }) {
           <p><a href={`tel:${pedido.clienteTelefono}`}>{pedido.clienteTelefono}</a></p>
         </div>
         <dl className="montos">
-          <dt>Pagas al restaurante</dt>
+          <dt>Pagas al negocio</dt>
           <dd>{formatoPesos(pagoAlRestaurante(pedido))}</dd>
           <dt>Cobras al cliente</dt>
           <dd>{formatoPesos(pedido.totalCobrarCentavos)}</dd>
           <dt>Tu ganancia</dt>
           <dd>{formatoPesos(pedido.pagoRepartidorCentavos)}</dd>
         </dl>
-        {pedido.pagadoAnticipado && <p className="nota">Comida ya pagada: cobra solo el envío.</p>}
+        {pedido.pagadoAnticipado && <p className="nota">Productos ya pagados: cobra solo el envío.</p>}
       </article>
 
       {permitidas.avisarPlataforma && (

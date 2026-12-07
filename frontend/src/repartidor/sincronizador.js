@@ -56,7 +56,8 @@ export function crearSincronizador({
       const { pedidos, sincronizadoEn } = await api.obtenerPedidos(repartidorId)
       await almacen.reemplazarPedidos(repartidorId, pedidos, sincronizadoEn)
       fallos = 0
-      actualizar({ sinConexion: false, error: null })
+      // La señal pudo irse mientras terminaba: el aviso debe seguir.
+      actualizar({ sinConexion: globalThis.navigator?.onLine === false, error: null })
     } catch (error) {
       const tipo = error instanceof ErrorApi ? error.tipo : 'LOCAL'
       fallos = tipo === 'PETICION' || tipo === 'ACCESO' ? 0 : fallos + 1

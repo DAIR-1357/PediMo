@@ -4,7 +4,7 @@ import Boton from './Boton.jsx'
 
 /**
  * Formulario de alta o edición. Los campos no pasan por el estado de React: se leen una vez al guardar.
- * @param campos [{ nombre, etiqueta, inicial?, ayuda?, modo? }] modo: inputMode del teclado del teléfono
+ * @param campos [{ nombre, etiqueta, inicial?, ayuda?, modo?, tipo? }] modo: inputMode del teclado del teléfono
  * @param alGuardar recibe { [nombre]: texto }. Si lanza un error, se muestra y no se borra lo escrito.
  */
 export default function FormularioDatos({ campos, textoGuardar, alGuardar, alCancelar }) {
@@ -19,12 +19,13 @@ export default function FormularioDatos({ campos, textoGuardar, alGuardar, alCan
 
   return (
     <form className="formulario" onSubmit={guardar} noValidate autoComplete="off">
-      {campos.map(({ nombre, etiqueta, inicial = '', ayuda, modo }) => (
+      {campos.map(({ nombre, etiqueta, inicial = '', ayuda, modo, tipo }) => (
         <div key={nombre} className="campo">
           <label htmlFor={`${id}-${nombre}`}>{etiqueta}</label>
           <input
             id={`${id}-${nombre}`}
             name={nombre}
+            type={tipo}
             defaultValue={inicial}
             inputMode={modo}
             autoComplete="off"

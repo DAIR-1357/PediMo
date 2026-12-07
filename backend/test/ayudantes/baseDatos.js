@@ -12,6 +12,8 @@ const CLAVE_PRUEBA = "QZ7K-CLAVE";
 // Clave fija de las pruebas, nunca la de .env. El arnés del frontend la pasa a su servidor.
 const CLAVE_INE_PRUEBA = "clave-de-prueba-para-la-ine-0123456789";
 process.env.PEDIMO_CLAVE_INE = CLAVE_INE_PRUEBA;
+const CLAVE_FOTOS_PRUEBA = "clave-de-prueba-para-las-fotos-0123456789";
+process.env.PEDIMO_CLAVE_FOTOS = CLAVE_FOTOS_PRUEBA;
 
 const TABLAS = [
   "cambios_sincronizados",
@@ -132,4 +134,5 @@ module.exports = {
   crearPedido,
   CLAVE_PRUEBA,
   CLAVE_INE_PRUEBA,
+  CLAVE_FOTOS_PRUEBA,
 };

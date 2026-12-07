@@ -1,5 +1,6 @@
 // Prepara lo escrito en los formularios del administrador. Funciones puras; las reglas de negocio las valida el servidor.
 
+import { formatoFechaHora } from '../formato.js'
 import { centavosAPesos, dosDecimales, pesosACentavos } from './montos.js'
 
 const ESTADOS_ALTA = { ACTIVO: 'Activo', SUSPENDIDO: 'Suspendido', BAJA: 'De baja' }
@@ -17,6 +18,7 @@ export function prepararRestaurante(v) {
     nombre: obligatorio(v.nombre, 'Escribe el nombre'),
     direccion: obligatorio(v.direccion, 'Escribe la dirección'),
     contacto: obligatorio(v.contacto, 'Escribe el contacto'),
+    ...(v.giro?.trim() ? { giro: v.giro.trim() } : {}),
     ...(v.comisionPorcentaje.trim() === ''
       ? {}
       : { comisionPorcentaje: dosDecimales(v.comisionPorcentaje, 'Escribe la comisión como porcentaje, por ejemplo 10') }),
@@ -30,6 +32,14 @@ export function prepararRepartidor(v) {
     telefono: obligatorio(v.telefono, 'Escribe el teléfono'),
     ...(v.ine.trim() === '' ? {} : { ine: v.ine.trim() }),
     ...(v.capital.trim() === '' ? {} : { capitalMaximoCentavos: pesosACentavos(v.capital, 'el capital máximo') }),
+    // Solo están en el formulario de quien reparte en motocicleta.
+    ...(v.placas === undefined
+      ? {}
+      : {
+          placas: obligatorio(v.placas, 'Escribe las placas'),
+          licenciaVence: obligatorio(v.licenciaVence, 'Escribe cuándo vence la licencia'),
+          seguroVence: obligatorio(v.seguroVence, 'Escribe cuándo vence el seguro'),
+        }),
   }
 }
 
@@ -57,11 +67,15 @@ export function soloCambios(actual, nuevo) {
 
 // --- Campos de los formularios ---
 
-/** @param r restaurante que se edita; sin él, es un alta */
-export const camposRestaurante = (r) => [
-  { nombre: 'nombre', etiqueta: 'Nombre', inicial: r?.nombre },
-  { nombre: 'direccion', etiqueta: 'Dirección', inicial: r?.direccion },
-  { nombre: 'contacto', etiqueta: 'Contacto', inicial: r?.contacto, ayuda: 'Teléfono o persona responsable' },
+/**
+ * @param r restaurante que se edita; sin él, es un alta
+ * @param solicitud de donde se toman los datos del alta
+ */
+export const camposRestaurante = (r, solicitud) => [
+  { nombre: 'nombre', etiqueta: 'Nombre', inicial: (r ?? solicitud)?.nombre },
+  { nombre: 'giro', etiqueta: 'Giro', inicial: (r ?? solicitud)?.giro ?? '', ayuda: 'Por ejemplo: comida, farmacia o abarrotes' },
+  { nombre: 'direccion', etiqueta: 'Dirección', inicial: (r ?? solicitud)?.direccion },
+  { nombre: 'contacto', etiqueta: 'Contacto', inicial: (r ?? solicitud)?.contacto, ayuda: 'Teléfono o persona responsable' },
   {
     nombre: 'comisionPorcentaje',
     etiqueta: 'Comisión (%)',
@@ -72,9 +86,9 @@ export const camposRestaurante = (r) => [
 ]
 
 /** La INE nunca se llena con la guardada: el servidor no la manda. */
-export const camposRepartidor = (r) => [
-  { nombre: 'nombre', etiqueta: 'Nombre', inicial: r?.nombre },
-  { nombre: 'telefono', etiqueta: 'Teléfono', inicial: r?.telefono, modo: 'tel' },
+export const camposRepartidor = (r, solicitud) => [
+  { nombre: 'nombre', etiqueta: 'Nombre', inicial: (r ?? solicitud)?.nombre },
+  { nombre: 'telefono', etiqueta: 'Teléfono', inicial: (r ?? solicitud)?.telefono, modo: 'tel' },
   {
     nombre: 'ine',
     etiqueta: 'Clave de elector (INE)',
@@ -87,7 +101,32 @@ export const camposRepartidor = (r) => [
     modo: 'decimal',
     ayuda: r ? undefined : 'Vacío: se usa el capital por defecto',
   },
+  ...(r?.tipoVehiculo === 'MOTOCICLETA'
+    ? [
+        { nombre: 'placas', etiqueta: 'Placas', inicial: r.placas },
+        { nombre: 'licenciaVence', etiqueta: 'Vence la licencia', inicial: r.licenciaVence, tipo: 'date' },
+        { nombre: 'seguroVence', etiqueta: 'Vence el seguro', inicial: r.seguroVence, tipo: 'date' },
+      ]
+    : []),
 ]
+
+/** Propone el teléfono con el que ya entra o, si no tiene, el de contacto cuando lleva 10 dígitos. */
+export function camposAcceso({ telefonoAcceso, telefono, contacto }) {
+  const digitos = (telefono ?? contacto ?? '').replace(/\D/g, '')
+  const inicial = telefonoAcceso ?? (digitos.length === 10 ? digitos : '')
+  return [{ nombre: 'telefonoAcceso', etiqueta: 'Teléfono para entrar', inicial, modo: 'tel', ayuda: '10 dígitos, con WhatsApp. Cada teléfono abre una sola cuenta' }]
+}
+
+/** @param ahora para distinguir un enlace vencido de uno que todavía sirve */
+export function textoAcceso({ telefonoAcceso, enlaceVence }, ahora = new Date()) {
+  if (!telefonoAcceso) return 'Todavía no puede entrar. Envíale un enlace para que cree su contraseña.'
+  if (!enlaceVence) return `Entra con el teléfono ${telefonoAcceso}. Si olvida su contraseña o cambia de teléfono, envíale otro enlace.`
+  return new Date(enlaceVence) > ahora
+    ? `Todavía no crea su contraseña. Enlace enviado al teléfono ${telefonoAcceso} (vence: ${formatoFechaHora(enlaceVence)})`
+    : `No creó su contraseña y el enlace para el teléfono ${telefonoAcceso} ya venció. Envíale otro.`
+}
+
+export const prepararAcceso = (v) => obligatorio(v.telefonoAcceso, 'Escribe el teléfono para entrar')
 
 export const camposProducto = (p) => [
   { nombre: 'nombre', etiqueta: 'Producto', inicial: p?.nombre },
@@ -97,7 +136,7 @@ export const camposProducto = (p) => [
 export const CAMPOS_RECLAMO = [
   { nombre: 'motivo', etiqueta: 'Motivo del reclamo' },
   { nombre: 'evidencia', etiqueta: 'Evidencia', ayuda: 'Describe la foto o el mensaje que la respalda' },
-  { nombre: 'monto', etiqueta: 'Monto a descontar ($)', modo: 'decimal', ayuda: 'Como máximo, la comida más el envío' },
+  { nombre: 'monto', etiqueta: 'Monto a descontar ($)', modo: 'decimal', ayuda: 'Como máximo, los productos más el envío' },
 ]
 
 export function prepararReclamo(v) {

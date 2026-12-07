@@ -3,8 +3,10 @@
 
 const express = require("express");
 const { identificarRestaurante } = require("../middleware/identificarRestaurante");
-const { ID_MAXIMO, ErrorEntrada, fechaISO, leerDia, leerId, leerTexto } = require("../entrada");
+const { ID_MAXIMO, ErrorEntrada, fechaISO, leerDia, leerId, leerTexto, leerUuid } = require("../entrada");
 const { cargarParametros } = require("../configuracion");
+const { INCLUIR_FOTOS, abrirFoto } = require("../fotos");
+const { presentarNegocio } = require("../perfiles");
 const { generarClaveEntrega } = require("../claveEntrega");
 const { cancelarPedido, ErrorEstadoPedido } = require("../estadosRestaurante");
 const { paraResumen, consultarCorte } = require("../cortes");
@@ -139,7 +141,7 @@ async function cotizar(prisma, restaurante, registro) {
   const montoCentavos = calcularMontoComida(
     productos.map((p) => ({ precioCentavos: aCentavos(p.precioUnitario), cantidad: p.cantidad }))
   );
-  if (montoCentavos > MONTO_MAXIMO_CENTAVOS) throw new ErrorEntrada("El monto de la comida es demasiado alto");
+  if (montoCentavos > MONTO_MAXIMO_CENTAVOS) throw new ErrorEntrada("El monto de los productos es demasiado alto");
 
   const montos = calcularPedido({
     ...(await cargarParametros(prisma)),
@@ -185,6 +187,19 @@ function crearRutasRestaurante(prisma, { ahora }) {
 
   const buscarRegistro = (restauranteId, idRegistro) =>
     prisma.pedido.findFirst({ where: { idRegistro, restauranteId }, include: INCLUIR_PRODUCTOS });
+
+  // Solo lectura: los datos del negocio los cambia el administrador.
+  router.get("/perfil", async (req, res) => {
+    const r = await prisma.restaurante.findUnique({ where: { id: req.restaurante.id }, include: INCLUIR_FOTOS });
+    const { nombre, direccion, contacto } = r;
+    const fotos = r.fotos.filter((f) => f.tipo === "NEGOCIO");
+    res.json({ ok: true, perfil: { nombre, direccion, contacto, ...presentarNegocio(r), fotos } });
+  });
+
+  router.get("/perfil/fotos/:id", async (req, res) => {
+    const { imagen } = await abrirFoto(prisma, { id: leerUuid(req.params.id), restauranteId: req.restaurante.id, tipo: "NEGOCIO" });
+    res.json({ ok: true, imagen });
+  });
 
   router.get("/menu", async (req, res, next) => {
     try {

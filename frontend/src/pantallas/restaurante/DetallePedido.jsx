@@ -43,7 +43,7 @@ function Pedido({ pedido, alCancelar }) {
           <p><a href={`tel:${pedido.clienteTelefono}`}>{pedido.clienteTelefono}</a></p>
         </div>
         <dl className="montos">
-          <dt>Comida</dt>
+          <dt>Productos</dt>
           <dd>{formatoPesos(pedido.montoComidaCentavos)}</dd>
           <dt>Envío</dt>
           <dd>{formatoPesos(pedido.tarifaClienteCentavos)}</dd>

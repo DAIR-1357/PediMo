@@ -1,5 +1,6 @@
 // Piezas compartidas por las rutas del administrador.
 
+const { bloquearRecurso } = require("../../bloqueos");
 const { ErrorEntrada, leerTexto } = require("../../entrada");
 const { porcentajeABasePuntos, aPesos } = require("../../calculos/dinero");
 
@@ -47,16 +48,18 @@ function auditar(tx, { entidad, entidadId, accion, valorAnterior, valorNuevo }) 
   });
 }
 
-/** Evita que dos peticiones iguales a la vez (doble toque) pasen la revisión de duplicados. Dura la transacción. */
-async function bloquearRecurso(tx, recurso) {
-  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`pedimo:${recurso}`}))::text AS bloqueo`;
-}
+/** Para consultar junto con el dueño con qué teléfono entra y si tiene un enlace sin usar, y nada más de su credencial. */
+const INCLUIR_ACCESO = { credencial: { select: { telefonoAcceso: true, activacionVence: true } } };
+const leerAcceso = ({ credencial }) => ({
+  telefonoAcceso: credencial?.telefonoAcceso ?? null,
+  enlaceVence: credencial?.activacionVence?.toISOString() ?? null, // null: no hay enlace pendiente
+});
 
 /** Bloquea la fila y la devuelve. Lanza 404 si no existe. */
 async function bloquearRestaurante(tx, id) {
   await tx.$queryRaw`SELECT id FROM restaurantes WHERE id = ${id} FOR UPDATE`;
   const restaurante = await tx.restaurante.findUnique({ where: { id } });
-  if (!restaurante) throw new ErrorEntrada("Restaurante no encontrado", 404);
+  if (!restaurante) throw new ErrorEntrada("Negocio no encontrado", 404);
   return restaurante;
 }
 
@@ -74,6 +77,8 @@ module.exports = {
   leerCambios,
   leerCambioEstado,
   auditar,
+  INCLUIR_ACCESO,
+  leerAcceso,
   bloquearRecurso,
   bloquearRestaurante,
   bloquearRepartidor,

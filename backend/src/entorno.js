@@ -2,10 +2,14 @@
 
 const LARGO_MINIMO_CLAVE = 32;
 
-/** claveIne: PEDIMO_CLAVE_INE, o null si falta o es corta. Sin ella el servidor no arranca (index.js). */
+function leerClave(texto) {
+  const clave = (texto ?? "").trim();
+  return clave.length >= LARGO_MINIMO_CLAVE ? clave : null;
+}
+
+/** Cada clave es null si falta o es corta. Sin alguna de ellas el servidor no arranca (index.js). */
 function leerEntorno(env = process.env) {
-  const clave = (env.PEDIMO_CLAVE_INE ?? "").trim();
-  return { claveIne: clave.length >= LARGO_MINIMO_CLAVE ? clave : null };
+  return { claveIne: leerClave(env.PEDIMO_CLAVE_INE), claveFotos: leerClave(env.PEDIMO_CLAVE_FOTOS) };
 }
 
 module.exports = { leerEntorno };

@@ -6,6 +6,7 @@ import { leerSesion, vencerSesion } from '../sesion.js'
 export const ORIGEN = import.meta.env?.VITE_API_URL ?? globalThis.process?.env?.VITE_API_URL ?? ''
 const BASE = ORIGEN + '/api/repartidor'
 const ESPERA_MAXIMA_MS = 15_000
+const ESPERA_FOTOS_MS = 120_000
 
 /**
  * tipo:
@@ -30,10 +31,10 @@ function esPasajero(status) {
 export function crearApi({ fetch = (...args) => globalThis.fetch(...args), almacenamiento, alPerderAcceso = () => {} } = {}) {
   function sinAcceso() {
     alPerderAcceso()
-    return new ErrorApi('ACCESO', 'Tu sesión venció. Escribe tu PIN para continuar.')
+    return new ErrorApi('ACCESO', 'Tu sesión venció. Escribe tu contraseña para continuar.')
   }
 
-  async function pedir(repartidorId, ruta, cuerpo) {
+  async function pedir(repartidorId, ruta, cuerpo, espera = ESPERA_MAXIMA_MS) {
     // La sesión debe ser de quien hizo el cambio: la cola de uno nunca sale con el token de otro.
     const sesion = leerSesion('repartidor', almacenamiento)
     if (sesion?.id !== repartidorId || sesion.token === null) throw sinAcceso()
@@ -45,7 +46,7 @@ export function crearApi({ fetch = (...args) => globalThis.fetch(...args), almac
         Authorization: `Bearer ${sesion.token}`,
         ...(cuerpo ? { 'Content-Type': 'application/json' } : {}),
       },
-      signal: AbortSignal.timeout(ESPERA_MAXIMA_MS),
+      signal: AbortSignal.timeout(espera),
       ...(cuerpo ? { body: JSON.stringify(cuerpo) } : {}),
     }
 
@@ -104,6 +105,9 @@ export function crearApi({ fetch = (...args) => globalThis.fetch(...args), almac
       }
       return datos
     },
+    obtenerPerfil: async (repartidorId) => (await pedir(repartidorId, '/perfil')).perfil,
+    guardarPerfil: async (repartidorId, datos) => (await pedir(repartidorId, '/perfil', datos, ESPERA_FOTOS_MS)).perfil,
+    obtenerFoto: async (repartidorId, tipo) => (await pedir(repartidorId, `/perfil/fotos/${tipo}`, undefined, ESPERA_FOTOS_MS)).imagen,
     async enviarCambios(repartidorId, cambios) {
       const datos = await pedir(repartidorId, '/sincronizar', { cambios })
       if (!Array.isArray(datos.resultados)) throw new ErrorApi('SERVIDOR', 'Respuesta inesperada del servidor')

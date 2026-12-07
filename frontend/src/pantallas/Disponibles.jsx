@@ -47,12 +47,12 @@ export default function Disponibles({ estado, acciones, sinSesion }) {
           <p>Recoger en {p.restaurante.nombre}, {p.restaurante.direccion}</p>
           <p>Entregar en {p.clienteDireccion} ({p.distanciaKm} km)</p>
           <dl className="montos">
-            <dt>Pagas al restaurante</dt>
+            <dt>Pagas al negocio</dt>
             <dd>{formatoPesos(pagoAlRestaurante(p))}</dd>
             <dt>Tu ganancia</dt>
             <dd>{formatoPesos(p.pagoRepartidorCentavos)}</dd>
           </dl>
-          {p.pagadoAnticipado && <p className="nota">Comida ya pagada: cobra solo el envío.</p>}
+          {p.pagadoAnticipado && <p className="nota">Productos ya pagados: cobra solo el envío.</p>}
           <button type="button" className="boton" disabled={ocupado || sinConexion} onClick={() => tomar(p.id)}>
             Tomar pedido {p.id}
           </button>

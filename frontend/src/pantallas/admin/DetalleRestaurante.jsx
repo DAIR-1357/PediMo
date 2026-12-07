@@ -4,9 +4,11 @@ import { contarPedidos } from '../../restaurante/textos.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
 import ConConsulta from './ConConsulta.jsx'
 import DatosAlta from './DatosAlta.jsx'
+import EnviarAcceso from './EnviarAcceso.jsx'
 import EstadoAlta from './EstadoAlta.jsx'
-import GenerarPin from './GenerarPin.jsx'
+import Fotos from './Fotos.jsx'
 import Menu from './Menu.jsx'
+import UbicacionNegocio from './UbicacionNegocio.jsx'
 
 export default function DetalleRestaurante({ api, id }) {
   const consulta = useConsulta(useCallback(() => api.obtenerMenu(id), [api, id]))
@@ -21,7 +23,7 @@ export default function DetalleRestaurante({ api, id }) {
 
   return (
     <>
-      <a className="volver" href="#/admin/restaurantes">Volver a restaurantes</a>
+      <a className="volver" href="#/admin/restaurantes">Volver a negocios</a>
       <ConConsulta consulta={consulta}>
         {({ restaurante: r, productos }) => (
           <>
@@ -35,18 +37,27 @@ export default function DetalleRestaurante({ api, id }) {
                 recargar()
               }}
             >
+              {r.giro && <p>Giro: {r.giro}</p>}
               <p>{r.direccion}</p>
               <p>Contacto: {r.contacto}</p>
               <p>Comisión: {r.comisionPorcentaje}%</p>
-              <p className="nota">Número de restaurante: {r.id}</p>
+              <p className="nota">Número de negocio: {r.id}</p>
+              <Fotos fotos={r.fotos} api={api} />
             </DatosAlta>
+            <UbicacionNegocio
+              ubicacion={r.ubicacion}
+              guardar={async (ubicacion) => {
+                await api.editarRestaurante(id, { ubicacion })
+                recargar()
+              }}
+            />
             {enCurso > 0 && (
               <p className="aviso aviso-alerta" role="status">Tiene {contarPedidos(enCurso)} en curso, que continúan hasta terminar.</p>
             )}
-            <GenerarPin numero={id} generar={() => api.generarPinRestaurante(id)} />
+            <EnviarAcceso cuenta={r} generar={(telefono) => api.generarEnlaceRestaurante(id, telefono)} alTerminar={recargar} />
             <EstadoAlta
               estado={r.estado}
-              efecto="Suspendido o de baja no puede entrar ni registrar pedidos. Lo que debe se sigue cobrando en su corte."
+              efecto="Suspendido o de baja no puede entrar ni registrar pedidos. Lo que debe se sigue cobrando en su corte. La baja borra para siempre las fotos de la INE."
               cambiar={cambiarEstado}
             />
             <Menu api={api} restauranteId={id} productos={productos} recargar={recargar} />

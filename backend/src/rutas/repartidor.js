@@ -5,6 +5,8 @@ const { identificarRepartidor } = require("../middleware/identificarRepartidor")
 const { aplicarCambio, ErrorCambioInvalido, ErrorPedidoNoEncontrado } = require("../sincronizacion");
 const { calcularCierreDia } = require("../calculos/cierre");
 const { aCentavos, aPesos } = require("../calculos/dinero");
+const { ErrorEntrada } = require("../entrada");
+const { exigirPerfil, registrarPerfil } = require("./perfilRepartidor");
 
 // Regla de negocio: máximo 2 pedidos simultáneos por repartidor.
 const MAX_PEDIDOS_ACTIVOS = 2;
@@ -14,12 +16,6 @@ const MAX_CAMBIOS_POR_LOTE = 100;
 
 const INCLUIR_RESTAURANTE = { restaurante: { select: { id: true, nombre: true, direccion: true, contacto: true } } };
 
-class ErrorEntrada extends Error {
-  constructor(mensaje, status = 400) {
-    super(mensaje);
-    this.status = status;
-  }
-}
 
 function fechaISO(fecha) {
   return fecha.toISOString().slice(0, 10);
@@ -123,6 +119,7 @@ function errorDeCambio(c) {
 function crearRutasRepartidor(prisma, { ahora }) {
   const router = express.Router();
   router.use(identificarRepartidor(prisma, { ahora }));
+  registrarPerfil(router, prisma);
 
   // Pedidos asignados y activos del repartidor.
   router.get("/pedidos", async (req, res, next) => {
@@ -139,7 +136,7 @@ function crearRutasRepartidor(prisma, { ahora }) {
   });
 
   // Pedidos que nadie ha tomado.
-  router.get("/pedidos/disponibles", async (req, res, next) => {
+  router.get("/pedidos/disponibles", exigirPerfil, async (req, res, next) => {
     try {
       const pedidos = await prisma.pedido.findMany({
         where: { estado: "PENDIENTE", repartidorId: null },
@@ -153,7 +150,7 @@ function crearRutasRepartidor(prisma, { ahora }) {
   });
 
   // Tomar un pedido. Bloquea la fila del repartidor para que el límite de 2 no se rebase con tomas simultáneas.
-  router.post("/pedidos/:id/tomar", async (req, res, next) => {
+  router.post("/pedidos/:id/tomar", exigirPerfil, async (req, res, next) => {
     try {
       const pedidoId = leerIdPedido(req.params.id);
       const repartidorId = req.repartidor.id;

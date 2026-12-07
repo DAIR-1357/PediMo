@@ -1,15 +1,34 @@
 // Altas, edición y estado de los repartidores. La INE completa no se guarda (ver src/ine.js) ni va a Auditoría.
 
 const { ErrorEntrada, leerId, leerTexto } = require("../../entrada");
+const { INCLUIR_FOTOS, borrarDocumentos } = require("../../fotos");
 const { leerIne } = require("../../ine");
+const { leerFecha, leerPlacas, presentarDatosRepartidor, presentarFecha } = require("../../perfiles");
+const { diaMexico } = require("../../semana");
 const { aCentavos, aPesos } = require("../../calculos/dinero");
-const { leerCentavos, leerCambios, leerCambioEstado, auditar, bloquearRecurso, bloquearRepartidor } = require("./comun");
+const {
+  leerCentavos,
+  leerCambios,
+  leerCambioEstado,
+  auditar,
+  INCLUIR_ACCESO,
+  leerAcceso,
+  bloquearRecurso,
+  bloquearRepartidor,
+} = require("./comun");
 
 const LECTORES = {
   nombre: (v) => ({ nombre: leerTexto(v, "el nombre", 100) }),
   telefono: (v) => ({ telefono: leerTexto(v, "el teléfono", 30) }),
   ine: leerIne,
   capitalMaximoCentavos: (v) => ({ capitalMaximo: aPesos(leerCentavos(v, "capitalMaximoCentavos")) }),
+};
+
+// Solo si reparte en motocicleta.
+const LECTORES_MOTOCICLETA = {
+  placas: (v) => ({ placas: leerPlacas(v) }),
+  licenciaVence: (v) => ({ licenciaVence: leerFecha(v, "cuándo vence la licencia") }),
+  seguroVence: (v) => ({ seguroVence: leerFecha(v, "cuándo vence el seguro") }),
 };
 
 /** Datos sin el hash ni ningún dígito de la INE; así van a Auditoría. */
@@ -19,8 +38,25 @@ function datosSinIne(r) {
     nombre: r.nombre,
     telefono: r.telefono,
     capitalMaximoCentavos: aCentavos(r.capitalMaximo),
+    placas: r.placas,
+    licenciaVence: presentarFecha(r.licenciaVence),
+    seguroVence: presentarFecha(r.seguroVence),
     estado: r.estado,
     fechaAlta: r.fechaAlta.toISOString(),
+  };
+}
+
+/** Para la lista y el detalle, con las fotos incluidas en la consulta. */
+function presentarConPerfil(r, hoy) {
+  return {
+    ...presentarRepartidor(r),
+    ...leerAcceso(r),
+    ...presentarDatosRepartidor(r, hoy),
+    vehiculoMarca: r.vehiculoMarca,
+    vehiculoModelo: r.vehiculoModelo,
+    vehiculoColor: r.vehiculoColor,
+    perfilPendiente: r.perfilPendiente,
+    fotos: r.fotos,
   };
 }
 
@@ -36,37 +72,50 @@ async function rechazarIneRepetida(tx, ineHash, exceptoId) {
   if (repetido) throw new ErrorEntrada(`Esa INE ya es del repartidor número ${repetido.id}`, 409);
 }
 
-function registrarRepartidores(router, prisma) {
+/** Sin capitalMaximoCentavos se usa el valor por defecto del esquema. */
+function leerAltaRepartidor(cuerpo) {
+  const c = cuerpo ?? {};
+  return {
+    ...LECTORES.nombre(c.nombre),
+    ...LECTORES.telefono(c.telefono),
+    ...LECTORES.ine(c.ine),
+    ...(c.capitalMaximoCentavos === undefined ? {} : LECTORES.capitalMaximoCentavos(c.capitalMaximoCentavos)),
+  };
+}
+
+async function crearRepartidor(tx, datos) {
+  await bloquearRecurso(tx, "repartidores");
+  await rechazarIneRepetida(tx, datos.ineHash);
+  const creado = await tx.repartidor.create({ data: datos });
+  await auditar(tx, { entidad: "Repartidor", entidadId: creado.id, accion: "ALTA", valorNuevo: datosSinIne(creado) });
+  return creado;
+}
+
+function registrarRepartidores(router, prisma, { ahora }) {
   router.get("/repartidores", async (req, res) => {
-    const repartidores = await prisma.repartidor.findMany({ orderBy: [{ nombre: "asc" }, { id: "asc" }] });
-    res.json({ ok: true, repartidores: repartidores.map(presentarRepartidor) });
+    const repartidores = await prisma.repartidor.findMany({
+      orderBy: [{ nombre: "asc" }, { id: "asc" }],
+      include: { ...INCLUIR_ACCESO, ...INCLUIR_FOTOS },
+    });
+    const hoy = diaMexico(ahora());
+    res.json({ ok: true, repartidores: repartidores.map((r) => presentarConPerfil(r, hoy)) });
   });
 
-  // Sin capitalMaximoCentavos se usa el valor por defecto del esquema.
   router.post("/repartidores", async (req, res) => {
-    const c = req.body ?? {};
-    const datos = {
-      ...LECTORES.nombre(c.nombre),
-      ...LECTORES.telefono(c.telefono),
-      ...LECTORES.ine(c.ine),
-      ...(c.capitalMaximoCentavos === undefined ? {} : LECTORES.capitalMaximoCentavos(c.capitalMaximoCentavos)),
-    };
-    const repartidor = await prisma.$transaction(async (tx) => {
-      await bloquearRecurso(tx, "repartidores");
-      await rechazarIneRepetida(tx, datos.ineHash);
-      const creado = await tx.repartidor.create({ data: datos });
-      await auditar(tx, { entidad: "Repartidor", entidadId: creado.id, accion: "ALTA", valorNuevo: datosSinIne(creado) });
-      return creado;
-    });
+    const datos = leerAltaRepartidor(req.body);
+    const repartidor = await prisma.$transaction((tx) => crearRepartidor(tx, datos));
     res.status(201).json({ ok: true, repartidor: presentarRepartidor(repartidor) });
   });
 
   router.patch("/repartidores/:id", async (req, res) => {
     const id = leerId(req.params.id, "del repartidor");
-    const cambios = leerCambios(req.body, LECTORES);
+    const cambios = leerCambios(req.body, { ...LECTORES, ...LECTORES_MOTOCICLETA });
     const repartidor = await prisma.$transaction(async (tx) => {
       await bloquearRecurso(tx, "repartidores");
       const anterior = await bloquearRepartidor(tx, id);
+      if (anterior.tipoVehiculo !== "MOTOCICLETA" && Object.keys(LECTORES_MOTOCICLETA).some((campo) => campo in cambios)) {
+        throw new ErrorEntrada("Placas, licencia y seguro son solo de quien reparte en motocicleta");
+      }
       if (cambios.ineHash !== undefined) await rechazarIneRepetida(tx, cambios.ineHash, id);
       const editado = await tx.repartidor.update({ where: { id }, data: cambios });
       await auditar(tx, {
@@ -81,6 +130,7 @@ function registrarRepartidores(router, prisma) {
     res.json({ ok: true, repartidor: presentarRepartidor(repartidor) });
   });
 
+  // Al darlo de baja se borran sus fotos de INE, licencia y póliza; no se recuperan si se reactiva.
   // Un repartidor suspendido no puede sincronizar: con pedidos activos se quedarían sin enviar sus entregas.
   router.post("/repartidores/:id/estado", async (req, res) => {
     const id = leerId(req.params.id, "del repartidor");
@@ -95,12 +145,13 @@ function registrarRepartidores(router, prisma) {
         }
       }
       const actual = await tx.repartidor.update({ where: { id }, data: { estado } });
+      const documentosBorrados = estado === "BAJA" ? { documentosBorrados: await borrarDocumentos(tx, { repartidorId: id }) } : {};
       await auditar(tx, {
         entidad: "Repartidor",
         entidadId: id,
         accion: `ESTADO ${anterior.estado} → ${estado}`,
         valorAnterior: { estado: anterior.estado },
-        valorNuevo: { estado, motivo },
+        valorNuevo: { estado, motivo, ...documentosBorrados },
       });
       return actual;
     });
@@ -108,4 +159,4 @@ function registrarRepartidores(router, prisma) {
   });
 }
 
-module.exports = { registrarRepartidores };
+module.exports = { registrarRepartidores, leerAltaRepartidor, crearRepartidor };

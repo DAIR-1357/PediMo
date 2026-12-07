@@ -59,8 +59,14 @@ export function crearApiAdmin(token, { alPerderAcceso = () => {}, fetch = (...ar
     editarRepartidor: (id, cambios) => pedir('PATCH', `/repartidores/${id}`, cambios),
     cambiarEstadoRepartidor: (id, cambio) => pedir('POST', `/repartidores/${id}/estado`, cambio),
 
-    generarPinRepartidor: async (id) => (await pedir('POST', `/repartidores/${id}/pin`)).pin,
-    generarPinRestaurante: async (id) => (await pedir('POST', `/restaurantes/${id}/pin`)).pin,
+    generarEnlaceRepartidor: async (id, telefono) => (await pedir('POST', `/repartidores/${id}/activacion`, { telefono })).activacion,
+    generarEnlaceRestaurante: async (id, telefono) => (await pedir('POST', `/restaurantes/${id}/activacion`, { telefono })).activacion,
+
+    obtenerSolicitudes: async () => (await pedir('GET', '/solicitudes')).solicitudes,
+    aprobarSolicitud: (id, datos) => pedir('POST', `/solicitudes/${id}/aprobar`, datos),
+    rechazarSolicitud: (id, motivo) => pedir('POST', `/solicitudes/${id}/rechazar`, { motivo }),
+
+    obtenerFoto: async ({ id }) => (await pedir('GET', `/fotos/${id}`)).imagen,
 
     obtenerCuenta: (id) => pedir('GET', `/repartidores/${id}/cuenta`),
     registrarEntrega: (id, entrega) => pedir('POST', `/repartidores/${id}/entregas`, entrega),

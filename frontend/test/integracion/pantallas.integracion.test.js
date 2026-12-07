@@ -2,11 +2,14 @@
 // Con PEDIMO_CAPTURAS=<carpeta> guarda una imagen de cada pantalla.
 
 import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
 import path from 'node:path'
 import process from 'node:process'
 import test from 'node:test'
-import { conServidores, darPin, entrarConPin, PIN, TEXTO_INTENTOS, URL_VITE } from './arnes.js'
+import { conServidores, darPin, entrarConPin, PIN, telefonoDe, TEXTO_INTENTOS, URL_VITE } from './arnes.js'
 import { abrirNavegador } from './navegador.js'
+
+const { prepararActivacion } = createRequire(import.meta.url)('../../../backend/src/credenciales.js')
 
 /** Contenido de IndexedDB por tabla, leído sin pasar por almacen.js. */
 const LEER_INDEXEDDB = `() => new Promise((resolve, reject) => {
@@ -165,19 +168,19 @@ test('pantallas del repartidor en el navegador', (t) =>
         const { pedidos: [, anticipado] } = await empezar(['ASIGNADO', 'PENDIENTE'])
         await prisma.pedido.update({ where: { id: anticipado.id }, data: { pagadoAnticipado: true } })
         await nav.clic('Disponibles')
-        await nav.esperarTexto(/Pagas al restaurante\s+\$0\.00[\s\S]*Comida ya pagada/)
+        await nav.esperarTexto(/Pagas al negocio\s+\$0\.00[\s\S]*Productos ya pagados/)
         await nav.clic('Tomar pedido 2')
         await nav.esperarTexto(/Pedido 1[\s\S]*Cobrar al cliente\s+\$330\.00[\s\S]*Pedido 2[\s\S]*Cobrar al cliente\s+\$30\.00/)
         await nav.clic('Pedido 2')
-        await nav.esperarTexto(/Pagas al restaurante\s+\$0\.00\s+Cobras al cliente\s+\$30\.00\s+Tu ganancia\s+\$27\.00\s+Comida ya pagada/)
+        await nav.esperarTexto(/Pagas al negocio\s+\$0\.00\s+Cobras al cliente\s+\$30\.00\s+Tu ganancia\s+\$27\.00\s+Productos ya pagados/)
         await captura('detalle-anticipado')
 
         // El pedido normal no cambia.
         await nav.clic('Volver a mis pedidos')
         await nav.esperarTexto(/Mis pedidos[\s\S]*Pedido 1/)
         await nav.clic('Pedido 1')
-        const normal = await nav.esperarTexto(/Pagas al restaurante\s+\$300\.00\s+Cobras al cliente\s+\$330\.00/)
-        assert.doesNotMatch(normal, /Comida ya pagada/)
+        const normal = await nav.esperarTexto(/Pagas al negocio\s+\$300\.00\s+Cobras al cliente\s+\$330\.00/)
+        assert.doesNotMatch(normal, /Productos ya pagados/)
       },
 
       'un cambio con ERROR se queda hasta descartarlo con motivo': async () => {
@@ -299,12 +302,32 @@ test('pantallas del repartidor en el navegador', (t) =>
         await nav.clic('Marcar entregado')
         await nav.esperarTexto(/2 cambios por enviar/)
 
-        assert.equal(await nav.evaluar('() => document.querySelector("#repartidor-id")'), null) // solo pide el PIN
-        await nav.escribir('#pin', PIN)
+        assert.equal(await nav.evaluar('() => document.querySelector("#telefono")'), null) // solo pide la contraseña
+        await nav.escribir('#secreto', PIN)
         await nav.clic('Entrar')
         await nav.esperarTexto(/No tienes pedidos asignados/)
         await nav.esperarTexto(/Tu sesión venció|por enviar/, false)
         assert.equal(await estadoEnServidor(pedido), 'ENTREGADO')
+        assert.equal((await leerLocal()).cola.length, 0)
+      },
+
+      'contraseña olvidada: el enlace nuevo se usa en el mismo teléfono y no se pierden los cambios por enviar': async () => {
+        const { pedidos: [pedido], repartidor } = await empezar(['ASIGNADO'])
+        await recogerSinSenal()
+        const { token } = await prisma.$transaction((tx) =>
+          prepararActivacion(tx, { rol: 'REPARTIDOR', repartidorId: repartidor.id }, telefonoDe('repartidor', repartidor.id), new Date()))
+        await nav.sinSenal(false)
+        await nav.esperarTexto(/Tu sesión venció/)
+        await nav.evaluar('(h) => { location.hash = h }', `#/activar/${token}`)
+        await nav.esperarTexto(/Crea tu contraseña/)
+        for (const campo of ['#contrasena', '#repetida']) await nav.escribir(campo, 'mi clave nueva')
+        await nav.clic('Guardar contraseña')
+        await nav.esperarTexto(/Tu sesión venció[\s\S]*Pedido 1/)
+        assert.equal((await leerLocal()).cola.length, 1)
+        await nav.escribir('#secreto', 'mi clave nueva')
+        await nav.clic('Entrar')
+        await nav.esperarTexto(/Tu sesión venció|por enviar/, false)
+        assert.equal(await estadoEnServidor(pedido), 'RECOGIDO')
         assert.equal((await leerLocal()).cola.length, 0)
       },
 
@@ -315,13 +338,13 @@ test('pantallas del repartidor en el navegador', (t) =>
         await nav.esperarTexto(/1 cambio por enviar/)
         await captura('configuracion')
         await nav.clic('Cerrar sesión')
-        assert.doesNotMatch(await nav.esperarTexto(/Número de repartidor/), /Pedido 1|Calle 2/)
+        assert.doesNotMatch(await nav.esperarTexto(/Quiero unirme/), /Pedido 1|Calle 2/)
         assert.equal((await leerGuardado())['pedimo.repartidorSesion'], undefined)
         const conCola = await leerLocal()
         assert.deepEqual([conCola.pedidos.length, conCola.cola.length], [1, 1])
 
         await nav.sinSenal(false)
-        assert.equal(await nav.evaluar('() => document.querySelector("#repartidor-id").value'), String(repartidor.id))
+        assert.equal(await nav.evaluar('() => document.querySelector("#telefono").value'), telefonoDe('repartidor', repartidor.id))
         await entrarConPin(nav, 'repartidor', repartidor.id)
         await nav.esperarTexto(/Pedido 1\s+Recogido/)
         await nav.esperarTexto(/por enviar/, false)
@@ -331,7 +354,7 @@ test('pantallas del repartidor en el navegador', (t) =>
         const sesiones = await prisma.sesion.count()
         await nav.clic(`Repartidor ${repartidor.id}`)
         await nav.clic('Cerrar sesión')
-        await nav.esperarTexto(/Número de repartidor/)
+        await nav.esperarTexto(/Quiero unirme/)
         const limite = Date.now() + 5000
         while ((await prisma.sesion.count()) !== sesiones - 1) assert.ok(Date.now() < limite, 'La sesión sigue en el servidor')
         const sinCola = await leerLocal()

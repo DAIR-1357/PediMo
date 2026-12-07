@@ -35,7 +35,7 @@ function Reclamo({ reclamo: r, aprobar, rechazar }) {
         <>
           <Confirmacion
             textoAbrir="Aprobar"
-            pregunta={`Se descontarán ${formatoPesos(r.montoDescontarCentavos)} al restaurante en su corte. No se puede revertir.`}
+            pregunta={`Se descontarán ${formatoPesos(r.montoDescontarCentavos)} al negocio en su corte. No se puede revertir.`}
             textoConfirmar="Confirmar aprobación"
             alConfirmar={() => aprobar(r.id)}
           />

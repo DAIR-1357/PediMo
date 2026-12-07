@@ -166,3 +166,17 @@ test('tomar: guarda el pedido; con 409 no toca el almacén; si se pierde la resp
   await pausa()
   assert.deepEqual(eventos, [['reemplazar'], ['guardar', 7], ['reemplazar']])
 })
+
+test('si la señal se va a media descarga, la respuesta que alcanzó a llegar no quita el aviso', async (t) => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  let onLine = true
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { get onLine() { return onLine } } })
+  t.after(() => Object.defineProperty(globalThis, 'navigator', original))
+  const p = preparar({ obtener: async () => { onLine = false } })
+  await p.s.sincronizar()
+  assert.equal(p.s.leerEstado().sinConexion, true)
+  onLine = true
+  const q = preparar()
+  await q.s.sincronizar()
+  assert.equal(q.s.leerEstado().sinConexion, false)
+})

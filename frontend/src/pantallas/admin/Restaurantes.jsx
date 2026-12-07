@@ -17,8 +17,8 @@ export default function Restaurantes({ api }) {
   return (
     <>
       {alta ? (
-        <section className="tarjeta" aria-label="Nuevo restaurante">
-          <h2>Nuevo restaurante</h2>
+        <section className="tarjeta" aria-label="Nuevo negocio">
+          <h2>Nuevo negocio</h2>
           <FormularioDatos
             campos={camposRestaurante()}
             textoGuardar="Dar de alta"
@@ -27,12 +27,12 @@ export default function Restaurantes({ api }) {
           />
         </section>
       ) : (
-        <button type="button" className="boton" onClick={() => setAlta(true)}>Nuevo restaurante</button>
+        <button type="button" className="boton" onClick={() => setAlta(true)}>Nuevo negocio</button>
       )}
       <ConConsulta consulta={consulta}>
         {(restaurantes) => (
           <>
-            {restaurantes.length === 0 && <p className="vacio">Todavía no hay restaurantes.</p>}
+            {restaurantes.length === 0 && <p className="vacio">Todavía no hay negocios.</p>}
             <div className="rejilla">
               {restaurantes.map((r) => (
                 <a key={r.id} className="tarjeta tarjeta-enlace" href={`#/admin/restaurantes/${r.id}`}>

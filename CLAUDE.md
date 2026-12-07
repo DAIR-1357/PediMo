@@ -1,6 +1,7 @@
 # Pedimo
 
-Reparto de comida para pueblos (Atliaca).
+Reparto a domicilio para pueblos (Atliaca): comida y cualquier otro negocio.
+En pantallas y mensajes se dice "negocio"; en código, tablas y rutas se llama `restaurante`.
 Fuente de verdad: docs/Pedimo_Requerimientos.docx. Consulta solo la sección necesaria.
 
 ## Stack y comandos
@@ -13,9 +14,10 @@ Fuente de verdad: docs/Pedimo_Requerimientos.docx. Consulta solo la sección nec
 ## Reglas de negocio
 
 - Repartidor paga la comida al restaurante y cobra al cliente el total al entregar.
-- Comisión restaurante: 10% del monto de la comida, se paga en corte semanal (domingo, plazo martes).
+- Comisión del negocio, de cualquier giro: 10% del monto de los productos, se paga en corte semanal (domingo, plazo martes).
 - Comisión de envío de la plataforma: 10% de la tarifa. Repartidor recibe 90%, mínimo $15.
 - Máximo 2 pedidos simultáneos por repartidor.
+- Repartidor: 18 años cumplidos. En motocicleta, licencia y seguro vigentes; en bicicleta no se piden.
 
 ## Reglas técnicas
 

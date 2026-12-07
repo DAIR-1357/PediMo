@@ -1,18 +1,26 @@
+import { useEffect, useState } from 'react'
 import './App.css'
-import { AccesoConPin } from './pantallas/Acceso.jsx'
+import { AccesoUnico, RenovarAcceso } from './pantallas/Acceso.jsx'
+import Activar from './pantallas/Activar.jsx'
 import Cierre from './pantallas/Cierre.jsx'
 import Cuenta from './pantallas/Cuenta.jsx'
 import Detalle from './pantallas/Detalle.jsx'
 import Disponibles from './pantallas/Disponibles.jsx'
 import Pedidos from './pantallas/Pedidos.jsx'
+import Perfil, { CompletarPerfil } from './pantallas/Perfil.jsx'
+import Privacidad from './pantallas/Privacidad.jsx'
+import Solicitud from './pantallas/Solicitud.jsx'
 import AppAdmin from './pantallas/admin/AppAdmin.jsx'
 import AppRestaurante from './pantallas/restaurante/AppRestaurante.jsx'
-import { useSesion } from './pantallas/useSesion.js'
-import { irA, leerRuta, leerRutaAdmin, leerRutaRestaurante, useHash } from './rutas.js'
+import { useSesiones } from './pantallas/useSesiones.js'
+import { useConsulta } from './restaurante/useConsulta.js'
+import {
+  elegirRol, INICIO_POR_ROL, irA, leerRuta, leerRutaAdmin, leerRutaPublica, leerRutaRestaurante, reemplazarRuta, rolDeRuta,
+  useHash,
+} from './rutas.js'
 import { useRepartidor } from './useRepartidor.js'
 
 const TITULOS = {
-  acceso: 'Repartidor',
   pedidos: 'Mis pedidos',
   detalle: 'Pedido',
   disponibles: 'Disponibles',
@@ -59,11 +67,20 @@ function AppRepartidor({ sesion, ruta, releer, cerrar }) {
   const repartidorId = sesion.id
   const sinSesion = sesion.token === null
   const { vista, estado, errorLocal, acciones } = useRepartidor(repartidorId, releer)
+  // Sin señal no se conoce el perfil y la app abre normal: el servidor no da pedidos nuevos a quien no lo ha completado.
+  const { datos: perfil, recargar: recargarPerfil } = useConsulta(acciones.obtenerPerfil)
+  const incompleto = perfil?.pendiente === true
   const pestanaActiva = ruta.pantalla === 'detalle' ? 'pedidos' : ruta.pantalla
 
   function alVolverAEntrar() {
     releer()
     acciones.sincronizar()
+    recargarPerfil()
+  }
+
+  async function guardarPerfil(datos) {
+    await acciones.guardarPerfil(datos)
+    recargarPerfil()
   }
 
   function alSalir() {
@@ -82,12 +99,12 @@ function AppRepartidor({ sesion, ruta, releer, cerrar }) {
         <p className="aviso-conexion" role="status">Sin conexión. Tus cambios se guardan y se envían al recuperar señal.</p>
       )}
       <main>
-        {/* Los pedidos siguen a la vista y se pueden registrar cambios: la cola se envía al escribir el PIN. */}
+        {/* Los pedidos siguen a la vista y se pueden registrar cambios: la cola se envía al escribir la contraseña. */}
         {sinSesion && (
-          <AccesoConPin
+          <RenovarAcceso
             rol="repartidor"
             id={repartidorId}
-            aviso="Tu sesión venció. Escribe tu PIN para enviar tus cambios y recibir pedidos."
+            aviso="Tu sesión venció. Escribe tu contraseña para enviar tus cambios y recibir pedidos."
             alEntrar={alVolverAEntrar}
           />
         )}
@@ -95,8 +112,12 @@ function AppRepartidor({ sesion, ruta, releer, cerrar }) {
         {estado.error && !estado.sinConexion && !sinSesion && <p className="aviso aviso-error" role="alert">{estado.error}</p>}
         {ruta.pantalla === 'configuracion' ? (
           <Cuenta nombre={`Repartidor ${repartidorId}`} alSalir={alSalir}>
+            {perfil && !incompleto && <Perfil perfil={perfil} guardar={guardarPerfil} obtenerFoto={acciones.obtenerFoto} />}
+            {!perfil && <p className="nota">Tu perfil se muestra cuando hay señal.</p>}
             <AvisoPorEnviar vista={vista} />
           </Cuenta>
+        ) : incompleto ? (
+          <CompletarPerfil perfil={perfil} guardar={guardarPerfil} />
         ) : (
           <Pantalla ruta={ruta} vista={vista} estado={estado} acciones={acciones} sinSesion={sinSesion} />
         )}
@@ -112,26 +133,62 @@ function AppRepartidor({ sesion, ruta, releer, cerrar }) {
   )
 }
 
-function InicioRepartidor({ hash }) {
-  const { sesion, releer, cerrar } = useSesion('repartidor')
+/** Un solo acceso para todos: según el rol de quien entró se abren sus pantallas. Los permisos los aplica el servidor. */
+export default function App() {
+  const hash = useHash()
+  const { sesiones, releer, cerrar } = useSesiones()
+  const [aviso, setAviso] = useState(null)
+  const rol = elegirRol(hash, Object.keys(sesiones).filter((r) => sesiones[r] !== null))
+  const publica = leerRutaPublica(hash)
+  const rutaAjena = publica === null && rol !== null && rolDeRuta(hash) !== rol
 
-  if (sesion === null) {
+  useEffect(() => {
+    if (rutaAjena) reemplazarRuta(INICIO_POR_ROL[rol])
+  }, [rutaAjena, rol])
+
+  function salirDe(rolQueSale, mensaje = null) {
+    cerrar(rolQueSale)
+    setAviso(mensaje)
+  }
+
+  /** Reemplaza la ruta para que el token del enlace no quede en el historial. */
+  function alCrearContrasena() {
+    setAviso('Tu contraseña quedó guardada. Ya puedes entrar.')
+    reemplazarRuta('#/')
+  }
+
+  if (publica !== null) {
     return (
       <div className="app">
-        <Encabezado pantalla="acceso" />
+        <header className="encabezado"><h1>Pedimo</h1></header>
         <main>
-          <AccesoConPin rol="repartidor" alEntrar={releer} />
+          {publica.pantalla === 'activar' && <Activar key={publica.token} token={publica.token} alTerminar={alCrearContrasena} />}
+          {publica.pantalla === 'solicitud' && <Solicitud />}
+          {publica.pantalla === 'privacidad' && <Privacidad />}
         </main>
       </div>
     )
   }
-  return <AppRepartidor key={sesion.id} sesion={sesion} ruta={leerRuta(hash)} releer={releer} cerrar={cerrar} />
-}
-
-export default function App() {
-  const hash = useHash()
-  const rutaAdmin = leerRutaAdmin(hash)
-  if (rutaAdmin) return <AppAdmin ruta={rutaAdmin} />
-  const rutaRestaurante = leerRutaRestaurante(hash)
-  return rutaRestaurante ? <AppRestaurante ruta={rutaRestaurante} /> : <InicioRepartidor hash={hash} />
+  if (rol === null) {
+    return (
+      <div className="app">
+        <header className="encabezado"><h1>Pedimo</h1></header>
+        <main>
+          <AccesoUnico aviso={aviso} alEntrar={releer} />
+          <a className="acceso enlace-solicitud" href="#/solicitud">Quiero unirme como repartidor o negocio</a>
+        </main>
+      </div>
+    )
+  }
+  if (rutaAjena) return null // el efecto lleva a su inicio
+  const sesion = sesiones[rol]
+  if (rol === 'administrador') {
+    return <AppAdmin ruta={leerRutaAdmin(hash)} token={sesion} cerrar={(mensaje) => salirDe(rol, mensaje)} />
+  }
+  const comunes = { sesion, releer, cerrar: () => salirDe(rol) }
+  return rol === 'restaurante' ? (
+    <AppRestaurante ruta={leerRutaRestaurante(hash)} {...comunes} />
+  ) : (
+    <AppRepartidor key={sesion.id} ruta={leerRuta(hash)} {...comunes} />
+  )
 }

@@ -24,7 +24,7 @@ function Pedido({ api, pedido: p, desbloquear }) {
       </div>
       {p.motivoCancelacion && <p className="nota">Motivo: {p.motivoCancelacion}</p>}
       <dl className="montos">
-        <dt>Comida</dt>
+        <dt>Productos</dt>
         <dd>{formatoPesos(p.montoComidaCentavos)}</dd>
         <dt>Envío</dt>
         <dd>{formatoPesos(p.tarifaClienteCentavos)}</dd>

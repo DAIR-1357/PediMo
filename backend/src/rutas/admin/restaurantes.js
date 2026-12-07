@@ -2,6 +2,8 @@
 
 const { ErrorEntrada, leerId, leerTexto } = require("../../entrada");
 const { cargarParametros } = require("../../configuracion");
+const { INCLUIR_FOTOS, borrarDocumentos } = require("../../fotos");
+const { leerGiro, leerUbicacion, presentarNegocio } = require("../../perfiles");
 const { aCentavos, aPesos } = require("../../calculos/dinero");
 const {
   leerCentavos,
@@ -9,6 +11,8 @@ const {
   leerCambios,
   leerCambioEstado,
   auditar,
+  INCLUIR_ACCESO,
+  leerAcceso,
   bloquearRecurso,
   bloquearRestaurante,
 } = require("./comun");
@@ -18,6 +22,8 @@ const LECTORES = {
   direccion: (v) => ({ direccion: leerTexto(v, "la dirección", 300) }),
   contacto: (v) => ({ contacto: leerTexto(v, "el contacto", 100) }),
   comisionPorcentaje: (v) => ({ comisionPorcentaje: leerPorcentaje(v, "comisionPorcentaje") }),
+  giro: (v) => ({ giro: leerGiro(v) }),
+  ubicacion: leerUbicacion,
 };
 
 const LECTORES_PRODUCTO = {
@@ -35,6 +41,7 @@ function presentarRestaurante(r) {
     nombre: r.nombre,
     direccion: r.direccion,
     contacto: r.contacto,
+    ...presentarNegocio(r),
     comisionPorcentaje: r.comisionPorcentaje.toFixed(2),
     estado: r.estado,
     fechaAlta: r.fechaAlta.toISOString(),
@@ -51,7 +58,7 @@ const igual = (a, b) => a.toLocaleLowerCase("es") === b.toLocaleLowerCase("es");
 async function rechazarRestauranteRepetido(tx, { nombre, direccion }, exceptoId) {
   const todos = await tx.restaurante.findMany({ select: { id: true, nombre: true, direccion: true } });
   const repetido = todos.find((r) => r.id !== exceptoId && igual(r.nombre, nombre) && igual(r.direccion, direccion));
-  if (repetido) throw new ErrorEntrada(`Ya existe ese restaurante en esa dirección (número ${repetido.id})`, 409);
+  if (repetido) throw new ErrorEntrada(`Ya existe ese negocio en esa dirección (número ${repetido.id})`, 409);
 }
 
 /** Dos productos activos con el mismo nombre no se distinguen al registrar un pedido. */
@@ -62,36 +69,43 @@ async function rechazarProductoRepetido(tx, restauranteId, nombre, exceptoId) {
   }
 }
 
+/** Sin comisionPorcentaje se usa el porcentaje general vigente. */
+async function leerAltaRestaurante(prisma, cuerpo) {
+  const c = cuerpo ?? {};
+  return {
+    ...LECTORES.nombre(c.nombre),
+    ...LECTORES.direccion(c.direccion),
+    ...LECTORES.contacto(c.contacto),
+    ...(c.giro === undefined ? {} : LECTORES.giro(c.giro)),
+    ...(c.comisionPorcentaje === undefined
+      ? { comisionPorcentaje: (await cargarParametros(prisma)).comisionRestaurantePorcentaje }
+      : LECTORES.comisionPorcentaje(c.comisionPorcentaje)),
+  };
+}
+
+async function crearRestaurante(tx, datos) {
+  await bloquearRecurso(tx, "restaurantes");
+  await rechazarRestauranteRepetido(tx, datos);
+  const creado = presentarRestaurante(await tx.restaurante.create({ data: datos }));
+  await auditar(tx, { entidad: "Restaurante", entidadId: creado.id, accion: "ALTA", valorNuevo: creado });
+  return creado;
+}
+
 function registrarRestaurantes(router, prisma) {
   router.get("/restaurantes", async (req, res) => {
     const restaurantes = await prisma.restaurante.findMany({ orderBy: [{ nombre: "asc" }, { id: "asc" }] });
     res.json({ ok: true, restaurantes: restaurantes.map(presentarRestaurante) });
   });
 
-  // Sin comisionPorcentaje se usa el porcentaje general vigente.
   router.post("/restaurantes", async (req, res) => {
-    const c = req.body ?? {};
-    const datos = {
-      ...LECTORES.nombre(c.nombre),
-      ...LECTORES.direccion(c.direccion),
-      ...LECTORES.contacto(c.contacto),
-      ...(c.comisionPorcentaje === undefined
-        ? { comisionPorcentaje: (await cargarParametros(prisma)).comisionRestaurantePorcentaje }
-        : LECTORES.comisionPorcentaje(c.comisionPorcentaje)),
-    };
-    const restaurante = await prisma.$transaction(async (tx) => {
-      await bloquearRecurso(tx, "restaurantes");
-      await rechazarRestauranteRepetido(tx, datos);
-      const creado = presentarRestaurante(await tx.restaurante.create({ data: datos }));
-      await auditar(tx, { entidad: "Restaurante", entidadId: creado.id, accion: "ALTA", valorNuevo: creado });
-      return creado;
-    });
+    const datos = await leerAltaRestaurante(prisma, req.body);
+    const restaurante = await prisma.$transaction((tx) => crearRestaurante(tx, datos));
     res.status(201).json({ ok: true, restaurante });
   });
 
   // La comisión nueva aplica a los pedidos que se registren después: cada pedido guarda la suya.
   router.patch("/restaurantes/:id", async (req, res) => {
-    const id = leerId(req.params.id, "del restaurante");
+    const id = leerId(req.params.id, "del negocio");
     const cambios = leerCambios(req.body, LECTORES);
     const restaurante = await prisma.$transaction(async (tx) => {
       await bloquearRecurso(tx, "restaurantes");
@@ -111,8 +125,9 @@ function registrarRestaurantes(router, prisma) {
   });
 
   // Suspendido o de baja ya no puede registrar pedidos; los que están en curso continúan.
+  // Al darlo de baja se borran las fotos de la INE; no se recuperan si se reactiva.
   router.post("/restaurantes/:id/estado", async (req, res) => {
-    const id = leerId(req.params.id, "del restaurante");
+    const id = leerId(req.params.id, "del negocio");
     const { estado, motivo } = leerCambioEstado(req.body);
     const respuesta = await prisma.$transaction(async (tx) => {
       const anterior = await bloquearRestaurante(tx, id);
@@ -121,12 +136,13 @@ function registrarRestaurantes(router, prisma) {
       });
       if (anterior.estado === estado) return { restaurante: presentarRestaurante(anterior), pedidosEnCurso };
       const actual = await tx.restaurante.update({ where: { id }, data: { estado } });
+      const documentosBorrados = estado === "BAJA" ? { documentosBorrados: await borrarDocumentos(tx, { restauranteId: id }) } : {};
       await auditar(tx, {
         entidad: "Restaurante",
         entidadId: id,
         accion: `ESTADO ${anterior.estado} → ${estado}`,
         valorAnterior: { estado: anterior.estado },
-        valorNuevo: { estado, motivo },
+        valorNuevo: { estado, motivo, ...documentosBorrados },
       });
       return { restaurante: presentarRestaurante(actual), pedidosEnCurso };
     });
@@ -136,21 +152,21 @@ function registrarRestaurantes(router, prisma) {
   // --- Menú ---
 
   router.get("/restaurantes/:id/menu", async (req, res) => {
-    const id = leerId(req.params.id, "del restaurante");
+    const id = leerId(req.params.id, "del negocio");
     const restaurante = await prisma.restaurante.findUnique({
       where: { id },
-      include: { productos: { orderBy: [{ activo: "desc" }, { nombre: "asc" }, { id: "asc" }] } },
+      include: { ...INCLUIR_ACCESO, ...INCLUIR_FOTOS, productos: { orderBy: [{ activo: "desc" }, { nombre: "asc" }, { id: "asc" }] } },
     });
-    if (!restaurante) throw new ErrorEntrada("Restaurante no encontrado", 404);
+    if (!restaurante) throw new ErrorEntrada("Negocio no encontrado", 404);
     res.json({
       ok: true,
-      restaurante: presentarRestaurante(restaurante),
+      restaurante: { ...presentarRestaurante(restaurante), ...leerAcceso(restaurante), fotos: restaurante.fotos },
       productos: restaurante.productos.map(presentarProducto),
     });
   });
 
   router.post("/restaurantes/:id/menu", async (req, res) => {
-    const restauranteId = leerId(req.params.id, "del restaurante");
+    const restauranteId = leerId(req.params.id, "del negocio");
     const datos = {
       ...LECTORES_PRODUCTO.nombre(req.body?.nombre),
       ...LECTORES_PRODUCTO.precioCentavos(req.body?.precioCentavos),
@@ -172,7 +188,7 @@ function registrarRestaurantes(router, prisma) {
 
   // Los productos no se borran, se desactivan: los pedidos anteriores los necesitan y guardan su propio precio.
   router.patch("/restaurantes/:id/menu/:productoId", async (req, res) => {
-    const restauranteId = leerId(req.params.id, "del restaurante");
+    const restauranteId = leerId(req.params.id, "del negocio");
     const id = leerId(req.params.productoId, "del producto");
     const cambios = leerCambios(req.body, LECTORES_PRODUCTO);
     const producto = await prisma.$transaction(async (tx) => {
@@ -195,4 +211,4 @@ function registrarRestaurantes(router, prisma) {
   });
 }
 
-module.exports = { registrarRestaurantes };
+module.exports = { registrarRestaurantes, leerAltaRestaurante, crearRestaurante };

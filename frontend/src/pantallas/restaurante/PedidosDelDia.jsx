@@ -29,7 +29,7 @@ export default function PedidosDelDia({ api }) {
           </span>
           <span>{p.clienteNombre}, {p.clienteDireccion}</span>
           <span className="fila">
-            <span>Comida</span>
+            <span>Productos</span>
             <strong>{formatoPesos(p.montoComidaCentavos)}</strong>
           </span>
         </a>

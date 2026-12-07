@@ -13,7 +13,7 @@ function identificarRestaurante(prisma, { ahora }) {
       select: { id: true, nombre: true, estado: true, comisionPorcentaje: true },
     });
     if (restaurante?.estado !== "ACTIVO") {
-      return res.status(403).json({ ok: false, error: "Restaurante suspendido o dado de baja" });
+      return res.status(403).json({ ok: false, error: "Negocio suspendido o dado de baja" });
     }
 
     req.restaurante = restaurante;

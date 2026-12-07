@@ -75,7 +75,7 @@ function Confirmacion({ registro, montos, menu, api, alCorregir }) {
           <p>{formatoDia(registro.dia)}</p>
         </div>
         <dl className="montos">
-          <dt>Comida</dt>
+          <dt>Productos</dt>
           <dd>{formatoPesos(montos.montoComidaCentavos)}</dd>
           <dt>Envío</dt>
           <dd>{formatoPesos(montos.tarifaClienteCentavos)}</dd>

@@ -1,9 +1,9 @@
 // Sesión del repartidor o del restaurante guardada en el teléfono: { id, token }. La del administrador está en admin/sesion.js.
-// Con token null, la sesión venció: se conserva de quién es, para seguir mostrando sus pedidos y pedir solo el PIN.
+// Con token null, la sesión venció: se conserva de quién es, para seguir mostrando sus pedidos y pedir solo la contraseña.
 // rol: 'repartidor' | 'restaurante'
 
 const llaveSesion = (rol) => `pedimo.${rol}Sesion`
-const llaveId = (rol) => `pedimo.${rol}Id`
+const LLAVE_TELEFONO = 'pedimo.telefono'
 
 /** Se emite en window al volver a entrar, para repetir las consultas que fallaron. */
 export const EVENTO_ENTRAR = 'pedimo:entrar'
@@ -26,7 +26,6 @@ export function leerSesion(rol, almacenamiento = globalThis.localStorage) {
 
 export function guardarSesion(rol, { id, token }, almacenamiento = globalThis.localStorage) {
   almacenamiento.setItem(llaveSesion(rol), JSON.stringify({ id, token }))
-  almacenamiento.setItem(llaveId(rol), String(id))
 }
 
 /** El servidor rechazó este token. Si ya se guardó otro, no lo toca: el rechazo llegó tarde. */
@@ -35,12 +34,16 @@ export function vencerSesion(rol, token, almacenamiento = globalThis.localStorag
   if (actual?.token === token) guardarSesion(rol, { id: actual.id, token: null }, almacenamiento)
 }
 
-/** No borra el número. Los datos de Dexie los limpia almacen.limpiarAlSalir. */
+/** No borra el último teléfono. Los datos de Dexie los limpia almacen.limpiarAlSalir. */
 export function borrarSesion(rol, almacenamiento = globalThis.localStorage) {
   almacenamiento.removeItem(llaveSesion(rol))
 }
 
-/** Último número que entró en este teléfono, para no volver a escribirlo. */
-export function leerUltimoId(rol, almacenamiento = globalThis.localStorage) {
-  return validarId(almacenamiento.getItem(llaveId(rol)))
+/** Último teléfono que entró en este equipo, para no volver a escribirlo. El del administrador no se guarda. */
+export function leerUltimoTelefono(almacenamiento = globalThis.localStorage) {
+  return almacenamiento.getItem(LLAVE_TELEFONO) ?? ''
+}
+
+export function guardarUltimoTelefono(telefono, almacenamiento = globalThis.localStorage) {
+  almacenamiento.setItem(LLAVE_TELEFONO, telefono)
 }

@@ -7,7 +7,9 @@ const { ErrorEntrada } = require("../../entrada");
 const { ErrorConfiguracion } = require("../../configuracion");
 const { registrarRestaurantes } = require("./restaurantes");
 const { registrarRepartidores } = require("./repartidores");
-const { registrarPines } = require("./pines");
+const { registrarActivaciones } = require("./activaciones");
+const { registrarSolicitudes } = require("./solicitudes");
+const { registrarFotos } = require("./fotos");
 const { registrarTarifas } = require("./tarifas");
 const { registrarPedidos } = require("./pedidos");
 const { registrarCortes } = require("./cortes");
@@ -20,8 +22,10 @@ function crearRutasAdmin(prisma, { ahora }) {
   router.use(identificarAdministrador(prisma, { ahora }));
 
   registrarRestaurantes(router, prisma);
-  registrarRepartidores(router, prisma);
-  registrarPines(router, prisma);
+  registrarRepartidores(router, prisma, { ahora });
+  registrarActivaciones(router, prisma, { ahora });
+  registrarSolicitudes(router, prisma, { ahora });
+  registrarFotos(router, prisma);
   registrarTarifas(router, prisma, { ahora });
   registrarPedidos(router, prisma);
   registrarCortes(router, prisma, { ahora });

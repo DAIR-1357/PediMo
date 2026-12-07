@@ -13,7 +13,7 @@ export function crearApiRestaurante(
 ) {
   function sinAcceso() {
     alPerderAcceso()
-    return new ErrorApi('ACCESO', 'Tu sesión venció. Escribe tu PIN para continuar.')
+    return new ErrorApi('ACCESO', 'Tu sesión venció. Escribe tu contraseña para continuar.')
   }
 
   async function pedir(ruta, cuerpo) {
@@ -59,6 +59,8 @@ export function crearApiRestaurante(
   }
 
   return {
+    obtenerPerfil: async () => (await pedir('/perfil')).perfil,
+    obtenerFoto: async ({ id }) => (await pedir(`/perfil/fotos/${id}`)).imagen,
     obtenerMenu: async () => (await pedir('/menu')).productos,
     cotizar: ({ dia, distanciaKm, productos }) => pedir('/pedidos/cotizar', { dia, distanciaKm, productos }),
     registrarPedido: async (registro) => (await pedir('/pedidos', registro)).pedido,

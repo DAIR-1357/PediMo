@@ -47,11 +47,43 @@ enum EstadoReclamo {
   RECHAZADO
 }
 
+enum TipoSolicitud {
+  REPARTIDOR
+  RESTAURANTE
+}
+
+enum EstadoSolicitud {
+  PENDIENTE
+  APROBADA
+  RECHAZADA
+}
+
+enum TipoVehiculo {
+  MOTOCICLETA
+  BICICLETA
+}
+
+enum TipoFoto {
+  INE_FRENTE
+  INE_REVERSO
+  LICENCIA_FRENTE
+  LICENCIA_REVERSO
+  POLIZA_SEGURO
+  NEGOCIO
+  ROSTRO
+  VEHICULO
+}
+
+// Cualquier negocio que haga envíos, no solo de comida. En las pantallas se llama "negocio".
 model Restaurante {
   id                 Int            @id @default(autoincrement())
   nombre             String
   direccion          String
   contacto           String
+  giro               String?
+  // Punto exacto en el mapa. Null en altas manuales y en las anteriores al mapa.
+  latitud            Decimal?       @db.Decimal(9, 6)
+  longitud           Decimal?       @db.Decimal(9, 6)
   comisionPorcentaje Decimal        @default(10) @db.Decimal(5, 2)
   estado             EstadoAlta     @default(ACTIVO)
   fechaAlta          DateTime       @default(now())
@@ -59,6 +91,8 @@ model Restaurante {
   pedidos            Pedido[]
   cortes             Corte[]
   credencial         Credencial?
+  solicitud          Solicitud?
+  fotos              Foto[]
 
   @@map("restaurantes")
 }
@@ -86,10 +120,24 @@ model Repartidor {
   capitalMaximo    Decimal              @default(500) @db.Decimal(10, 2)
   estado           EstadoAlta           @default(ACTIVO)
   fechaAlta        DateTime             @default(now())
+  // Documentos y vehículo. Null en altas manuales y en las anteriores a la solicitud con documentos.
+  fechaNacimiento  DateTime?            @db.Date
+  tipoVehiculo     TipoVehiculo?
+  vehiculoPropio   Boolean?
+  placas           String?
+  licenciaVence    DateTime?            @db.Date
+  seguroVence      DateTime?            @db.Date
+  vehiculoMarca    String?
+  vehiculoModelo   String?
+  vehiculoColor    String?
+  // Con él pendiente no ve ni toma pedidos. Se pone al aprobar su solicitud.
+  perfilPendiente  Boolean              @default(false)
   pedidos          Pedido[]
   entregasEfectivo EntregaEfectivo[]
   cambios          CambioSincronizado[]
   credencial       Credencial?
+  solicitud        Solicitud?
+  fotos            Foto[]
 
   @@map("repartidores")
 }
@@ -263,7 +311,12 @@ model Credencial {
   repartidor       Repartidor?  @relation(fields: [repartidorId], references: [id], onDelete: Restrict)
   restauranteId    Int?         @unique
   restaurante      Restaurante? @relation(fields: [restauranteId], references: [id], onDelete: Restrict)
-  secretoHash      String // scrypt con sal; el PIN o la contraseña nunca se guardan
+  // Con lo que entra, único entre todos los roles: 10 dígitos. Null: hay que enviarle un enlace de acceso.
+  telefonoAcceso   String?      @unique
+  secretoHash      String // scrypt con sal; la contraseña (o el PIN anterior) nunca se guarda
+  // Enlace para crear la contraseña: SHA-256 de su token. Null: no hay ninguno pendiente.
+  activacionHash   String?      @unique
+  activacionVence  DateTime?
   intentosFallidos Int          @default(0)
   // Solo impide nuevos inicios de sesión; las sesiones abiertas siguen válidas.
   bloqueadaHasta   DateTime?
@@ -284,4 +337,58 @@ model Sesion {
 
   @@index([credencialId])
   @@map("sesiones")
+}
+
+// Petición pública para incorporarse. No da acceso: la cuenta se crea cuando el administrador la aprueba.
+// No lleva la clave de elector: el administrador la captura al aprobar, con la foto de la INE a la vista.
+model Solicitud {
+  id              Int             @id @default(autoincrement())
+  tipo            TipoSolicitud
+  nombre          String
+  telefono        String // 10 dígitos, con WhatsApp: ahí llega el enlace de acceso
+  direccion       String? // Solo restaurante
+  contacto        String? // Solo restaurante: persona responsable
+  giro            String? // Solo restaurante
+  latitud         Decimal?        @db.Decimal(9, 6) // Solo restaurante
+  longitud        Decimal?        @db.Decimal(9, 6) // Solo restaurante
+  // Solo repartidor. Placas, licencia y seguro: solo en motocicleta.
+  fechaNacimiento DateTime?       @db.Date
+  tipoVehiculo    TipoVehiculo?
+  vehiculoPropio  Boolean?
+  placas          String?
+  licenciaVence   DateTime?       @db.Date
+  seguroVence     DateTime?       @db.Date
+  avisoAceptadoEn DateTime? // Cuándo aceptó el aviso de privacidad
+  estado          EstadoSolicitud @default(PENDIENTE)
+  motivoRechazo   String?
+  creadaEn        DateTime        @default(now())
+  resueltaEn      DateTime?
+  // Cuenta que se creó al aprobarla.
+  repartidorId    Int?            @unique
+  repartidor      Repartidor?     @relation(fields: [repartidorId], references: [id], onDelete: Restrict)
+  restauranteId   Int?            @unique
+  restaurante     Restaurante?    @relation(fields: [restauranteId], references: [id], onDelete: Restrict)
+  fotos           Foto[]
+
+  @@index([estado, creadaEn])
+  @@map("solicitudes")
+}
+
+// Foto cifrada (src/fotos.js). Tiene un solo dueño (CHECK en la migración): al aprobar pasa de la solicitud a la cuenta.
+model Foto {
+  id            String       @id @db.Uuid
+  tipo          TipoFoto
+  contenido     Bytes
+  creadaEn      DateTime     @default(now())
+  solicitudId   Int?
+  solicitud     Solicitud?   @relation(fields: [solicitudId], references: [id], onDelete: Cascade)
+  repartidorId  Int?
+  repartidor    Repartidor?  @relation(fields: [repartidorId], references: [id], onDelete: Cascade)
+  restauranteId Int?
+  restaurante   Restaurante? @relation(fields: [restauranteId], references: [id], onDelete: Cascade)
+
+  @@index([solicitudId])
+  @@index([repartidorId])
+  @@index([restauranteId])
+  @@map("fotos")
 }

@@ -10,6 +10,7 @@ const { crearClientePrueba, limpiarTablas, crearPedidoEjemplo } = require("./ayu
 const AHORA = new Date("2026-12-06T18:00:00.000Z");
 const HORA_MS = 60 * 60 * 1000;
 const CONTRASENA = "una contraseña de prueba";
+const ADMIN = { telefono: "7470000009", contrasena: CONTRASENA };
 
 describe("credenciales y sesiones", () => {
   let prisma;
@@ -82,17 +83,24 @@ describe("credenciales y sesiones", () => {
   });
 
   test("administrador: uno solo aunque se cree dos veces a la vez; cambiar la contraseña cierra sus sesiones", async () => {
-    await assert.rejects(guardarAdministrador(prisma, CONTRASENA, { cambiar: true }), /Todavía no hay administrador/);
-    const intentos = await Promise.allSettled([guardarAdministrador(prisma, CONTRASENA), guardarAdministrador(prisma, CONTRASENA)]);
+    await assert.rejects(guardarAdministrador(prisma, ADMIN, { cambiar: true }), /Todavía no hay administrador/);
+    const intentos = await Promise.allSettled([guardarAdministrador(prisma, ADMIN), guardarAdministrador(prisma, ADMIN)]);
     assert.deepEqual(intentos.map((i) => i.status).sort(), ["fulfilled", "rejected"]);
     const credencial = await prisma.credencial.findFirstOrThrow({ where: { rol: "ADMINISTRADOR" } });
     assert.equal(await verificarSecreto(CONTRASENA, credencial.secretoHash), true);
 
     const { token } = await crearSesion(prisma, credencial, AHORA);
     const nueva = "otra contraseña distinta";
-    assert.equal(await guardarAdministrador(prisma, nueva, { cambiar: true }), "cambiado");
+    await crearCredencial({ rol: "REPARTIDOR", repartidorId: repartidor.id, telefonoAcceso: "7470000001" });
+    await assert.rejects(
+      guardarAdministrador(prisma, { telefono: "7470000001", contrasena: nueva }, { cambiar: true }),
+      /Con ese teléfono ya entra el repartidor número/
+    );
+    await assert.rejects(guardarAdministrador(prisma, { telefono: "123", contrasena: nueva }, { cambiar: true }), /10 dígitos/);
+    assert.equal(await guardarAdministrador(prisma, { telefono: "+52 747 000 0008", contrasena: nueva }, { cambiar: true }), "cambiado");
     assert.equal(await buscarCredencial(prisma, token, AHORA), null);
     const cambiada = await prisma.credencial.findFirstOrThrow({ where: { rol: "ADMINISTRADOR" } });
+    assert.equal(cambiada.telefonoAcceso, "7470000008");
     assert.equal(await verificarSecreto(nueva, cambiada.secretoHash), true);
     assert.equal(await verificarSecreto(CONTRASENA, cambiada.secretoHash), false);
 

@@ -7,7 +7,9 @@ import path from 'node:path'
 import process from 'node:process'
 import test from 'node:test'
 import { diaLocal } from '../../src/cierre.js'
-import { conServidores, darPin, entrarConPin, PIN, TEXTO_INTENTOS, URL_VITE } from './arnes.js'
+import {
+  conServidores, CONTRASENA_ADMIN, crearAdministrador, darPin, entrarConPin, entrarEn, PIN, TELEFONO_ADMIN, TEXTO_INTENTOS, URL_VITE,
+} from './arnes.js'
 import { abrirNavegador } from './navegador.js'
 
 const { sembrar } = createRequire(import.meta.url)('../../../backend/prisma/seed.js')
@@ -37,6 +39,8 @@ test('recorrido del restaurante en el navegador', (t) =>
     await prisma.pedido.update({ where: { id: ajeno.id }, data: { clienteNombre: 'Cliente ajeno' } })
 
     for (const { id } of [a, b]) await darPin(prisma, { restauranteId: id })
+    await darPin(prisma, { repartidorId: repartidor.id })
+    await crearAdministrador(prisma)
 
     const nav = await abrirNavegador()
     const captura = (nombre) => process.env.PEDIMO_CAPTURAS && nav.captura(path.join(process.env.PEDIMO_CAPTURAS, `restaurante-${nombre}.png`))
@@ -54,11 +58,11 @@ test('recorrido del restaurante en el navegador', (t) =>
     let nuevo // pedido creado desde la pantalla
 
     try {
-      await paso('1. sin sesión, cualquier ruta del restaurante pide el PIN', async () => {
+      await paso('1. sin sesión, cualquier ruta muestra el acceso', async () => {
         await nav.comando('Page.navigate', { url: `${URL_VITE}/#/restaurante/ventas` })
-        assert.ok((await nav.esperarTexto(/Número de restaurante/)).includes(TEXTO_INTENTOS))
+        assert.ok((await nav.esperarTexto(/Quiero unirme/)).includes(TEXTO_INTENTOS))
         await nav.clic('Entrar')
-        await nav.esperarTexto(/Escribe tu número/)
+        await nav.esperarTexto(/Escribe tu teléfono/)
         await entrarConPin(nav, 'restaurante', a.id, '111111')
         assert.ok((await nav.esperarTexto(/Los datos de acceso no son correctos/)).includes(TEXTO_INTENTOS))
         assert.deepEqual(await nav.evaluar('() => ({ ...localStorage })'), {})
@@ -79,7 +83,7 @@ test('recorrido del restaurante en el navegador', (t) =>
         await prisma.sesion.updateMany({ data: { expiraEn: new Date(0) } })
         await nav.clic('Ver total')
         assert.ok((await nav.esperarTexto(/Tu sesión venció/)).includes(TEXTO_INTENTOS))
-        await nav.escribir('#pin', PIN)
+        await nav.escribir('#secreto', PIN)
         await nav.clic('Entrar')
         await nav.esperarTexto(/Después de 5 intentos/, false)
         assert.equal(await nav.evaluar('() => document.querySelector("#clienteNombre").value'), 'Prueba')
@@ -89,7 +93,7 @@ test('recorrido del restaurante en el navegador', (t) =>
         await prisma.sesion.updateMany({ data: { expiraEn: new Date(0) } })
         await nav.clic('Reclamos')
         await nav.esperarTexto(/Después de 5 intentos/)
-        await nav.escribir('#pin', PIN)
+        await nav.escribir('#secreto', PIN)
         await nav.clic('Entrar')
         await nav.esperarTexto(/Pedimo revisa/)
         await nav.esperarTexto(/Tu sesión|Después de 5 intentos/, false)
@@ -161,7 +165,7 @@ test('recorrido del restaurante en el navegador', (t) =>
         const antes = await prisma.pedido.count()
         await nav.escribir('#distanciaKm', '2')
         await nav.clic('Ver total')
-        await nav.esperarTexto(/Comida\s+\$300\.00\s+Envío\s+\$30\.00\s+Total que paga el cliente\s+\$330\.00\s+Tu comisión al entregarse\s+\$30\.00/)
+        await nav.esperarTexto(/Productos\s+\$300\.00\s+Envío\s+\$30\.00\s+Total que paga el cliente\s+\$330\.00\s+Tu comisión al entregarse\s+\$30\.00/)
         await captura('confirmar')
         assert.equal(await prisma.pedido.count(), antes)
       })
@@ -266,7 +270,7 @@ test('recorrido del restaurante en el navegador', (t) =>
 
         // Al cambiar de restaurante no queda nada del anterior.
         for (const [desde, hacia, propio, deOtro] of [[a, b, /Cliente ajeno/, /Ana Prueba/], [b, a, /Ana Prueba/, /Cliente ajeno/]]) {
-          await nav.clic(`Restaurante ${desde.id}`)
+          await nav.clic(`Negocio ${desde.id}`)
           await nav.clic('Cerrar sesión')
           await entrarConPin(nav, 'restaurante', hacia.id)
           await nav.esperarTexto(propio)
@@ -292,9 +296,34 @@ test('recorrido del restaurante en el navegador', (t) =>
         assert.doesNotMatch(await nav.evaluar('() => document.body.innerHTML'), /anticipad/i)
       })
 
-      await paso('13. las rutas del repartidor siguen abriendo su pantalla', async () => {
-        await ir('#/pedidos')
-        await nav.esperarTexto(/Número de repartidor/)
+      await paso('13. con sesión de restaurante, abrir la app o la ruta de otro rol lleva a su inicio', async () => {
+        for (const hash of ['#/pedidos', '#/admin/tarifas', '']) {
+          await ir('#/restaurante/ventas')
+          await nav.esperarTexto(/Plazo de pago/)
+          await ir(hash)
+          await nav.esperarTexto(/Actualizar lista/)
+          assert.equal(await nav.evaluar('() => location.hash'), '#/restaurante/pedidos', hash)
+        }
+      })
+
+      await paso('14. la misma pantalla de acceso abre el inicio del rol de cada cuenta', async () => {
+        const hash = () => nav.evaluar('() => location.hash')
+        await nav.clic(`Negocio ${a.id}`)
+        await nav.clic('Cerrar sesión')
+        await entrarConPin(nav, 'repartidor', repartidor.id)
+        await nav.esperarTexto(/Mis pedidos[\s\S]*Última sincronización/)
+        assert.equal(await hash(), '#/pedidos')
+
+        await nav.clic(`Repartidor ${repartidor.id}`)
+        await nav.clic('Cerrar sesión')
+        await entrarEn(nav, TELEFONO_ADMIN, CONTRASENA_ADMIN)
+        await nav.esperarTexto(/Pedidos del día[\s\S]*Salir/)
+        assert.equal(await hash(), '#/admin/pedidos')
+
+        await nav.clic('Salir')
+        await entrarConPin(nav, 'restaurante', a.id)
+        await nav.esperarTexto(/Actualizar lista/)
+        assert.equal(await hash(), '#/restaurante/pedidos')
       })
       assert.deepEqual(nav.errores, [], 'Errores de JavaScript en la página')
     } finally {

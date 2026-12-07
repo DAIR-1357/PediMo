@@ -1,23 +1,31 @@
-// Inicio de sesión con PIN o contraseña, bloqueo por intentos fallidos y generación de PIN.
+// Inicio de sesión, bloqueo por intentos fallidos y enlace para crear la contraseña.
+// Los PIN de 6 dígitos que se entregaron antes siguen sirviendo hasta que se envíe un enlace a esa cuenta.
 
 const crypto = require("node:crypto");
+const { leerContrasena } = require("./contrasenas");
 const { ErrorEntrada } = require("./entrada");
 const { hashSecreto, verificarSecreto } = require("./secretos");
-const { crearSesion } = require("./sesiones");
+const { crearSesion, generarToken, resumirToken } = require("./sesiones");
 
 const MAX_FALLOS = 5;
 const BLOQUEO_MS = 15 * 60 * 1000;
+const VIGENCIA_ENLACE_MS = 48 * 60 * 60 * 1000;
 
 const INCLUIR_DUENO = { repartidor: { select: { estado: true } }, restaurante: { select: { estado: true } } };
 
 const errorDatos = () => new ErrorEntrada("Los datos de acceso no son correctos", 401);
 
-let hashSenuelo;
+let hashAlAzar;
+
+/** Hash de un secreto que nadie conoce: ninguna contraseña coincide con él. */
+function hashInservible() {
+  hashAlAzar ??= hashSecreto(crypto.randomBytes(32).toString("hex"));
+  return hashAlAzar;
+}
 
 /** Rechaza sin comparar el secreto real, pero tarda lo mismo: no revela si la credencial existe o está bloqueada. */
 async function rechazarSinComparar(secreto) {
-  hashSenuelo ??= hashSecreto(crypto.randomBytes(16).toString("hex"));
-  await verificarSecreto(secreto, await hashSenuelo);
+  await verificarSecreto(secreto, await hashInservible());
   throw errorDatos();
 }
 
@@ -48,8 +56,9 @@ function reservarIntento(prisma, id, ahora) {
 }
 
 /**
- * @param dueno { rol, repartidorId } | { rol, restauranteId } | { rol: "ADMINISTRADOR" }
- * @returns { token, expiraEn }. Lanza ErrorEntrada: 401 (mismo error para id, secreto o bloqueo) o 403.
+ * @param dueno { telefonoAcceso } | { rol, repartidorId } | { rol, restauranteId }
+ * @returns { token, expiraEn, rol, id }; id es null para el administrador.
+ * Lanza ErrorEntrada: 401 (mismo error para teléfono, id, secreto o bloqueo) o 403.
  */
 async function iniciarSesion(prisma, dueno, secreto, ahora) {
   const encontrada = await prisma.credencial.findFirst({ where: dueno, select: { id: true } });
@@ -61,12 +70,13 @@ async function iniciarSesion(prisma, dueno, secreto, ahora) {
 
   return prisma.$transaction(async (tx) => {
     const credencial = await bloquearCredencial(tx, id);
-    // El PIN pudo cambiar mientras se comparaba: el anterior ya no debe abrir sesión.
+    // La contraseña pudo cambiar mientras se comparaba: la anterior ya no debe abrir sesión.
     if (credencial?.secretoHash !== secretoHash) throw errorDatos();
     await tx.credencial.update({ where: { id }, data: { intentosFallidos: 0, bloqueadaHasta: null } });
     const persona = credencial.repartidor ?? credencial.restaurante;
     if (persona && persona.estado !== "ACTIVO") return null;
-    return crearSesion(tx, credencial, ahora);
+    const { rol, repartidorId, restauranteId } = credencial;
+    return { ...(await crearSesion(tx, credencial, ahora)), rol, id: repartidorId ?? restauranteId };
   }).then((sesion) => {
     // Fuera de la transacción, para que el reinicio de la cuenta sí se guarde.
     if (!sesion) throw new ErrorEntrada("Cuenta suspendida o dada de baja", 403);
@@ -74,16 +84,81 @@ async function iniciarSesion(prisma, dueno, secreto, ahora) {
   });
 }
 
-const generarPin = () => String(crypto.randomInt(0, 1_000_000)).padStart(6, "0");
-
-/** Crea la credencial o cambia su secreto. Quita el bloqueo y cierra las sesiones. */
-async function guardarPin(tx, { rol, ...dueno }, secretoHash) {
-  const { id } = await tx.credencial.upsert({
-    where: dueno,
-    create: { rol, ...dueno, secretoHash },
-    update: { secretoHash, intentosFallidos: 0, bloqueadaHasta: null },
-  });
-  await tx.sesion.deleteMany({ where: { credencialId: id } });
+/** "repartidor número 2", "negocio número 1" o "administrador" */
+function nombrarCuenta({ repartidorId, restauranteId }) {
+  if (repartidorId) return `repartidor número ${repartidorId}`;
+  return restauranteId ? `negocio número ${restauranteId}` : "administrador";
 }
 
-module.exports = { iniciarSesion, generarPin, guardarPin };
+/** Lanza 409 si el teléfono ya abre otra cuenta, de cualquier rol. */
+async function rechazarTelefonoRepetido(tx, telefonoAcceso, { repartidorId = null, restauranteId = null }) {
+  const otra = await tx.credencial.findUnique({ where: { telefonoAcceso } });
+  if (!otra || (otra.repartidorId === repartidorId && otra.restauranteId === restauranteId)) return;
+  throw new ErrorEntrada(`Con ese teléfono ya entra el ${nombrarCuenta(otra)}`, 409);
+}
+
+/** Dos cuentas pueden tomar el mismo teléfono a la vez; la base deja pasar una y la otra recibe 409. */
+async function conTelefonoUnico(accion) {
+  try {
+    return await accion();
+  } catch (error) {
+    if (error.code === "P2002") throw new ErrorEntrada("Con ese teléfono ya entra otra cuenta", 409);
+    throw error;
+  }
+}
+
+/**
+ * Crea la credencial o cambia su teléfono, y prepara el enlace para crear la contraseña.
+ * El acceso y el enlace anteriores dejan de servir, y se cierran las sesiones.
+ * @returns { token, telefono, venceEn }; única vez que el token sale en claro
+ */
+async function prepararActivacion(tx, { rol, ...dueno }, telefonoAcceso, ahora) {
+  await rechazarTelefonoRepetido(tx, telefonoAcceso, dueno);
+  const token = generarToken();
+  const activacionVence = new Date(ahora.getTime() + VIGENCIA_ENLACE_MS);
+  const datos = { telefonoAcceso, secretoHash: await hashInservible(), activacionHash: resumirToken(token), activacionVence };
+  const { id } = await tx.credencial.upsert({
+    where: dueno,
+    create: { rol, ...dueno, ...datos },
+    update: { ...datos, intentosFallidos: 0, bloqueadaHasta: null },
+  });
+  await tx.sesion.deleteMany({ where: { credencialId: id } });
+  return { token, telefono: telefonoAcceso, venceEn: activacionVence };
+}
+
+/**
+ * Guarda la contraseña que eligió quien abrió el enlace y lo gasta. No inicia sesión.
+ * @returns el teléfono con el que entra. Lanza 410 con el mismo mensaje si el enlace no existe, ya se usó o venció.
+ */
+async function activar(prisma, token, contrasena, ahora) {
+  const errorEnlace = () => new ErrorEntrada("Este enlace ya no sirve. Pide otro al administrador", 410);
+  if (typeof token !== "string" || token === "") throw errorEnlace();
+  const activacionHash = resumirToken(token);
+  const vigente = (c) => c?.activacionHash === activacionHash && c.activacionVence > ahora;
+
+  const encontrada = await prisma.credencial.findUnique({ where: { activacionHash } });
+  if (!vigente(encontrada)) throw errorEnlace();
+  const { id, rol, repartidorId, restauranteId, telefonoAcceso } = encontrada;
+  const secretoHash = await hashSecreto(leerContrasena(contrasena, telefonoAcceso));
+
+  return prisma.$transaction(async (tx) => {
+    // Otro envío pudo gastarlo, o el administrador generar uno nuevo, mientras se calculaba el hash.
+    if (!vigente(await bloquearCredencial(tx, id))) throw errorEnlace();
+    await tx.credencial.update({
+      where: { id },
+      data: { secretoHash, activacionHash: null, activacionVence: null, intentosFallidos: 0, bloqueadaHasta: null },
+    });
+    const entidadId = String(repartidorId ?? restauranteId);
+    await tx.auditoria.create({
+      data: {
+        entidad: rol === "REPARTIDOR" ? "Repartidor" : "Restaurante",
+        entidadId,
+        accion: "CONTRASEÑA CREADA",
+        usuario: `${rol.toLowerCase()}:${entidadId}`,
+      },
+    });
+    return telefonoAcceso;
+  });
+}
+
+module.exports = { iniciarSesion, activar, prepararActivacion, conTelefonoUnico, nombrarCuenta, rechazarTelefonoRepetido };

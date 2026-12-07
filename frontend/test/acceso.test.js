@@ -3,12 +3,12 @@
 import 'fake-indexeddb/auto'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { entrar, entrarAdmin, salir } from '../src/acceso.js'
+import { crearContrasena, entrarConTelefono, enviarSolicitud, renovar, salir } from '../src/acceso.js'
 import { leerToken } from '../src/admin/sesion.js'
 import { crearAlmacen } from '../src/repartidor/almacen.js'
 import { crearApi } from '../src/repartidor/api.js'
 import { crearSincronizador } from '../src/repartidor/sincronizador.js'
-import { borrarSesion, guardarSesion, leerSesion, leerUltimoId, vencerSesion } from '../src/sesion.js'
+import { borrarSesion, guardarSesion, leerSesion, leerUltimoTelefono, vencerSesion } from '../src/sesion.js'
 
 const TOKEN = 't'.repeat(43)
 const OTRO_TOKEN = 'u'.repeat(43)
@@ -19,7 +19,53 @@ function almacenamiento(inicial = {}) {
 }
 const json = (cuerpo, status = 200) => new Response(JSON.stringify(cuerpo), { status })
 
-test('entrar: con PIN correcto guarda el número y el token; el PIN no se guarda', async () => {
+test('entrarConTelefono: el rol lo dice el servidor, y cada sesión se guarda donde le toca, sin el PIN ni la contraseña', async () => {
+  const casos = [
+    ['REPARTIDOR', 2, ' 048213 ', '048213'],
+    ['RESTAURANTE', 3, '048213', '048213'],
+    ['ADMINISTRADOR', null, ' una contraseña larga ', ' una contraseña larga '], // no se recorta
+  ]
+  for (const [rolServidor, id, escrito, enviado] of casos) {
+    const a = almacenamiento()
+    const admin = almacenamiento()
+    let llamada
+    const fetch = async (url, opciones) => {
+      llamada = { url, ...opciones }
+      return json({ ok: true, token: TOKEN, expiraEn: 'x', rol: rolServidor, id })
+    }
+    const rol = await entrarConTelefono(' 747 000 0001 ', escrito, { fetch, almacenamiento: a, almacenamientoAdmin: admin })
+    assert.equal(rol, rolServidor.toLowerCase())
+    assert.deepEqual([llamada.method, llamada.url], ['POST', '/api/sesion'])
+    assert.deepEqual(JSON.parse(llamada.body), { telefono: '747 000 0001', secreto: enviado })
+    if (rol === 'administrador') {
+      assert.equal(leerToken(admin), TOKEN)
+      assert.deepEqual([[...admin.m.values()], a.m.size], [[TOKEN], 0]) // ni siquiera su teléfono
+    } else {
+      assert.deepEqual(leerSesion(rol, a), { id, token: TOKEN })
+      assert.equal(leerUltimoTelefono(a), '747 000 0001')
+      assert.equal(leerSesion(rol === 'repartidor' ? 'restaurante' : 'repartidor', a), null)
+      assert.equal(admin.m.size, 0)
+    }
+    assert.ok(![...a.m.values(), ...admin.m.values()].join().includes(enviado))
+  }
+})
+
+test('entrarConTelefono: con datos incorrectos, sin señal o con una respuesta incompleta no guarda nada', async () => {
+  const a = almacenamiento()
+  const intentar = (fetch, telefono = '7470000001', secreto = '048213') =>
+    entrarConTelefono(telefono, secreto, { fetch, almacenamiento: a, almacenamientoAdmin: a })
+  await assert.rejects(intentar(async () => json({ ok: false, error: 'Los datos de acceso no son correctos' }, 401)), { tipo: 'PETICION' })
+  await assert.rejects(intentar(async () => { throw new TypeError('x') }), { tipo: 'RED' })
+  for (const datos of [{ rol: 'OTRO', id: 1 }, { rol: 'toString', id: 1 }, { id: 1 }, { rol: 'REPARTIDOR', id: null }]) {
+    await assert.rejects(intentar(async () => json({ ok: true, token: TOKEN, ...datos })), { tipo: 'SERVIDOR' })
+  }
+  const nunca = async () => assert.fail('no debe llamar al servidor')
+  await assert.rejects(intentar(nunca, '  '), /Escribe tu teléfono/)
+  await assert.rejects(intentar(nunca, '7470000001', ''), /Escribe tu contraseña/)
+  assert.equal(a.m.size, 0)
+})
+
+test('renovar: con PIN correcto guarda el número y el token; el PIN no se guarda', async () => {
   for (const [rol, enApi, otroRol] of [['repartidor', 'REPARTIDOR', 'restaurante'], ['restaurante', 'RESTAURANTE', 'repartidor']]) {
     const a = almacenamiento()
     let llamada
@@ -27,45 +73,28 @@ test('entrar: con PIN correcto guarda el número y el token; el PIN no se guarda
       llamada = { url, ...opciones }
       return json({ ok: true, token: TOKEN, expiraEn: '2027-01-05T00:00:00.000Z' })
     }
-    assert.deepEqual(await entrar(rol, ' 2 ', ' 048213 ', { fetch, almacenamiento: a }), { id: 2, token: TOKEN })
+    assert.deepEqual(await renovar(rol, 2, ' 048213 ', { fetch, almacenamiento: a }), { id: 2, token: TOKEN })
     assert.deepEqual([llamada.method, llamada.url], ['POST', '/api/sesion'])
     assert.deepEqual(JSON.parse(llamada.body), { rol: enApi, id: 2, secreto: '048213' })
     assert.deepEqual(leerSesion(rol, a), { id: 2, token: TOKEN })
-    assert.equal(leerUltimoId(rol, a), 2)
     assert.ok(![...a.m.values()].join().includes('048213'))
     assert.equal(leerSesion(otroRol, a), null) // cada rol tiene su propia sesión
   }
 })
 
-test('entrar: con PIN incorrecto o sin señal no guarda nada; valida antes de llamar', async () => {
+test('renovar: con PIN incorrecto o sin señal no guarda nada; valida antes de llamar', async () => {
   const a = almacenamiento()
   const con = (fetch) => ({ fetch, almacenamiento: a })
   await assert.rejects(
-    entrar('repartidor', '2', '111111', con(async () => json({ ok: false, error: 'Los datos de acceso no son correctos' }, 401))),
+    renovar('repartidor', 2, '111111', con(async () => json({ ok: false, error: 'Los datos de acceso no son correctos' }, 401))),
     { tipo: 'PETICION', message: 'Los datos de acceso no son correctos' },
   )
-  await assert.rejects(entrar('repartidor', '2', '1', con(async () => { throw new TypeError('x') })), { tipo: 'RED' })
-  await assert.rejects(entrar('repartidor', '2', '1', con(async () => new Response('<html>portal</html>'))), { tipo: 'SERVIDOR' })
-  await assert.rejects(entrar('repartidor', '2', '1', con(async () => json({ ok: true }))), { tipo: 'SERVIDOR' })
+  await assert.rejects(renovar('repartidor', 2, '1', con(async () => { throw new TypeError('x') })), { tipo: 'RED' })
+  await assert.rejects(renovar('repartidor', 2, '1', con(async () => new Response('<html>portal</html>'))), { tipo: 'SERVIDOR' })
+  await assert.rejects(renovar('repartidor', 2, '1', con(async () => json({ ok: true }))), { tipo: 'SERVIDOR' })
   const nunca = con(async () => assert.fail('no debe llamar al servidor'))
-  for (const id of ['', '0', '-1', '1.5', 'abc']) await assert.rejects(entrar('repartidor', id, '048213', nunca), /Escribe tu número/)
-  await assert.rejects(entrar('repartidor', '2', '  ', nunca), /Escribe tu PIN/)
+  await assert.rejects(renovar('repartidor', 2, '  ', nunca), /Escribe tu contraseña/)
   assert.equal(a.m.size, 0)
-})
-
-test('entrarAdmin: manda solo la contraseña, sin recortarla, y guarda solo el token', async () => {
-  const a = almacenamiento()
-  let llamada
-  const fetch = async (url, opciones) => {
-    llamada = { url, ...opciones }
-    return json({ ok: true, token: TOKEN, expiraEn: 'x' })
-  }
-  assert.equal(await entrarAdmin(' una contraseña larga ', { fetch, almacenamiento: a }), TOKEN)
-  assert.equal(llamada.url, '/api/sesion/admin')
-  assert.deepEqual(JSON.parse(llamada.body), { secreto: ' una contraseña larga ' })
-  assert.equal(leerToken(a), TOKEN)
-  assert.deepEqual([...a.m.values()], [TOKEN])
-  await assert.rejects(entrarAdmin('', { fetch, almacenamiento: a }), /Escribe la contraseña/)
 })
 
 test('salir: pide cerrar la sesión con su token y no falla sin señal', async () => {
@@ -86,8 +115,6 @@ test('sesión: al vencer conserva el número, y un 401 atrasado no cierra la ses
   for (const roto of ['', 'x', 'null', '{}', '{"id":0,"token":"a"}', '{"id":2}']) {
     assert.equal(leerSesion('repartidor', almacenamiento({ 'pedimo.repartidorSesion': roto })), null, roto)
   }
-  // Un teléfono que usaba la versión anterior conserva su número.
-  assert.equal(leerUltimoId('repartidor', almacenamiento({ 'pedimo.repartidorId': '9' })), 9)
 })
 
 test('sesión vencida: la cola y los pedidos siguen en Dexie y se envían al volver a entrar', async () => {
@@ -125,7 +152,7 @@ test('sesión vencida: la cola y los pedidos siguen en Dexie y se envían al vol
   assert.deepEqual(enviados, [])
 
   vigente = OTRO_TOKEN
-  await entrar('repartidor', 2, '048213', { almacenamiento: a, fetch: async () => json({ ok: true, token: OTRO_TOKEN, expiraEn: 'x' }) })
+  await renovar('repartidor', 2, '048213', { almacenamiento: a, fetch: async () => json({ ok: true, token: OTRO_TOKEN, expiraEn: 'x' }) })
   await s.sincronizar()
   assert.deepEqual(enviados, [recogido, entregado])
   vista = await almacen.leerVista(2)
@@ -193,4 +220,39 @@ test('una descarga que llega después de cerrar la sesión no vuelve a guardar l
   await enCurso
   assert.deepEqual((await almacen.leerVista(2)).pedidos, [])
   await almacen.borrarTodo()
+})
+
+test('renovar y entrar: una contraseña conserva sus espacios', async () => {
+  const enviados = []
+  const opciones = {
+    fetch: async (url, { body }) => { enviados.push(JSON.parse(body).secreto); return json({ ok: true, token: TOKEN, rol: 'REPARTIDOR', id: 2 }) },
+    almacenamiento: almacenamiento(),
+  }
+  await renovar('repartidor', 2, ' mi clave ', opciones)
+  await entrarConTelefono('7470000001', ' mi clave ', opciones)
+  assert.deepEqual(enviados, [' mi clave ', ' mi clave '])
+})
+
+test('crearContrasena: manda el token, recuerda el teléfono y no guarda la contraseña ni el token', async () => {
+  const a = almacenamiento()
+  let llamada
+  const fetch = async (url, opciones) => { llamada = { url, ...opciones }; return json({ ok: true, telefono: '7470000001' }) }
+  await crearContrasena('tok', 'mi clave nueva', 'mi clave nueva', { fetch, almacenamiento: a })
+  assert.deepEqual([llamada.method, llamada.url, JSON.parse(llamada.body)], ['POST', '/api/sesion/activar', { token: 'tok', contrasena: 'mi clave nueva' }])
+  assert.deepEqual([...a.m.values()], ['7470000001'])
+
+  const nunca = { fetch: async () => assert.fail('no debe llamar al servidor'), almacenamiento: a }
+  await assert.rejects(crearContrasena('tok', 'corta', 'corta', nunca), /al menos 8/)
+  await assert.rejects(crearContrasena('tok', 'mi clave nueva', 'mi clave nueba', nunca), /no coinciden/)
+  const con = (f) => crearContrasena('tok', 'mi clave nueva', 'mi clave nueva', { fetch: f, almacenamiento: a })
+  await assert.rejects(con(async () => json({ ok: false, error: 'Este enlace ya no sirve' }, 410)), { tipo: 'PETICION', message: 'Este enlace ya no sirve' })
+  await assert.rejects(con(async () => { throw new TypeError('x') }), { tipo: 'RED', message: /prueba entrar/ })
+})
+
+test('enviarSolicitud: manda los datos y muestra el error del servidor', async () => {
+  let llamada
+  const datos = { tipo: 'REPARTIDOR', nombre: 'Rosa', telefono: '7470000001' }
+  await enviarSolicitud(datos, { fetch: async (url, o) => { llamada = [url, JSON.parse(o.body)]; return json({ ok: true }, 202) } })
+  assert.deepEqual(llamada, ['/api/solicitudes', datos])
+  await assert.rejects(enviarSolicitud(datos, { fetch: async () => json({ ok: false, error: 'Falta el nombre' }, 400) }), { message: 'Falta el nombre' })
 })

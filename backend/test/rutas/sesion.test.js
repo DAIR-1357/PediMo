@@ -1,4 +1,4 @@
-// Inicio de sesión, PIN, bloqueo y Authorization: Bearer, sobre pedimo_test.
+// Inicio de sesión, enlace de acceso, bloqueo y Authorization: Bearer, sobre pedimo_test.
 
 const { test, describe, before, beforeEach, after, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
@@ -10,6 +10,11 @@ const { crearClientePrueba, verificarBase, limpiarTablas, crearPedidoEjemplo, cr
 
 const VARIABLES = ["NODE_ENV", "PEDIMO_ID_POR_ENCABEZADO", "PEDIMO_ADMIN_TOKEN"];
 const CONTRASENA = "una contraseña de prueba";
+const TEL_ADMIN = "7470000009";
+const TEL_ANA = "7470000001";
+const TEL_BETO = "7470000002";
+const TEL_RESTAURANTE = "7470000003";
+const ADMIN = { telefono: TEL_ADMIN, contrasena: CONTRASENA };
 const PIN = "048213";
 const PIN_MALO = "111111";
 const MINUTO_MS = 60_000;
@@ -59,9 +64,9 @@ describe("inicio de sesión", () => {
     beto = await prisma.repartidor.create({ data: { nombre: "Beto", telefono: "555-0009", ...leerIne("BETO00000000000000") } });
     await prisma.credencial.createMany({
       data: [
-        { rol: "REPARTIDOR", repartidorId: ana.id, secretoHash },
-        { rol: "REPARTIDOR", repartidorId: beto.id, secretoHash },
-        { rol: "RESTAURANTE", restauranteId: restaurante.id, secretoHash },
+        { rol: "REPARTIDOR", repartidorId: ana.id, telefonoAcceso: TEL_ANA, secretoHash },
+        { rol: "REPARTIDOR", repartidorId: beto.id, telefonoAcceso: TEL_BETO, secretoHash },
+        { rol: "RESTAURANTE", restauranteId: restaurante.id, telefonoAcceso: TEL_RESTAURANTE, secretoHash },
       ],
     });
   });
@@ -92,7 +97,8 @@ describe("inicio de sesión", () => {
     return { status: r.status, texto, datos, encabezados: r.headers };
   }
   const entrar = (rol, id, secreto = PIN) => llamar("POST", "/sesion", { cuerpo: { rol, id, secreto } });
-  const entrarAdmin = (secreto = CONTRASENA) => llamar("POST", "/sesion/admin", { cuerpo: { secreto } });
+  const entrarConTelefono = (telefono, secreto = PIN) => llamar("POST", "/sesion", { cuerpo: { telefono, secreto } });
+  const entrarAdmin = (secreto = CONTRASENA) => entrarConTelefono(TEL_ADMIN, secreto);
   async function tokenDe(promesa) {
     const r = await promesa;
     assert.equal(r.status, 200, r.texto);
@@ -108,17 +114,49 @@ describe("inicio de sesión", () => {
     for (const [rol, id, ruta] of [["REPARTIDOR", ana.id, "/repartidor/pedidos"], ["RESTAURANTE", restaurante.id, "/restaurante/menu"]]) {
       const r = await entrar(rol, id);
       assert.equal(r.status, 200, r.texto);
-      assert.deepEqual(Object.keys(r.datos).sort(), ["expiraEn", "ok", "token"]);
+      assert.deepEqual(Object.keys(r.datos).sort(), ["expiraEn", "id", "ok", "rol", "token"]);
       assert.equal(r.datos.expiraEn, new Date(INICIO.getTime() + 30 * DIA_MS).toISOString());
       assert.equal(r.encabezados.get("cache-control"), "no-store");
       assert.equal((await llamar("GET", ruta, { token: r.datos.token })).status, 200);
     }
   });
 
-  test("administrador: entra solo con la contraseña, 12 horas, también en producción", async () => {
+  test("con el teléfono, el servidor dice el rol y el id de la cuenta, y el token abre solo sus rutas", async () => {
+    await guardarAdministrador(prisma, ADMIN);
+    const casos = [
+      [TEL_ANA, PIN, "REPARTIDOR", ana.id, "/repartidor/pedidos"],
+      [TEL_RESTAURANTE, PIN, "RESTAURANTE", restaurante.id, "/restaurante/menu"],
+      [TEL_ADMIN, CONTRASENA, "ADMINISTRADOR", null, "/admin/repartidores"],
+    ];
+    for (const [telefono, secreto, rol, id, ruta] of casos) {
+      const r = await entrarConTelefono(telefono, secreto);
+      assert.deepEqual([r.status, r.datos.rol, r.datos.id], [200, rol, id], r.texto);
+      for (const [, , , , otra] of casos) {
+        assert.equal((await llamar("GET", otra, { token: r.datos.token })).status, otra === ruta ? 200 : 403, `${rol} en ${otra}`);
+      }
+    }
+    for (const telefono of ["747 000 0001", "(747) 000-0001", "+52 747 000 0001", "5217470000001"]) {
+      assert.equal((await entrarConTelefono(telefono)).datos.id, ana.id, telefono);
+    }
+  });
+
+  test("teléfono: mismo 401 si no existe, 400 mal formado, y sus fallos cuentan junto con los de renovar la sesión", async () => {
+    const malo = await entrarConTelefono(TEL_ANA, PIN_MALO);
+    const inexistente = await entrarConTelefono("7479999999");
+    assert.deepEqual([malo.status, inexistente.status, inexistente.texto], [401, 401, malo.texto]);
+    for (const telefono of [undefined, null, 7470000001, "", "747000000", "74700000011", "747000000a"]) {
+      assert.equal((await entrarConTelefono(telefono)).status, 400, String(telefono));
+    }
+    await fallar(4, () => entrar("REPARTIDOR", ana.id, PIN_MALO));
+    assert.equal((await entrarConTelefono(TEL_ANA)).status, 401);
+    assert.equal((await entrar("REPARTIDOR", ana.id)).status, 401);
+    await tokenDe(entrarConTelefono(TEL_RESTAURANTE));
+  });
+
+  test("administrador: entra con teléfono y contraseña, 12 horas, también en producción", async () => {
     const sinAlta = await entrarAdmin();
     assert.equal(sinAlta.status, 401);
-    await guardarAdministrador(prisma, CONTRASENA);
+    await guardarAdministrador(prisma, ADMIN);
     const mala = await entrarAdmin("otra contraseña cualquiera");
     assert.deepEqual([mala.status, mala.texto], [401, sinAlta.texto]);
     const r = await entrarAdmin();
@@ -160,7 +198,7 @@ describe("inicio de sesión", () => {
       assert.equal(r.status, 400, JSON.stringify(cuerpo));
       assert.equal(r.datos.ok, false);
     }
-    for (const cuerpo of [undefined, {}, { secreto: "" }]) assert.equal((await llamar("POST", "/sesion/admin", { cuerpo })).status, 400);
+    assert.equal((await llamar("POST", "/sesion/admin", { cuerpo: { secreto: CONTRASENA } })).status, 404); // se retiró
   });
 
   test("suspendido: con PIN correcto 403 y sin sesión; con PIN malo, el mismo 401; la sesión abierta da 403", async () => {
@@ -220,7 +258,7 @@ describe("inicio de sesión", () => {
   });
 
   test("el administrador también se bloquea, sin afectar a los demás", async () => {
-    await guardarAdministrador(prisma, CONTRASENA);
+    await guardarAdministrador(prisma, ADMIN);
     await fallar(5, () => entrarAdmin("otra contraseña cualquiera"));
     assert.equal((await entrarAdmin()).status, 401);
     await tokenDe(entrar("REPARTIDOR", ana.id));
@@ -229,7 +267,7 @@ describe("inicio de sesión", () => {
   // --- Uso del token ---
 
   test("401 con sesión vencida, token inventado o encabezado mal formado", async () => {
-    await guardarAdministrador(prisma, CONTRASENA);
+    await guardarAdministrador(prisma, ADMIN);
     const casos = [
       ["/repartidor/pedidos", await tokenDe(entrar("REPARTIDOR", ana.id)), 30 * DIA_MS],
       ["/restaurante/menu", await tokenDe(entrar("RESTAURANTE", restaurante.id)), 30 * DIA_MS],
@@ -252,7 +290,7 @@ describe("inicio de sesión", () => {
   });
 
   test("403 con una sesión válida de otro rol", async () => {
-    await guardarAdministrador(prisma, CONTRASENA);
+    await guardarAdministrador(prisma, ADMIN);
     const tokens = {
       repartidor: await tokenDe(entrar("REPARTIDOR", ana.id)),
       restaurante: await tokenDe(entrar("RESTAURANTE", restaurante.id)),
@@ -348,54 +386,137 @@ describe("inicio de sesión", () => {
     assert.equal((await llamar("DELETE", "/sesion", { token: a })).status, 200); // repetir no es un error
   });
 
-  // --- PIN ---
+  // --- Enlace de acceso ---
 
-  test("generar PIN: 6 dígitos, quita el bloqueo, cierra las sesiones de esa credencial y no deja el PIN en la base", async () => {
-    await guardarAdministrador(prisma, CONTRASENA);
+  const NUEVA = "mi clave del puesto";
+  const activar = (token, contrasena = NUEVA) => llamar("POST", "/sesion/activar", { cuerpo: { token, contrasena } });
+  async function comoAdmin() {
+    await guardarAdministrador(prisma, ADMIN);
+    const token = await tokenDe(entrarAdmin());
+    return (recurso, id, telefono) => llamar("POST", `/admin/${recurso}/${id}/activacion`, { token, cuerpo: { telefono } });
+  }
+
+  test("enlace: cierra las sesiones, anula el PIN anterior, quita el bloqueo y permite crear la contraseña una sola vez", async () => {
+    const generar = await comoAdmin();
     const admin = await tokenDe(entrarAdmin());
     const deBeto = await tokenDe(entrar("REPARTIDOR", beto.id));
     const casos = [
-      ["REPARTIDOR", ana.id, "repartidores", "Repartidor", "/repartidor/pedidos"],
-      ["RESTAURANTE", restaurante.id, "restaurantes", "Restaurante", "/restaurante/menu"],
+      ["REPARTIDOR", ana.id, "repartidores", "Repartidor", "/repartidor/pedidos", "747 000 0011"],
+      ["RESTAURANTE", restaurante.id, "restaurantes", "Restaurante", "/restaurante/menu", "747 000 0012"],
     ];
-    for (const [rol, id, recurso, entidad, ruta] of casos) {
+    for (const [rol, id, recurso, entidad, ruta, escrito] of casos) {
+      const telefono = escrito.replaceAll(" ", ""); // también cambia el teléfono
+      const acceso = async () => {
+        const lista = await llamar("GET", recurso === "repartidores" ? "/admin/repartidores" : `/admin/restaurantes/${id}/menu`, { token: admin });
+        const cuenta = recurso === "repartidores" ? lista.datos.repartidores.find((x) => x.id === id) : lista.datos.restaurante;
+        assert.ok(!/secreto|credencial|hash|token/i.test(Object.keys(cuenta).join()));
+        return [cuenta.telefonoAcceso, cuenta.enlaceVence];
+      };
       const vieja = await tokenDe(entrar(rol, id));
       await fallar(5, () => entrar(rol, id, PIN_MALO));
-      const r = await llamar("POST", `/admin/${recurso}/${id}/pin`, { token: admin });
+      const r = await generar(recurso, id, escrito);
       assert.equal(r.status, 200, r.texto);
-      assert.deepEqual(Object.keys(r.datos).sort(), ["ok", "pin"]);
-      assert.match(r.datos.pin, /^\d{6}$/);
+      const { token, ...resto } = r.datos.activacion;
+      const venceEn = new Date(reloj.getTime() + 48 * HORA_MS).toISOString();
+      assert.deepEqual(resto, { telefono, venceEn });
       assert.equal(r.encabezados.get("cache-control"), "no-store");
+      assert.deepEqual(await acceso(), [telefono, venceEn]);
 
       assert.equal((await llamar("GET", ruta, { token: vieja })).status, 401);
-      assert.equal((await entrar(rol, id)).status, 401); // el PIN anterior ya no sirve
-      await tokenDe(entrar(rol, id, r.datos.pin));
+      assert.equal((await entrarConTelefono(telefono)).status, 401); // el PIN anterior ya no sirve
+      await fallar(4, () => entrar(rol, id, PIN_MALO)); // y la cuenta queda bloqueada otra vez
 
-      const auditoria = await prisma.auditoria.findMany({ where: { entidad, entidadId: String(id) } });
-      assert.deepEqual(auditoria.map((a) => [a.accion, a.usuario, a.valorAnterior, a.valorNuevo]), [["PIN GENERADO", "administrador", null, null]]);
-      const credenciales = JSON.stringify(await prisma.credencial.findMany({ select: { secretoHash: true } }));
-      assert.ok(!credenciales.includes(r.datos.pin));
-      const lista = await llamar("GET", `/admin/${recurso}`, { token: admin });
-      assert.ok(!/pin|secreto|credencial/i.test(Object.keys(lista.datos[recurso][0]).join()));
+      const bien = await activar(token);
+      assert.deepEqual([bien.status, bien.datos], [200, { ok: true, telefono }]);
+      await tokenDe(entrarConTelefono(telefono, NUEVA)); // activar quitó el bloqueo
+      await tokenDe(entrar(rol, id, NUEVA));
+      assert.deepEqual(await acceso(), [telefono, null]);
+      assert.equal((await activar(token, "otra clave distinta")).status, 410);
+      await tokenDe(entrarConTelefono(telefono, NUEVA));
+
+      const auditoria = await prisma.auditoria.findMany({ where: { entidad, entidadId: String(id) }, orderBy: { id: "asc" } });
+      assert.deepEqual(auditoria.map((a) => [a.accion, a.usuario, a.valorAnterior, a.valorNuevo]), [
+        ["ENLACE DE ACCESO GENERADO", "administrador", null, null],
+        ["CONTRASEÑA CREADA", `${rol.toLowerCase()}:${id}`, null, null],
+      ]);
+      const guardado = JSON.stringify([await prisma.credencial.findMany(), await prisma.auditoria.findMany()]);
+      assert.ok(!guardado.includes(token) && !guardado.includes(NUEVA));
     }
     assert.equal((await llamar("GET", "/repartidor/pedidos", { token: deBeto })).status, 200);
   });
 
-  test("generar PIN: crea el primero; 404 si no existe, 400 con id inválido y solo el administrador puede", async () => {
-    await guardarAdministrador(prisma, CONTRASENA);
-    const admin = await tokenDe(entrarAdmin());
+  test("enlace: vencido, reemplazado, inventado o mal formado responden lo mismo y no cambian nada", async () => {
+    const generar = await comoAdmin();
+    const pedirToken = async () => (await generar("repartidores", ana.id, TEL_ANA)).datos.activacion.token;
+    const reemplazado = await pedirToken();
+    const actual = await pedirToken();
+    const cuerpos = new Set();
+    for (const token of [reemplazado, "inventado", "", undefined, null, 5, {}]) {
+      const r = await activar(token);
+      assert.equal(r.status, 410, String(token));
+      cuerpos.add(r.texto);
+    }
+    avanzar(48 * HORA_MS);
+    const vencido = await activar(actual);
+    assert.equal(vencido.status, 410);
+    cuerpos.add(vencido.texto);
+    assert.equal(cuerpos.size, 1);
+    assert.equal((await entrarConTelefono(TEL_ANA, NUEVA)).status, 401);
+    reloj = new Date(reloj.getTime() - 1);
+    assert.equal((await activar(actual)).status, 200);
+  });
+
+  test("enlace: una contraseña inválida no lo gasta, y dos envíos a la vez guardan solo una", async () => {
+    const generar = await comoAdmin();
+    const { token } = (await generar("repartidores", ana.id, TEL_ANA)).datos.activacion;
+    const invalidas = [undefined, 12345678, "corta", "       a       ", "x".repeat(201), "12345678", "Contraseña", "aaaaaaaaa", TEL_ANA, `+52 ${TEL_ANA}`];
+    for (const contrasena of invalidas) {
+      const r = await llamar("POST", "/sesion/activar", { cuerpo: { token, contrasena } });
+      assert.equal(r.status, 400, String(contrasena));
+    }
+    const claves = ["primera clave", "segunda clave"];
+    const aLaVez = await Promise.all(claves.map((c) => activar(token, c)));
+    assert.deepEqual(aLaVez.map((r) => r.status).sort(), [200, 410]);
+    const ganadora = aLaVez[0].status === 200 ? 0 : 1;
+    await tokenDe(entrarConTelefono(TEL_ANA, claves[ganadora]));
+    assert.equal((await entrarConTelefono(TEL_ANA, claves[1 - ganadora])).status, 401);
+  });
+
+  test("enlace: un teléfono abre una sola cuenta, también entre roles y con dos peticiones a la vez", async () => {
+    const generar = await comoAdmin();
+    const casos = [
+      ["repartidores", ana.id, TEL_BETO, `repartidor número ${beto.id}`],
+      ["repartidores", ana.id, TEL_RESTAURANTE, `negocio número ${restaurante.id}`],
+      ["restaurantes", restaurante.id, TEL_ANA, `repartidor número ${ana.id}`],
+      ["restaurantes", restaurante.id, TEL_ADMIN, "administrador"],
+    ];
+    for (const [recurso, id, telefono, cuenta] of casos) {
+      const r = await generar(recurso, id, telefono);
+      assert.deepEqual([r.status, r.datos.error], [409, `Con ese teléfono ya entra el ${cuenta}`]);
+    }
+    await tokenDe(entrarConTelefono(TEL_ANA)); // el PIN anterior sigue sirviendo
+    assert.equal((await generar("repartidores", ana.id, undefined)).status, 400);
+    assert.equal((await generar("repartidores", ana.id, TEL_ANA)).status, 200); // el suyo sí
+
+    const aLaVez = await Promise.all([generar("repartidores", ana.id, "7470000020"), generar("restaurantes", restaurante.id, "7470000020")]);
+    assert.deepEqual(aLaVez.map((r) => r.status).sort(), [200, 409]);
+  });
+
+  test("enlace: crea el primer acceso; 404 si no existe, 400 con id inválido y solo el administrador puede", async () => {
+    const generar = await comoAdmin();
     const nuevo = await prisma.repartidor.create({ data: { nombre: "Nuevo", telefono: "1", ...leerIne("NUEVO0000000000000") } });
-    const r = await llamar("POST", `/admin/repartidores/${nuevo.id}/pin`, { token: admin });
-    await tokenDe(entrar("REPARTIDOR", nuevo.id, r.datos?.pin));
+    const r = await generar("repartidores", nuevo.id, "7470000010");
+    assert.equal((await activar(r.datos.activacion.token)).status, 200);
+    await tokenDe(entrar("REPARTIDOR", nuevo.id, NUEVA));
 
     const deAna = await tokenDe(entrar("REPARTIDOR", ana.id));
     for (const recurso of ["repartidores", "restaurantes"]) {
-      const ruta = (id) => `/admin/${recurso}/${id}/pin`;
-      const inexistente = await llamar("POST", ruta(999999), { token: admin });
+      const ruta = `/admin/${recurso}/1/activacion`;
+      const inexistente = await generar(recurso, 999999, "7470000030");
       assert.deepEqual([inexistente.status, inexistente.datos?.ok], [404, false]);
-      assert.equal((await llamar("POST", ruta("abc"), { token: admin })).status, 400);
-      assert.equal((await llamar("POST", ruta(1))).status, 401);
-      assert.equal((await llamar("POST", ruta(1), { token: deAna })).status, 403);
+      assert.equal((await generar(recurso, "abc", "7470000030")).status, 400);
+      assert.equal((await llamar("POST", ruta)).status, 401);
+      assert.equal((await llamar("POST", ruta, { token: deAna })).status, 403);
     }
   });
 });

@@ -22,23 +22,32 @@ export const PIN = '048213'
 export const CONTRASENA_ADMIN = 'una contraseña de prueba'
 export const TEXTO_INTENTOS = 'Después de 5 intentos fallidos, espera 15 minutos antes de volver a intentar.'
 
-/** Da el PIN de prueba a un repartidor o restaurante: { repartidorId } o { restauranteId }. */
+export const TELEFONO_ADMIN = '7470000000'
+/** Teléfono de prueba, distinto para cada cuenta aunque un repartidor y un restaurante tengan el mismo número. */
+export const telefonoDe = (rol, id) => `747${rol === 'repartidor' ? 1 : 2}${String(id).padStart(6, '0')}`
+
+/** Da el teléfono y el PIN de prueba a un repartidor o restaurante: { repartidorId } o { restauranteId }. */
 export async function darPin(prisma, dueno) {
   const { hashSecreto } = require('../../../backend/src/secretos.js')
   const rol = dueno.repartidorId ? 'REPARTIDOR' : 'RESTAURANTE'
-  await prisma.credencial.create({ data: { rol, ...dueno, secretoHash: await hashSecreto(PIN) } })
+  const telefonoAcceso = telefonoDe(rol.toLowerCase(), dueno.repartidorId ?? dueno.restauranteId)
+  await prisma.credencial.create({ data: { rol, ...dueno, telefonoAcceso, secretoHash: await hashSecreto(PIN) } })
 }
 
 export const crearAdministrador = (prisma) =>
-  require('../../../backend/scripts/crearAdministrador.js').guardarAdministrador(prisma, CONTRASENA_ADMIN)
+  require('../../../backend/scripts/crearAdministrador.js').guardarAdministrador(prisma, {
+    telefono: TELEFONO_ADMIN, contrasena: CONTRASENA_ADMIN,
+  })
 
-/** Llena la pantalla de acceso del repartidor o del restaurante, como una persona. */
-export async function entrarConPin(nav, rol, id, pin = PIN) {
-  await nav.esperarTexto(new RegExp(`Número de ${rol}`))
-  await nav.escribir(`#${rol}-id`, String(id))
-  await nav.escribir('#pin', pin)
+/** Llena la pantalla de acceso, la misma para todos los roles, como una persona. */
+export async function entrarEn(nav, telefono, secreto) {
+  await nav.esperarTexto(/Quiero unirme/)
+  await nav.escribir('#telefono', telefono)
+  await nav.escribir('#secreto', secreto)
   await nav.clic('Entrar')
 }
+
+export const entrarConPin = (nav, rol, id, pin = PIN) => entrarEn(nav, telefonoDe(rol, id), pin)
 
 function responde(puerto, host) {
   return new Promise((resolve) => {
@@ -129,6 +138,7 @@ export async function conServidores(t, flujo, { produccion = false } = {}) {
         PORT: String(PUERTO_API),
         NODE_ENV: 'test',
         PEDIMO_CLAVE_INE: ayudantes.CLAVE_INE_PRUEBA,
+        PEDIMO_CLAVE_FOTOS: ayudantes.CLAVE_FOTOS_PRUEBA,
       }
       const backend = arrancar('Backend', ['index.js'], BACKEND, env)
       procesos.push(backend)

@@ -10,7 +10,7 @@ function identificarRepartidor(prisma, { ahora }) {
 
     const repartidor = await prisma.repartidor.findUnique({
       where: { id: credencial.repartidorId },
-      select: { id: true, nombre: true, estado: true },
+      select: { id: true, nombre: true, estado: true, perfilPendiente: true },
     });
     if (repartidor?.estado !== "ACTIVO") {
       return res.status(403).json({ ok: false, error: "Repartidor suspendido o dado de baja" });

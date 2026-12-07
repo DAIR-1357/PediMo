@@ -1,0 +1,110 @@
+// Solicitudes de incorporación: aprobar crea la cuenta y su enlace de acceso; rechazar pide un motivo.
+
+const { conTelefonoUnico, nombrarCuenta, prepararActivacion } = require("../../credenciales");
+const { ErrorEntrada, leerId, leerTexto } = require("../../entrada");
+const { INCLUIR_FOTOS } = require("../../fotos");
+const { exigirVigentes, presentarDatosRepartidor, presentarNegocio } = require("../../perfiles");
+const { diaMexico } = require("../../semana");
+const { auditar } = require("./comun");
+const { crearRepartidor, leerAltaRepartidor } = require("./repartidores");
+const { crearRestaurante, leerAltaRestaurante } = require("./restaurantes");
+
+const presentarSolicitud = (s, hoy) => {
+  const { id, tipo, nombre, telefono, direccion, contacto, creadaEn, fotos } = s;
+  return {
+    id, tipo, nombre, telefono, direccion, contacto, creadaEn: creadaEn.toISOString(), fotos,
+    ...(tipo === "REPARTIDOR" ? presentarDatosRepartidor(s, hoy) : presentarNegocio(s)),
+  };
+};
+
+/** Lo que la cuenta nueva toma de la solicitud; lo demás lo revisa y manda el administrador. */
+function datosParaCuenta(s) {
+  if (s.tipo === "RESTAURANTE") return { giro: s.giro, latitud: s.latitud, longitud: s.longitud };
+  const { fechaNacimiento, tipoVehiculo, vehiculoPropio, placas, licenciaVence, seguroVence } = s;
+  return { fechaNacimiento, tipoVehiculo, vehiculoPropio, placas, licenciaVence, seguroVence, perfilPendiente: true };
+}
+
+/** Las solicitudes anteriores a los documentos no los tienen. El seguro o la licencia pudieron vencer mientras esperaba. */
+async function exigirDocumentos(tx, solicitud, hoy) {
+  const documentos = await tx.foto.count({ where: { solicitudId: solicitud.id, tipo: { in: ["INE_FRENTE", "INE_REVERSO"] } } });
+  if (documentos < 2) throw new ErrorEntrada("Esta solicitud no trae fotos de la INE. Recházala y pide que envíe otra", 409);
+  if (solicitud.tipoVehiculo === "MOTOCICLETA") exigirVigentes(solicitud, hoy, 409);
+}
+
+async function buscarSolicitud(prisma, id) {
+  const solicitud = await prisma.solicitud.findUnique({ where: { id } });
+  if (!solicitud) throw new ErrorEntrada("Solicitud no encontrada", 404);
+  return solicitud;
+}
+
+/** Bloquea la fila y la devuelve. Lanza 409 si ya se resolvió: un doble toque no crea dos cuentas. */
+async function bloquearPendiente(tx, id) {
+  await tx.$queryRaw`SELECT id FROM solicitudes WHERE id = ${id} FOR UPDATE`;
+  const solicitud = await buscarSolicitud(tx, id);
+  const { estado, repartidorId, restauranteId } = solicitud;
+  if (estado === "RECHAZADA") throw new ErrorEntrada("Esa solicitud ya se rechazó", 409);
+  if (estado === "APROBADA") {
+    const cuenta = repartidorId ? `repartidor número ${repartidorId}` : `negocio número ${restauranteId}`;
+    throw new ErrorEntrada(`Esa solicitud ya se aprobó: es el ${cuenta}. Envíale su enlace desde su detalle`, 409);
+  }
+  return solicitud;
+}
+
+function registrarSolicitudes(router, prisma, { ahora }) {
+  router.get("/solicitudes", async (req, res) => {
+    const hoy = diaMexico(ahora());
+    const pendientes = await prisma.solicitud.findMany({
+      where: { estado: "PENDIENTE" },
+      orderBy: [{ creadaEn: "asc" }, { id: "asc" }],
+      include: INCLUIR_FOTOS,
+    });
+    const cuentas = await prisma.credencial.findMany({
+      where: { telefonoAcceso: { in: pendientes.map((s) => s.telefono) } },
+      select: { telefonoAcceso: true, repartidorId: true, restauranteId: true },
+    });
+    const cuentaDe = new Map(cuentas.map((c) => [c.telefonoAcceso, nombrarCuenta(c)]));
+    // cuentaExistente: quién entra ya con ese teléfono; con ella no se puede aprobar.
+    res.json({
+      ok: true,
+      solicitudes: pendientes.map((s) => ({ ...presentarSolicitud(s, hoy), cuentaExistente: cuentaDe.get(s.telefono) ?? null })),
+    });
+  });
+
+  // Recibe los mismos datos que un alta, ya revisados por el administrador. Entra con el teléfono de la solicitud.
+  router.post("/solicitudes/:id/aprobar", async (req, res) => {
+    const id = leerId(req.params.id, "de la solicitud");
+    const { tipo } = await buscarSolicitud(prisma, id); // no cambia
+    const esRepartidor = tipo === "REPARTIDOR";
+    const datos = esRepartidor ? leerAltaRepartidor(req.body) : await leerAltaRestaurante(prisma, req.body);
+    const respuesta = await conTelefonoUnico(() =>
+      prisma.$transaction(async (tx) => {
+        const solicitud = await bloquearPendiente(tx, id);
+        const { telefono } = solicitud;
+        await exigirDocumentos(tx, solicitud, diaMexico(ahora()));
+        const alta = { ...datosParaCuenta(solicitud), ...datos }; // lo que corrigió el administrador va primero
+        const cuenta = esRepartidor ? await crearRepartidor(tx, alta) : await crearRestaurante(tx, alta);
+        const dueno = esRepartidor ? { repartidorId: cuenta.id } : { restauranteId: cuenta.id };
+        await tx.foto.updateMany({ where: { solicitudId: id }, data: { solicitudId: null, ...dueno } });
+        const activacion = await prepararActivacion(tx, { rol: tipo, ...dueno }, telefono, ahora());
+        await tx.solicitud.update({ where: { id }, data: { estado: "APROBADA", resueltaEn: ahora(), ...dueno } });
+        await auditar(tx, { entidad: "Solicitud", entidadId: id, accion: "APROBADA", valorNuevo: dueno });
+        return { tipo, id: cuenta.id, nombre: cuenta.nombre, activacion };
+      })
+    );
+    res.status(201).json({ ok: true, ...respuesta });
+  });
+
+  router.post("/solicitudes/:id/rechazar", async (req, res) => {
+    const id = leerId(req.params.id, "de la solicitud");
+    const motivoRechazo = leerTexto(req.body?.motivo, "el motivo", 300);
+    await prisma.$transaction(async (tx) => {
+      await bloquearPendiente(tx, id);
+      await tx.foto.deleteMany({ where: { solicitudId: id } });
+      await tx.solicitud.update({ where: { id }, data: { estado: "RECHAZADA", motivoRechazo, resueltaEn: ahora() } });
+      await auditar(tx, { entidad: "Solicitud", entidadId: id, accion: "RECHAZADA", valorNuevo: { motivo: motivoRechazo } });
+    });
+    res.json({ ok: true });
+  });
+}
+
+module.exports = { registrarSolicitudes };

@@ -20,10 +20,10 @@ async function flujo(prisma, ayudantes) {
   const { crearAlmacen } = await import('../../src/repartidor/almacen.js')
   const { crearSincronizador } = await import('../../src/repartidor/sincronizador.js')
   const { aCambioApi } = await import('../../src/repartidor/reglas.js')
-  const { entrar } = await import('../../src/acceso.js')
+  const { renovar } = await import('../../src/acceso.js')
   const m = new Map()
   const almacenamiento = { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) }
-  await entrar('repartidor', repartidor.id, PIN, { almacenamiento })
+  await renovar('repartidor', repartidor.id, PIN, { almacenamiento })
   const api = crearApi({ almacenamiento })
   const almacen = crearAlmacen('integracion')
   const s = crearSincronizador({ almacen, api, leerRepartidorId: () => repartidor.id })

@@ -258,10 +258,48 @@ Nota: el capital usado de la cuenta del repartidor es provisional hasta 3d, porq
 - Se retiraron los accesos temporales: `X-Repartidor-Id`, `X-Restaurante-Id`, `X-Admin-Token` y las variables `PEDIMO_ID_POR_ENCABEZADO` y `PEDIMO_ADMIN_TOKEN`. La única entrada es `Authorization: Bearer` con una sesión iniciada con PIN o contraseña. Las notas anteriores que los mencionan quedan como historial.
 - Primer uso de una base: `npm run crear-admin` en backend/ y después "Generar PIN" en el detalle de cada repartidor y restaurante.
 
+### Acceso único con teléfono
+
+- Una sola pantalla para los tres roles: teléfono y PIN, o contraseña para el administrador. `POST /api/sesion` responde el rol y la app abre su inicio: `#/pedidos`, `#/restaurante/pedidos` o `#/admin/pedidos`.
+- Migración `20261207000000_telefono_acceso`: `credenciales.telefonoAcceso`, único entre todos los roles. Es aparte del teléfono de contacto: editar los datos no cambia con qué teléfono se entra. Se asigna al generar el PIN.
+- Las credenciales anteriores quedan sin teléfono. En cada base: `npm run crear-admin -- --cambiar` y después "Generar PIN" para cada repartidor y restaurante.
+- Un teléfono abre una sola cuenta, y cada equipo usa una cuenta a la vez: la ruta de otro rol lleva al inicio propio.
+- `POST /api/sesion` con rol e id queda solo para renovar con el PIN una sesión vencida. Se retiró `POST /api/sesion/admin`.
+
+### Contraseña propia con enlace por WhatsApp
+
+Reemplaza a "Generar PIN". Donde las notas anteriores dicen "Generar PIN", ahora es "Enviar enlace de acceso".
+
+- El administrador genera un enlace en el detalle del repartidor o restaurante y lo envía desde su propio WhatsApp (`wa.me`, sin servicio externo ni costo). La persona lo abre y crea su contraseña. Como el enlace solo llega a ese número, el teléfono queda verificado.
+- El enlace sirve una vez y vence en 48 horas. Generarlo anula de inmediato la contraseña y el enlace anteriores, y cierra las sesiones.
+- Migración `20261207010000_activacion`: `credenciales.activacionHash` (SHA-256 del token) y `activacionVence`. Rutas: `POST /api/admin/{repartidores|restaurantes}/:id/activacion`, que sustituye a `/pin`, y `POST /api/sesion/activar`.
+- Contraseña de 8 a 200 caracteres. Se rechazan las más comunes y el propio teléfono.
+- Los PIN ya entregados siguen sirviendo hasta que se envíe un enlace a esa cuenta.
+- Límite: el administrador podría abrir el enlace él mismo. Queda en Auditoría cuándo se generó y cuándo se creó la contraseña.
+
+### Solicitudes de incorporación
+
+- Formulario público `#/solicitud` (`POST /api/solicitudes`). No crea cuentas ni envía mensajes. Una pendiente por teléfono y tipo, y máximo 100 en total. La respuesta no revela si el teléfono ya tiene cuenta; el panel sí lo avisa, y esa solicitud no se puede aprobar.
+- En el panel, "Solicitudes": aprobar crea la cuenta y su enlace en una sola operación; rechazar pide un motivo. La INE la captura el administrador al aprobar.
+- Migración `20261207020000_solicitudes`. Antes de borrar un repartidor o restaurante hay que borrar también su solicitud (ON DELETE RESTRICT).
+
+### Solicitud con documentos y perfil
+
+- La solicitud lleva fotos y datos completos. Repartidor: INE y, en motocicleta, licencia, póliza, placas y vencimientos. Negocio: giro, INE del responsable, 1 a 3 fotos y ubicación en el mapa. El servidor valida todo; el formulario revisa antes para no subir fotos en vano.
+- Se pide fecha de nacimiento y no la edad. La póliza se pide por la decisión 18 del documento de requerimientos.
+- Migración `20261207030000_perfiles_y_fotos`: tabla `fotos` y columnas nuevas, todas opcionales.
+- Las fotos se guardan en PostgreSQL con AES-256-GCM y la clave `PEDIMO_CLAVE_FOTOS`. Sin ella el servidor no arranca; si se pierde o cambia, las fotos no se recuperan. Guardar una copia separada de los respaldos.
+- Esto cambia la regla anterior de no conservar la INE: la clave de elector sigue solo como hash, pero la foto cifrada se conserva mientras la cuenta exista. Al rechazar se borran todas las fotos; al dar de baja, INE, licencia y póliza. Los respaldos anteriores las conservan, cifradas.
+- Cada consulta de un documento en el panel queda en Auditoría ("DOCUMENTO CONSULTADO").
+- Al entrar por primera vez, el repartidor completa su perfil (rostro, vehículo y características). Antes no ve ni toma pedidos. No aplica a los repartidores anteriores ni a las altas manuales.
+- Licencia o seguro vencidos después del alta se avisan en el detalle del repartidor, pero no lo bloquean.
+- Puede unirse cualquier negocio, con la misma comisión. Solo cambiaron los textos: tablas, rutas y rol siguen como `restaurante`.
+- Mapa con Leaflet y OpenStreetMap, sin llave. Necesita señal. "Usar mi ubicación" necesita HTTPS.
+
 ### Teléfono perdido o robado
 
-1. En el panel, abrir el detalle del repartidor o restaurante y tocar "Generar PIN". El PIN anterior deja de servir y se cierran todas las sesiones de esa persona, en todos sus teléfonos.
-2. Entregarle el PIN nuevo en persona. Solo se muestra una vez.
+1. En el panel, abrir el detalle del repartidor o restaurante, tocar "Enviar enlace de acceso" y generar el enlace. La contraseña anterior deja de servir y se cierran todas las sesiones de esa persona, en todos sus teléfonos.
+2. No enviar el enlace mientras otra persona pueda leer ese WhatsApp. Esperar a que recupere su número o, si tiene uno nuevo, confirmar en persona que es suyo y generar otro enlace para ese número.
 3. Si era de un repartidor, revisar con él sus pedidos activos: los cambios que no alcanzó a enviar se quedaron en ese teléfono.
 
 Esto no borra el teléfono perdido: si la app tenía la sesión abierta, los pedidos ya descargados (nombre, teléfono y dirección del cliente) siguen a la vista ahí, aunque no puede recibir ni enviar nada.
@@ -277,17 +315,22 @@ Al cerrar la sesión de un repartidor, los pedidos se borran del teléfono si la
 
 ## Riesgos aceptados para el piloto
 
-- Un teléfono perdido conserva los datos ya descargados (nombre, teléfono y dirección de los clientes de los pedidos activos, y los cambios por enviar con su clave de entrega). Generar un PIN nuevo le quita el acceso al servidor, pero no borra esos datos: siguen en el teléfono hasta cerrar la sesión ahí con la cola vacía o borrar los datos de la app.
+- Un teléfono perdido conserva los datos ya descargados (nombre, teléfono y dirección de los clientes de los pedidos activos, y los cambios por enviar con su clave de entrega). Generar un enlace de acceso nuevo le quita el acceso al servidor, pero no borra esos datos: siguen en el teléfono hasta cerrar la sesión ahí con la cola vacía o borrar los datos de la app.
 - Para reducirlo, el repartidor debe tener bloqueo de pantalla y cerrar sesión al terminar el turno, con señal y sin cambios por enviar.
 
 ## Pendientes antes del piloto
 
 - Decidir si la comida pagada por anticipado genera comisión del restaurante. Hoy la genera igual que las demás.
 - El pago anticipado solo se puede marcar por la API: la pantalla del restaurante no lo ofrece.
-- Límite de intentos por IP en el inicio de sesión del administrador (`POST /api/sesion/admin`). El bloqueo es por credencial: cualquiera puede impedir que entre con 5 fallos cada 15 minutos.
+- Límite de intentos por IP en el inicio de sesión (`POST /api/sesion`). El bloqueo es por credencial: quien conozca el teléfono del administrador, o el teléfono o número de otra cuenta, puede impedir que entre con 5 fallos cada 15 minutos.
   - Decidir antes cómo se obtiene la IP detrás del proxy del hosting (`trust proxy` de Express). Sin configurarlo, todos comparten la IP del proxy y el límite los bloquearía juntos; si se confía de más en `X-Forwarded-For`, se puede falsificar para evadirlo.
+- El mismo límite por IP en `POST /api/solicitudes`: hoy alguien puede llenar el tope de 100 pendientes y nadie más podría enviar. Con fotos, ese tope ocupa hasta 250 MB.
+- Aviso de privacidad (`#/privacidad`): es un borrador. Falta la revisión del abogado y el nombre, domicilio y contacto del responsable. No recibir documentos reales antes.
+- Decidir si se excluyen giros, como alcohol o medicamentos con receta. Hoy lo decide el administrador al aprobar.
+- Cambiar de bicicleta a motocicleta, o renovar la foto de la licencia o la póliza, no se puede desde la app.
+- Decidir cuánto tiempo se guardan las solicitudes rechazadas.
 - Editar los porcentajes generales y el pago mínimo (documento, sección 5.3).
-- Probar en un teléfono real con HTTPS, que el service worker necesita.
+- Probar en un teléfono real con HTTPS, que el service worker necesita. Incluye enviar un enlace de acceso por WhatsApp: con `localhost` no abre en otro teléfono.
 - Borrar los datos de prueba de `pedimo`: restaurante 1 y repartidor 2, con sus pedidos.
 - Eliminar el respaldo de Auditoría (`PediMo_respaldos`, fuera del repositorio): contiene claves de entrega y datos de clientes.
 - Eliminar también los respaldos de `pedimo` anteriores a la migración de la INE, como `pedimo_antes_credenciales_20261206224758.dump` en `PediMo_respaldos`: contienen INE completas, datos de clientes y claves de entrega.

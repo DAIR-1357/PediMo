@@ -1,22 +1,24 @@
-// Inicio y cierre de sesión: /api/sesion
+// Inicio y cierre de sesión, y creación de la contraseña: /api/sesion
 
 const express = require("express");
-const { iniciarSesion } = require("../credenciales");
-const { ErrorEntrada, leerId } = require("../entrada");
+const { activar, iniciarSesion } = require("../credenciales");
+const { ErrorEntrada, leerId, leerTelefono } = require("../entrada");
 const { leerToken } = require("../middleware/leerSesion");
 const { cerrarSesion } = require("../sesiones");
 
 const LARGO_MAXIMO = 200;
 
 function leerSecreto(valor) {
-  if (typeof valor !== "string" || valor === "") throw new ErrorEntrada("Falta el PIN o la contraseña");
-  if (valor.length > LARGO_MAXIMO) throw new ErrorEntrada("El PIN o la contraseña es muy largo");
+  if (typeof valor !== "string" || valor === "") throw new ErrorEntrada("Falta la contraseña");
+  if (valor.length > LARGO_MAXIMO) throw new ErrorEntrada("La contraseña es muy larga");
   return valor;
 }
 
-function leerDueno({ rol, id }) {
+/** Con teléfono se entra; el rol lo dice la credencial. Con rol e id se renueva una sesión vencida. */
+function leerDueno({ telefono, rol, id }) {
+  if (rol === undefined) return { telefonoAcceso: leerTelefono(telefono) };
   if (rol === "REPARTIDOR") return { rol, repartidorId: leerId(id, "del repartidor") };
-  if (rol === "RESTAURANTE") return { rol, restauranteId: leerId(id, "del restaurante") };
+  if (rol === "RESTAURANTE") return { rol, restauranteId: leerId(id, "del negocio") };
   throw new ErrorEntrada("rol debe ser REPARTIDOR o RESTAURANTE");
 }
 
@@ -33,10 +35,10 @@ function crearRutasSesion(prisma, { ahora }) {
     res.json({ ok: true, ...(await iniciarSesion(prisma, dueno, leerSecreto(cuerpo.secreto), ahora())) });
   });
 
-  // El administrador es uno solo: no lleva id.
-  router.post("/admin", async (req, res) => {
-    const secreto = leerSecreto(req.body?.secreto);
-    res.json({ ok: true, ...(await iniciarSesion(prisma, { rol: "ADMINISTRADOR" }, secreto, ahora())) });
+  // Con el enlace que envió el administrador. Después se entra de la forma normal.
+  router.post("/activar", async (req, res) => {
+    const { token, contrasena } = req.body ?? {};
+    res.json({ ok: true, telefono: await activar(prisma, token, contrasena, ahora()) });
   });
 
   // Repetirlo, o cerrar una sesión ya vencida, no es un error.

@@ -2,12 +2,12 @@ import { useState } from 'react'
 import { crearApiRestaurante } from '../../restaurante/api.js'
 import { irA } from '../../rutas.js'
 import { EVENTO_ENTRAR } from '../../sesion.js'
-import { AccesoConPin } from '../Acceso.jsx'
+import { RenovarAcceso } from '../Acceso.jsx'
 import Cuenta from '../Cuenta.jsx'
-import { useSesion } from '../useSesion.js'
 import DetallePedido from './DetallePedido.jsx'
 import NuevoPedido from './NuevoPedido.jsx'
 import PedidosDelDia from './PedidosDelDia.jsx'
+import PerfilNegocio from './PerfilNegocio.jsx'
 import Reclamos from './Reclamos.jsx'
 import Ventas from './Ventas.jsx'
 
@@ -35,19 +35,8 @@ function Pantalla({ ruta, restauranteId, alPerderAcceso }) {
   return <PedidosDelDia api={api} />
 }
 
-/** Pantallas del restaurante (#/restaurante/...). Sin sesión, toda ruta muestra el acceso. */
-export default function AppRestaurante({ ruta: { pantalla, ...resto } }) {
-  const { sesion, releer, cerrar } = useSesion('restaurante')
-
-  if (sesion === null) {
-    return (
-      <div className="app">
-        <header className="encabezado"><h1>Restaurante</h1></header>
-        <main><AccesoConPin rol="restaurante" alEntrar={releer} /></main>
-      </div>
-    )
-  }
-
+/** Pantallas del restaurante (#/restaurante/...), con su sesión: { id, token }. */
+export default function AppRestaurante({ ruta: { pantalla, ...resto }, sesion, releer, cerrar }) {
   const pestanaActiva = pantalla === 'detalle' ? 'pedidos' : pantalla
 
   function alVolverAEntrar() {
@@ -64,15 +53,17 @@ export default function AppRestaurante({ ruta: { pantalla, ...resto } }) {
     <div className="app">
       <header className="encabezado">
         <h1>{TITULOS[pantalla]}</h1>
-        <a href="#/restaurante/configuracion">Restaurante {sesion.id}</a>
+        <a href="#/restaurante/configuracion">Negocio {sesion.id}</a>
       </header>
       <main>
         {/* La pantalla sigue abierta debajo: no se pierde un pedido a medio registrar ni su protección contra duplicados. */}
         {sesion.token === null && (
-          <AccesoConPin rol="restaurante" id={sesion.id} aviso="Tu sesión venció. Escribe tu PIN para continuar." alEntrar={alVolverAEntrar} />
+          <RenovarAcceso rol="restaurante" id={sesion.id} aviso="Tu sesión venció. Escribe tu contraseña para continuar." alEntrar={alVolverAEntrar} />
         )}
         {pantalla === 'configuracion' ? (
-          <Cuenta nombre={`Restaurante ${sesion.id}`} alSalir={alSalir} />
+          <Cuenta nombre={`Negocio ${sesion.id}`} alSalir={alSalir}>
+            <PerfilNegocio key={sesion.id} restauranteId={sesion.id} alPerderAcceso={releer} />
+          </Cuenta>
         ) : (
           <Pantalla key={sesion.id} ruta={{ pantalla, ...resto }} restauranteId={sesion.id} alPerderAcceso={releer} />
         )}

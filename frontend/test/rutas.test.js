@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { leerRuta, leerRutaAdmin, leerRutaRestaurante } from '../src/rutas.js'
+import { elegirRol, INICIO_POR_ROL, leerRuta, leerRutaAdmin, leerRutaPublica, leerRutaRestaurante, rolDeRuta } from '../src/rutas.js'
 
 test('leerRuta: cada pantalla y el detalle de un pedido', () => {
   for (const pantalla of ['pedidos', 'disponibles', 'cierre', 'configuracion']) {
@@ -24,6 +24,33 @@ test('leerRutaRestaurante: pantallas, detalle y rutas que no son del restaurante
     assert.deepEqual(leerRutaRestaurante(hash), { pantalla: 'pedidos' }, hash)
   }
   for (const hash of ['', '#/pedidos', '#/pedidos/7', '#/restaurantes', '#/cierre']) assert.equal(leerRutaRestaurante(hash), null, hash)
+})
+
+test('leerRutaPublica: solicitud y enlace de acceso; lo demás no es público', () => {
+  assert.deepEqual(leerRutaPublica('#/solicitud'), { pantalla: 'solicitud' })
+  assert.deepEqual(leerRutaPublica('#/activar/Ab-_9'), { pantalla: 'activar', token: 'Ab-_9' })
+  for (const hash of ['', '#/', '#/activar', '#/activar/', '#/activar/a/b', '#/pedidos', '#/admin/solicitudes']) assert.equal(leerRutaPublica(hash), null, hash)
+})
+
+test('rolDeRuta: el inicio de cada rol es de ese rol, y lo desconocido es del repartidor', () => {
+  for (const [rol, inicio] of Object.entries(INICIO_POR_ROL)) assert.equal(rolDeRuta(inicio), rol)
+  for (const hash of ['', '#/', '#/otra', '#/administrador', '#/restaurantes']) assert.equal(rolDeRuta(hash), 'repartidor', hash)
+})
+
+test('elegirRol: el de la ruta si tiene sesión; si no, el que la tenga; sin ninguna hay que entrar', () => {
+  const casos = [
+    ['', [], null],
+    ['#/admin/tarifas', [], null],
+    ['', ['restaurante'], 'restaurante'], // al abrir la app
+    ['', ['repartidor'], 'repartidor'],
+    ['', ['administrador'], 'administrador'],
+    ['#/pedidos/7', ['restaurante'], 'restaurante'],
+    ['#/admin/tarifas', ['repartidor'], 'repartidor'],
+    ['#/restaurante/ventas', ['administrador'], 'administrador'],
+    ['#/restaurante/ventas', ['administrador', 'restaurante'], 'restaurante'],
+    ['#/pedidos', ['administrador', 'repartidor'], 'repartidor'],
+  ]
+  for (const [hash, conSesion, esperado] of casos) assert.equal(elegirRol(hash, conSesion), esperado, `${hash} con ${conSesion}`)
 })
 
 test('leerRutaAdmin: pantallas, detalles y rutas que no son del administrador', () => {

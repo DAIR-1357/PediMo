@@ -8,8 +8,10 @@ const app = crearApp(prisma);
 
 // El servidor solo escucha si este archivo se ejecuta directamente (node index.js).
 if (require.main === module) {
-  if (leerEntorno().claveIne === null) {
-    console.error("Falta PEDIMO_CLAVE_INE o tiene menos de 32 caracteres (ver .env.example). El servidor no arranca.");
+  const { claveIne, claveFotos } = leerEntorno();
+  for (const [nombre, clave] of [["PEDIMO_CLAVE_INE", claveIne], ["PEDIMO_CLAVE_FOTOS", claveFotos]]) {
+    if (clave !== null) continue;
+    console.error(`Falta ${nombre} o tiene menos de 32 caracteres (ver .env.example). El servidor no arranca.`);
     process.exit(1);
   }
   const PORT = process.env.PORT || 3000;

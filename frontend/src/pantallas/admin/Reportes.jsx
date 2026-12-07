@@ -33,7 +33,7 @@ export default function Reportes({ api }) {
               <dd>{formatoPesos(r.ventasCentavos)}</dd>
             </dl>
             <dl className="montos">
-              <dt>Comisiones de restaurante</dt>
+              <dt>Comisiones de negocios</dt>
               <dd>{formatoPesos(r.comisionesRestauranteCentavos)}</dd>
               <dt>Comisiones de envío</dt>
               <dd>{formatoPesos(r.comisionesEnvioCentavos)}</dd>
@@ -45,7 +45,7 @@ export default function Reportes({ api }) {
               <dd>{formatoPesos(r.utilidadCentavos)}</dd>
             </dl>
             <p className="nota">Los reclamos cuentan por su día de creación, aunque se descuenten en un corte posterior.</p>
-            <p className="nota">Las ventas son solo la comida de los pedidos entregados, sin el envío. La utilidad no incluye gastos.</p>
+            <p className="nota">Las ventas son solo los productos de los pedidos entregados, sin el envío. La utilidad no incluye gastos.</p>
           </section>
         )}
       </ConConsulta>

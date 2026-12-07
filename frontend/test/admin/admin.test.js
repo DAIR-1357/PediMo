@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { crearApiAdmin } from '../../src/admin/api.js'
-import { camposRepartidor, prepararProducto, prepararRepartidor, prepararRestaurante, prepararTramos, soloCambios } from '../../src/admin/datos.js'
+import { enlaceWhatsApp } from '../../src/admin/activacion.js'
+import { textoAcceso, camposAcceso, camposRepartidor, prepararProducto, prepararRepartidor, prepararRestaurante, prepararTramos, soloCambios } from '../../src/admin/datos.js'
 import { centavosAPesos, dosDecimales, pesosACentavos } from '../../src/admin/montos.js'
 import { borrarToken, guardarToken, leerToken } from '../../src/admin/sesion.js'
 
@@ -43,15 +44,43 @@ test('api: manda el token solo en el encabezado, sin caché', async () => {
   }
 })
 
-test('api: generar PIN devuelve el PIN del servidor', async () => {
+test('api: generar el enlace manda el teléfono y devuelve el token del servidor', async () => {
   const llamadas = []
-  const fetch = async (url, { method }) => {
-    llamadas.push([method, url])
-    return new Response('{"ok":true,"pin":"048213"}')
+  const fetch = async (url, { method, body }) => {
+    llamadas.push([method, url, body])
+    return new Response('{"ok":true,"activacion":{"token":"t1"}}')
   }
   const api = crearApiAdmin('t', { fetch })
-  assert.deepEqual([await api.generarPinRepartidor(2), await api.generarPinRestaurante(3)], ['048213', '048213'])
-  assert.deepEqual(llamadas, [['POST', '/api/admin/repartidores/2/pin'], ['POST', '/api/admin/restaurantes/3/pin']])
+  assert.deepEqual([await api.generarEnlaceRepartidor(2, '1'), await api.generarEnlaceRestaurante(3, '2')], [{ token: 't1' }, { token: 't1' }])
+  assert.deepEqual(llamadas, [
+    ['POST', '/api/admin/repartidores/2/activacion', '{"telefono":"1"}'],
+    ['POST', '/api/admin/restaurantes/3/activacion', '{"telefono":"2"}'],
+  ])
+})
+
+test('enlaceWhatsApp: abre el chat de ese número con el enlace completo, y el token va después de #', () => {
+  const url = new URL(enlaceWhatsApp({ nombre: 'Ana & Beto', telefono: '7470000001', token: 'ab-_9' }, { origin: 'https://pedimo.mx', pathname: '/' }))
+  assert.deepEqual([url.origin, url.pathname, [...url.searchParams.keys()]], ['https://wa.me', '/527470000001', ['text']])
+  const mensaje = url.searchParams.get('text')
+  assert.match(mensaje, /^Hola, Ana & Beto\./)
+  assert.ok(mensaje.includes('https://pedimo.mx/#/activar/ab-_9\n'))
+})
+
+test('textoAcceso: sin acceso, con contraseña, enlace vigente y enlace vencido', () => {
+  const ahora = new Date('2026-12-06T18:00:00Z')
+  const texto = (enlaceVence, telefonoAcceso = '7470000001') => textoAcceso({ telefonoAcceso, enlaceVence }, ahora)
+  assert.match(texto(null, null), /Todavía no puede entrar/)
+  assert.match(texto(null), /Entra con el teléfono 7470000001/)
+  assert.match(texto('2026-12-07T18:00:00Z'), /Todavía no crea su contraseña/)
+  assert.match(texto('2026-12-06T18:00:00Z'), /ya venció/)
+})
+
+test('camposAcceso: propone el teléfono con el que ya entra o el de contacto si lleva 10 dígitos', () => {
+  const propuesto = (cuenta) => camposAcceso({ telefonoAcceso: null, ...cuenta })[0].inicial
+  assert.equal(propuesto({ telefonoAcceso: '7470000001', telefono: '747 999 9999' }), '7470000001')
+  assert.equal(propuesto({ telefono: '747 999 9999' }), '7479999999')
+  assert.equal(propuesto({ contacto: 'Lupita, 747-999-9999' }), '7479999999')
+  assert.equal(propuesto({ contacto: 'Lupita' }), '')
 })
 
 test('api: solo un 401 cierra la sesión; cada error trae su tipo y el mensaje del servidor', async () => {

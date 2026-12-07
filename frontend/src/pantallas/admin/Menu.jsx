@@ -52,7 +52,7 @@ export default function Menu({ api, restauranteId, productos, recargar }) {
   return (
     <section className="formulario" aria-label="Menú">
       <h2>Menú</h2>
-      {productos.length === 0 && <p className="nota">Sin productos todavía: el restaurante no puede registrar pedidos.</p>}
+      {productos.length === 0 && <p className="nota">Sin productos todavía: el negocio no puede registrar pedidos.</p>}
       <ul className="lista rejilla">
         {productos.map((p) => <Producto key={p.id} producto={p} editar={editar} />)}
       </ul>

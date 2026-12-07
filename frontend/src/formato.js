@@ -14,6 +14,13 @@ export function formatoFechaHora(iso) {
   return FECHA_HORA.format(new Date(iso))
 }
 
+const FECHA = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+
+/** '2027-03-01' → '1 de marzo de 2027' */
+export function formatoFecha(dia) {
+  return FECHA.format(new Date(`${dia}T00:00:00Z`))
+}
+
 const ESTADOS = { PENDIENTE: 'Disponible', ASIGNADO: 'Asignado', RECOGIDO: 'Recogido', ENTREGADO: 'Entregado', CANCELADO: 'Cancelado' }
 
 export function textoEstado(estado) {
