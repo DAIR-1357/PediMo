@@ -1,4 +1,7 @@
 import { useState } from 'react'
+import Datos from '../componentes/Datos.jsx'
+import Identidad from '../componentes/Identidad.jsx'
+import Secciones from '../componentes/Secciones.jsx'
 import { formatoFecha } from '../formato.js'
 import { textoVehiculo } from '../solicitud.js'
 import CampoFoto from './CampoFoto.jsx'
@@ -74,36 +77,54 @@ export function CompletarPerfil({ perfil, guardar }) {
   )
 }
 
-/** Perfil del repartidor en Configuración. */
-export default function Perfil({ perfil, guardar, obtenerFoto }) {
-  const [editando, setEditando] = useState(false)
-  if (editando) {
-    return (
-      <FormularioPerfil
-        perfil={perfil}
-        textoGuardar="Guardar perfil"
-        guardar={async (datos) => {
-          await guardar(datos)
-          setEditando(false)
-        }}
-        alCancelar={() => setEditando(false)}
-      />
-    )
+/** Una sección sin datos no aparece: en bicicleta no hay documentos y las altas manuales no tienen vehículo. */
+function seccionesDe(perfil, obtenerFoto) {
+  const { telefono, tipoVehiculo, marca, modelo, color, placas, licenciaVence, seguroVence, fotos } = perfil
+  const secciones = [['datos', 'Datos', <Datos filas={[['Teléfono', telefono]]} />]]
+  if (tipoVehiculo) {
+    const filas = [['Tipo', textoVehiculo(tipoVehiculo)], ['Marca', marca], ['Modelo', modelo], ['Color', color], ['Placas', placas]]
+    secciones.push(['vehiculo', 'Vehículo', <Datos filas={filas} />])
   }
-  const { tipoVehiculo, marca, modelo, color, placas, licenciaVence, seguroVence } = perfil
-  return (
-    <>
-      <p><strong>{perfil.nombre}</strong></p>
-      <p>Teléfono: {perfil.telefono}</p>
-      {tipoVehiculo && <p>{[textoVehiculo(tipoVehiculo), marca, modelo, color].filter(Boolean).join(', ')}</p>}
-      {placas && <p>Placas: {placas}</p>}
-      {licenciaVence && <p>Vence tu licencia: {formatoFecha(licenciaVence)}</p>}
-      {seguroVence && <p>Vence tu seguro: {formatoFecha(seguroVence)}</p>}
+  if (licenciaVence || seguroVence) {
+    const filas = [
+      ['Vence tu licencia', licenciaVence && formatoFecha(licenciaVence)],
+      ['Vence tu seguro', seguroVence && formatoFecha(seguroVence)],
+    ]
+    secciones.push(['documentos', 'Documentos', <Datos filas={filas} />])
+  }
+  if (fotos.length > 0) {
+    secciones.push(['fotos', 'Fotos', (
       <div className="fotos">
-        {perfil.fotos.map((f) => <FotoRemota key={f.id} foto={f} etiqueta={etiquetaDe(f.tipo, tipoVehiculo)} obtener={obtenerFoto} />)}
+        {fotos.map((f) => <FotoRemota key={f.id} foto={f} etiqueta={etiquetaDe(f.tipo, tipoVehiculo)} obtener={obtenerFoto} />)}
       </div>
-      <button type="button" className="boton" onClick={() => setEditando(true)}>Editar perfil</button>
-      <p className="nota">Para cambiar otros datos, habla con el administrador.</p>
-    </>
+    )])
+  }
+  return secciones
+}
+
+/** Pantalla "Mi perfil" del repartidor. */
+export default function Perfil({ perfil, resumen, guardar, obtenerFoto }) {
+  const [editando, setEditando] = useState(false)
+  return (
+    <section className="tarjeta" aria-label="Mi perfil">
+      <Identidad nombre={perfil.nombre} resumen={resumen} Nombre="h2" />
+      {editando ? (
+        <FormularioPerfil
+          perfil={perfil}
+          textoGuardar="Guardar perfil"
+          guardar={async (datos) => {
+            await guardar(datos)
+            setEditando(false)
+          }}
+          alCancelar={() => setEditando(false)}
+        />
+      ) : (
+        <>
+          <Secciones etiqueta="Secciones del perfil" secciones={seccionesDe(perfil, obtenerFoto)} />
+          <button type="button" className="boton" onClick={() => setEditando(true)}>Editar perfil</button>
+          <p className="nota">Para cambiar otros datos, habla con el administrador.</p>
+        </>
+      )}
+    </section>
   )
 }

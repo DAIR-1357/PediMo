@@ -1,30 +1,42 @@
-import { useCallback, useState } from 'react'
-import { crearApiRestaurante } from '../../restaurante/api.js'
-import { useConsulta } from '../../restaurante/useConsulta.js'
+import Datos from '../../componentes/Datos.jsx'
+import Identidad from '../../componentes/Identidad.jsx'
+import Secciones from '../../componentes/Secciones.jsx'
 import FotoRemota from '../FotoRemota.jsx'
 import Mapa from '../Mapa.jsx'
 import EstadoConsulta from './EstadoConsulta.jsx'
 
-/** Datos del negocio, de solo lectura. Usar con key={restauranteId}. */
-export default function PerfilNegocio({ restauranteId, alPerderAcceso }) {
-  const [api] = useState(() => crearApiRestaurante(restauranteId, { alPerderAcceso }))
-  const consulta = useConsulta(useCallback(() => api.obtenerPerfil(), [api]))
+function seccionesDe(p, obtenerFoto) {
+  const secciones = [
+    ['datos', 'Datos', <Datos filas={[['Giro', p.giro], ['Contacto', p.contacto]]} />],
+    ['ubicacion', 'Ubicación', (
+      <>
+        <Datos filas={[['Dirección', p.direccion]]} />
+        {p.ubicacion && <Mapa key={`${p.ubicacion.latitud},${p.ubicacion.longitud}`} inicial={p.ubicacion} />}
+      </>
+    )],
+  ]
+  if (p.fotos.length > 0) {
+    secciones.push(['fotos', 'Fotos', (
+      <div className="fotos">
+        {p.fotos.map((f) => <FotoRemota key={f.id} foto={f} etiqueta="Foto del negocio" obtener={obtenerFoto} />)}
+      </div>
+    )])
+  }
+  return secciones
+}
+
+/** Datos del negocio, de solo lectura. consulta: la del perfil, de useConsulta. */
+export default function PerfilNegocio({ consulta, obtenerFoto }) {
   const p = consulta.datos
   return (
     <>
       <EstadoConsulta consulta={consulta} />
       {p && (
-        <>
-          <p><strong>{p.nombre}</strong></p>
-          {p.giro && <p>Giro: {p.giro}</p>}
-          <p>{p.direccion}</p>
-          <p>Contacto: {p.contacto}</p>
-          {p.ubicacion && <Mapa key={`${p.ubicacion.latitud},${p.ubicacion.longitud}`} inicial={p.ubicacion} />}
-          <div className="fotos">
-            {p.fotos.map((f) => <FotoRemota key={f.id} foto={f} etiqueta="Foto del negocio" obtener={api.obtenerFoto} />)}
-          </div>
+        <section className="tarjeta" aria-label="Mi perfil">
+          <Identidad nombre={p.nombre} resumen={p.giro} Nombre="h2" />
+          <Secciones etiqueta="Secciones del perfil" secciones={seccionesDe(p, obtenerFoto)} />
           <p className="nota">Para cambiar estos datos, habla con el administrador.</p>
-        </>
+        </section>
       )}
     </>
   )

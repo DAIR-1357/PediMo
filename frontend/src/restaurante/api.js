@@ -16,7 +16,7 @@ export function crearApiRestaurante(
     return new ErrorApi('ACCESO', 'Tu sesión venció. Escribe tu contraseña para continuar.')
   }
 
-  async function pedir(ruta, cuerpo) {
+  async function pedir(ruta, cuerpo, metodo = cuerpo ? 'POST' : 'GET') {
     const sesion = leerSesion('restaurante', almacenamiento)
     if (sesion?.id !== restauranteId || sesion.token === null) throw sinAcceso()
 
@@ -24,7 +24,7 @@ export function crearApiRestaurante(
     let texto
     try {
       respuesta = await fetch(BASE + ruta, {
-        method: cuerpo ? 'POST' : 'GET',
+        method: metodo,
         cache: 'no-store',
         headers: {
           Authorization: `Bearer ${sesion.token}`,
@@ -62,10 +62,15 @@ export function crearApiRestaurante(
     obtenerPerfil: async () => (await pedir('/perfil')).perfil,
     obtenerFoto: async ({ id }) => (await pedir(`/perfil/fotos/${id}`)).imagen,
     obtenerMenu: async () => (await pedir('/menu')).productos,
+    obtenerProductos: async () => (await pedir('/productos')).productos,
+    crearProducto: (datos) => pedir('/productos', datos),
+    editarProducto: (id, cambios) => pedir(`/productos/${id}`, cambios, 'PATCH'),
     cotizar: ({ dia, distanciaKm, productos }) => pedir('/pedidos/cotizar', { dia, distanciaKm, productos }),
     registrarPedido: async (registro) => (await pedir('/pedidos', registro)).pedido,
     obtenerPedidos: async (dia) => (await pedir(`/pedidos?dia=${encodeURIComponent(dia)}`)).pedidos,
     obtenerPedido: async (id) => (await pedir(`/pedidos/${id}`)).pedido,
+    reenviarMensaje: (id) => pedir(`/pedidos/${id}/reenviar`, {}),
+    corregirTelefono: (id, telefono) => pedir(`/pedidos/${id}/telefono`, { telefono }),
     cancelarPedido: (id, motivo) => pedir(`/pedidos/${id}/cancelar`, { motivo }),
     obtenerVentas: (dia) => pedir(`/ventas?dia=${encodeURIComponent(dia)}`),
     obtenerCorte: (semana) => pedir(`/corte?semana=${encodeURIComponent(semana)}`),

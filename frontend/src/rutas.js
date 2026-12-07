@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from 'react'
 
-const PANTALLAS = ['pedidos', 'disponibles', 'cierre', 'configuracion']
+const PANTALLAS = ['pedidos', 'disponibles', 'cierre', 'perfil']
 
 /** Función pura: '#/pedidos/7' → { pantalla: 'detalle', pedidoId: 7 }. Lo desconocido lleva a pedidos. */
 export function leerRuta(hash) {
@@ -12,7 +12,7 @@ export function leerRuta(hash) {
   return { pantalla: PANTALLAS.includes(nombre) ? nombre : 'pedidos' }
 }
 
-const PANTALLAS_RESTAURANTE = ['pedidos', 'nuevo', 'ventas', 'reclamos', 'configuracion']
+const PANTALLAS_RESTAURANTE = ['pedidos', 'nuevo', 'menu', 'ventas', 'reclamos', 'perfil']
 
 /** '#/restaurante/pedidos/7' → { pantalla: 'detalle', pedidoId: 7 }. Devuelve null si no es una ruta del restaurante. */
 export function leerRutaRestaurante(hash) {
@@ -34,12 +34,12 @@ export function leerRutaAdmin(hash) {
   return { pantalla: PANTALLAS_ADMIN.includes(partes[1]) ? partes[1] : 'pedidos' }
 }
 
-/** Pantallas que se abren sin sesión: el enlace para crear la contraseña, la solicitud y el aviso. null si es otra ruta. */
+/** Pantallas que se abren sin sesión: los enlaces de WhatsApp, la solicitud y el aviso. null si es otra ruta. */
 export function leerRutaPublica(hash) {
   if (hash === '#/solicitud') return { pantalla: 'solicitud' }
   if (hash === '#/privacidad') return { pantalla: 'privacidad' }
-  const token = /^#\/activar\/([\w-]+)$/.exec(hash)?.[1]
-  return token ? { pantalla: 'activar', token } : null
+  const [, pantalla, token] = /^#\/(activar|pedido)\/([\w-]+)$/.exec(hash) ?? []
+  return token ? { pantalla, token } : null
 }
 
 // --- Rol ---

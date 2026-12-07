@@ -1,5 +1,7 @@
 // Cambios de estado que hace el restaurante. Los del repartidor están en sincronizacion.js.
 
+const { sinSecretos } = require("./claveEntrega");
+
 const ESTADOS_CANCELABLES = Object.freeze(["PENDIENTE", "ASIGNADO"]);
 
 class ErrorEstadoPedido extends Error {
@@ -7,11 +9,6 @@ class ErrorEstadoPedido extends Error {
     super(`No se puede cancelar un pedido en estado ${estado}`);
     this.name = "ErrorEstadoPedido";
   }
-}
-
-/** Copia serializable para Auditoría, sin la clave de entrega. */
-function aJson(pedido) {
-  return JSON.parse(JSON.stringify({ ...pedido, claveEntrega: undefined }));
 }
 
 /**
@@ -37,8 +34,8 @@ async function cancelarPedido(tx, { pedidoId, restauranteId, motivo }) {
       entidad: "Pedido",
       entidadId: String(pedidoId),
       accion: `CAMBIO_ESTADO ${anterior.estado} → CANCELADO`,
-      valorAnterior: aJson(anterior),
-      valorNuevo: aJson(pedido),
+      valorAnterior: sinSecretos(anterior),
+      valorNuevo: sinSecretos(pedido),
       usuario: `restaurante:${restauranteId}`,
     },
   });

@@ -15,7 +15,7 @@ import { abrirNavegador } from './navegador.js'
 const { sembrar } = createRequire(import.meta.url)('../../../backend/prisma/seed.js')
 
 // Cada pestaña con un texto que solo aparece cuando ya cargó.
-const PESTANAS = [['Pedidos', /Actualizar lista/], ['Nuevo', /Ver total/], ['Ventas', /Plazo de pago/], ['Reclamos', /Pedimo revisa/]]
+const PESTANAS = [['Pedidos', /Actualizar lista/], ['Nuevo', /Ver total/], ['Menú', /Nuevo producto/], ['Ventas', /Plazo de pago/], ['Reclamos', /Pedimo revisa/]]
 
 test('recorrido del restaurante en el navegador', (t) =>
   conServidores(t, async (prisma, { verificarBase, crearPedidoEjemplo, crearPedido, CLAVE_PRUEBA }) => {
@@ -79,7 +79,8 @@ test('recorrido del restaurante en el navegador', (t) =>
         await nav.esperarTexto(/Guisado/)
         await agregar('Guisado')
         await nav.escribir('#distanciaKm', '2')
-        for (const campo of ['clienteNombre', 'clienteTelefono', 'clienteDireccion']) await nav.escribir(`#${campo}`, 'Prueba')
+        for (const campo of ['clienteNombre', 'clienteDireccion']) await nav.escribir(`#${campo}`, 'Prueba')
+        await nav.escribir('#clienteTelefono', '7475550101')
         await prisma.sesion.updateMany({ data: { expiraEn: new Date(0) } })
         await nav.clic('Ver total')
         assert.ok((await nav.esperarTexto(/Tu sesión venció/)).includes(TEXTO_INTENTOS))
@@ -99,6 +100,46 @@ test('recorrido del restaurante en el navegador', (t) =>
         await nav.esperarTexto(/Tu sesión|Después de 5 intentos/, false)
       })
 
+      await paso('1c. menú: con todo desactivado, "Nuevo" lleva al menú; alta, edición, desactivación y activación', async () => {
+        const activos = await prisma.productoMenu.findMany({ where: { restauranteId: a.id, activo: true }, select: { id: true } })
+        const originales = { id: { in: activos.map((p) => p.id) } }
+        await prisma.productoMenu.updateMany({ where: originales, data: { activo: false } })
+        await nav.clic('Nuevo')
+        await nav.esperarTexto(/No tienes productos activos/)
+        await nav.clic('Ir a tu menú')
+        assert.doesNotMatch(await nav.esperarTexto(/Agotado\s+Desactivado/), /Platillo ajeno/)
+        await prisma.productoMenu.updateMany({ where: originales, data: { activo: true } })
+
+        const producto = () => prisma.productoMenu.findFirst({ where: { restauranteId: a.id, nombre: 'Taco' } })
+        await nav.clic('Nuevo producto')
+        await nav.escribir('[name="nombre"]', 'Taco')
+        await nav.escribir('[name="precio"]', '12,5')
+        await nav.clic('Agregar al menú')
+        await nav.esperarTexto(/Escribe el precio en pesos/)
+        await nav.escribir('[name="precio"]', '15.50')
+        await nav.clic('Agregar al menú')
+        await nav.esperarTexto(/Taco\s+\$15\.50/)
+        await nav.clic('Editar Taco')
+        await nav.escribir('[name="precio"]', '18')
+        await nav.clic('Guardar producto')
+        await nav.esperarTexto(/Taco\s+\$18\.00/)
+        assert.equal((await producto()).precio.toFixed(2), '18.00')
+        await captura('menu')
+
+        await nav.clic('Desactivar Taco')
+        await nav.clic('Confirmar desactivación')
+        await nav.esperarTexto(/Taco\s+Desactivado/)
+        assert.equal((await producto()).activo, false)
+        await nav.clic('Activar Taco')
+        await nav.clic('Confirmar activación')
+        await nav.esperarTexto(/Taco\s+\$18\.00/)
+        await nav.clic('Nuevo')
+        await nav.esperarTexto(/Taco\s+\$18\.00/) // ya se puede pedir
+        await prisma.productoMenu.delete({ where: { id: (await producto()).id } }) // los pasos siguientes cuentan productos
+        await nav.clic('Pedidos')
+        await nav.esperarTexto(/Actualizar lista/)
+      })
+
       await paso('2. nuevo pedido: solo su menú activo, y pide los datos del cliente', async () => {
         await nav.clic('Nuevo')
         const texto = await nav.esperarTexto(/Guisado\s+\$125\.50[\s\S]*Refresco\s+\$49\.00/)
@@ -112,7 +153,7 @@ test('recorrido del restaurante en el navegador', (t) =>
         await nav.clic('Ver total')
         await nav.esperarTexto(/Escribe el nombre del cliente/)
         await nav.escribir('#clienteNombre', 'Ana Prueba')
-        await nav.escribir('#clienteTelefono', '555-0101')
+        await nav.escribir('#clienteTelefono', '747-555-0101')
         await nav.escribir('#clienteDireccion', 'Calle 5')
         await nav.clic('Ver total')
         await nav.esperarTexto(/fuera de la zona de cobertura/)
@@ -130,7 +171,7 @@ test('recorrido del restaurante en el navegador', (t) =>
           ...['clienteNombre', 'clienteTelefono', 'clienteDireccion', 'distanciaKm', 'dia'].map((id) => document.getElementById(id).value),
           ...[...document.querySelectorAll('output')].map((o) => o.value),
         ]`)
-        const conDia = (d) => ['Ana Prueba', '555-0101', 'Calle 5', '2', d, '2', '1']
+        const conDia = (d) => ['Ana Prueba', '747-555-0101', 'Calle 5', '2', d, '2', '1']
         await nav.escribir('#distanciaKm', '2')
 
         const futuro = diaLocal(new Date(Date.now() + 3 * 24 * 60 * 60 * 1000))
@@ -270,7 +311,7 @@ test('recorrido del restaurante en el navegador', (t) =>
 
         // Al cambiar de restaurante no queda nada del anterior.
         for (const [desde, hacia, propio, deOtro] of [[a, b, /Cliente ajeno/, /Ana Prueba/], [b, a, /Ana Prueba/, /Cliente ajeno/]]) {
-          await nav.clic(`Negocio ${desde.id}`)
+          await nav.clic(desde.nombre)
           await nav.clic('Cerrar sesión')
           await entrarConPin(nav, 'restaurante', hacia.id)
           await nav.esperarTexto(propio)
@@ -308,13 +349,13 @@ test('recorrido del restaurante en el navegador', (t) =>
 
       await paso('14. la misma pantalla de acceso abre el inicio del rol de cada cuenta', async () => {
         const hash = () => nav.evaluar('() => location.hash')
-        await nav.clic(`Negocio ${a.id}`)
+        await nav.clic(a.nombre)
         await nav.clic('Cerrar sesión')
         await entrarConPin(nav, 'repartidor', repartidor.id)
         await nav.esperarTexto(/Mis pedidos[\s\S]*Última sincronización/)
         assert.equal(await hash(), '#/pedidos')
 
-        await nav.clic(`Repartidor ${repartidor.id}`)
+        await nav.clic(repartidor.nombre)
         await nav.clic('Cerrar sesión')
         await entrarEn(nav, TELEFONO_ADMIN, CONTRASENA_ADMIN)
         await nav.esperarTexto(/Pedidos del día[\s\S]*Salir/)

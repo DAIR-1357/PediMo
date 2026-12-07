@@ -60,7 +60,7 @@ export default function DetalleRestaurante({ api, id }) {
               efecto="Suspendido o de baja no puede entrar ni registrar pedidos. Lo que debe se sigue cobrando en su corte. La baja borra para siempre las fotos de la INE."
               cambiar={cambiarEstado}
             />
-            <Menu api={api} restauranteId={id} productos={productos} recargar={recargar} />
+            <Menu productos={productos} />
           </>
         )}
       </ConConsulta>

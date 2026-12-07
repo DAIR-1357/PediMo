@@ -9,9 +9,11 @@ const ESTADOS = {
   DEVUELTO: 'Devuelto',
 }
 const ESTADOS_RECLAMO = { ABIERTO: 'En revisión', APROBADO: 'Aprobado', RECHAZADO: 'Rechazado' }
+const ESTADOS_MENSAJE = { PENDIENTE: 'Enviando', ENVIADO: 'Enviado', ENTREGADO: 'Entregado', FALLIDO: 'No llegó' }
 
 export const textoEstadoPedido = (estado) => ESTADOS[estado] ?? estado
 export const textoEstadoReclamo = (estado) => ESTADOS_RECLAMO[estado] ?? estado
+export const textoMensaje = (estado) => ESTADOS_MENSAJE[estado] ?? estado
 export const contarPedidos = (n) => (n === 1 ? '1 pedido' : `${n} pedidos`)
 
 // Los días llegan como AAAA-MM-DD, sin hora: se leen y se muestran en UTC para que no se recorran.

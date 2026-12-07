@@ -1,4 +1,5 @@
 // Solicitudes de incorporación: aprobar crea la cuenta y su enlace de acceso; rechazar pide un motivo.
+// Las rechazadas se listan con su motivo y si ya se avisó a la persona.
 
 const { conTelefonoUnico, nombrarCuenta, prepararActivacion } = require("../../credenciales");
 const { ErrorEntrada, leerId, leerTexto } = require("../../entrada");
@@ -31,16 +32,42 @@ async function exigirDocumentos(tx, solicitud, hoy) {
   if (solicitud.tipoVehiculo === "MOTOCICLETA") exigirVigentes(solicitud, hoy, 409);
 }
 
+/**
+ * Un rechazo por teléfono y tipo: el de su última solicitud resuelta. Si esa se aprobó, no aparece.
+ * @param solicitudes ordenadas por id. Solo hay una pendiente por teléfono y tipo, así que es el orden en que se resolvieron.
+ * @returns el último rechazo, con veces (rechazos desde la última aprobación) y otraPendiente; el más reciente primero
+ */
+function rechazosVigentes(solicitudes) {
+  const grupos = new Map();
+  for (const s of solicitudes) {
+    const llave = `${s.tipo}:${s.telefono}`;
+    const grupo = grupos.get(llave);
+    if (s.estado === "APROBADA") grupos.delete(llave);
+    else if (s.estado === "RECHAZADA") grupos.set(llave, { ...s, veces: (grupo?.veces ?? 0) + 1, otraPendiente: false });
+    else if (grupo) grupo.otraPendiente = true;
+  }
+  return [...grupos.values()].sort((a, b) => b.resueltaEn - a.resueltaEn || b.id - a.id);
+}
+
+const presentarRechazo = ({ id, tipo, nombre, telefono, motivoRechazo, resueltaEn, avisoRechazoEn, veces, otraPendiente }) => ({
+  id, tipo, nombre, telefono, motivo: motivoRechazo, rechazadaEn: resueltaEn.toISOString(),
+  avisadaEn: avisoRechazoEn?.toISOString() ?? null, veces, otraPendiente,
+});
+
 async function buscarSolicitud(prisma, id) {
   const solicitud = await prisma.solicitud.findUnique({ where: { id } });
   if (!solicitud) throw new ErrorEntrada("Solicitud no encontrada", 404);
   return solicitud;
 }
 
+async function bloquearSolicitud(tx, id) {
+  await tx.$queryRaw`SELECT id FROM solicitudes WHERE id = ${id} FOR UPDATE`;
+  return buscarSolicitud(tx, id);
+}
+
 /** Bloquea la fila y la devuelve. Lanza 409 si ya se resolvió: un doble toque no crea dos cuentas. */
 async function bloquearPendiente(tx, id) {
-  await tx.$queryRaw`SELECT id FROM solicitudes WHERE id = ${id} FOR UPDATE`;
-  const solicitud = await buscarSolicitud(tx, id);
+  const solicitud = await bloquearSolicitud(tx, id);
   const { estado, repartidorId, restauranteId } = solicitud;
   if (estado === "RECHAZADA") throw new ErrorEntrada("Esa solicitud ya se rechazó", 409);
   if (estado === "APROBADA") {
@@ -68,6 +95,16 @@ function registrarSolicitudes(router, prisma, { ahora }) {
       ok: true,
       solicitudes: pendientes.map((s) => ({ ...presentarSolicitud(s, hoy), cuentaExistente: cuentaDe.get(s.telefono) ?? null })),
     });
+  });
+
+  router.get("/solicitudes/rechazadas", async (req, res) => {
+    const solicitudes = await prisma.solicitud.findMany({
+      orderBy: { id: "asc" },
+      select: {
+        id: true, tipo: true, nombre: true, telefono: true, estado: true, motivoRechazo: true, resueltaEn: true, avisoRechazoEn: true,
+      },
+    });
+    res.json({ ok: true, solicitudes: rechazosVigentes(solicitudes).map(presentarRechazo) });
   });
 
   // Recibe los mismos datos que un alta, ya revisados por el administrador. Entra con el teléfono de la solicitud.
@@ -102,6 +139,21 @@ function registrarSolicitudes(router, prisma, { ahora }) {
       await tx.foto.deleteMany({ where: { solicitudId: id } });
       await tx.solicitud.update({ where: { id }, data: { estado: "RECHAZADA", motivoRechazo, resueltaEn: ahora() } });
       await auditar(tx, { entidad: "Solicitud", entidadId: id, accion: "RECHAZADA", valorNuevo: { motivo: motivoRechazo } });
+    });
+    res.json({ ok: true });
+  });
+
+  // El mensaje sale del WhatsApp del administrador: solo él sabe si lo envió.
+  router.post("/solicitudes/:id/aviso", async (req, res) => {
+    const id = leerId(req.params.id, "de la solicitud");
+    const avisado = req.body?.avisado;
+    if (typeof avisado !== "boolean") throw new ErrorEntrada("avisado debe ser true o false");
+    await prisma.$transaction(async (tx) => {
+      const { estado, avisoRechazoEn } = await bloquearSolicitud(tx, id);
+      if (estado !== "RECHAZADA") throw new ErrorEntrada("Esa solicitud no está rechazada", 409);
+      if ((avisoRechazoEn !== null) === avisado) return; // repetido: conserva la fecha del primero
+      await tx.solicitud.update({ where: { id }, data: { avisoRechazoEn: avisado ? ahora() : null } });
+      await auditar(tx, { entidad: "Solicitud", entidadId: id, accion: "AVISO DE RECHAZO", valorNuevo: { avisado } });
     });
     res.json({ ok: true });
   });

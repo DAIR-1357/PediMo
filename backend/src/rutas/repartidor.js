@@ -4,8 +4,11 @@ const express = require("express");
 const { identificarRepartidor } = require("../middleware/identificarRepartidor");
 const { aplicarCambio, ErrorCambioInvalido, ErrorPedidoNoEncontrado } = require("../sincronizacion");
 const { calcularCierreDia } = require("../calculos/cierre");
-const { aCentavos, aPesos } = require("../calculos/dinero");
+const { aPesos } = require("../calculos/dinero");
+const { montosPedido } = require("../calculos/montosPedido");
+const { sinSecretos } = require("../claveEntrega");
 const { ErrorEntrada } = require("../entrada");
+const { encolarMensaje } = require("../mensajes/cola");
 const { exigirPerfil, registrarPerfil } = require("./perfilRepartidor");
 
 // Regla de negocio: máximo 2 pedidos simultáneos por repartidor.
@@ -21,24 +24,9 @@ function fechaISO(fecha) {
   return fecha.toISOString().slice(0, 10);
 }
 
-/** Montos del pedido en centavos. Usa los montos guardados al registrar el pedido (foto del momento). */
-function montosPedido(p) {
-  const montoComidaCentavos = aCentavos(p.montoComida);
-  const tarifaClienteCentavos = aCentavos(p.tarifaCliente);
-  return {
-    montoComidaCentavos,
-    tarifaClienteCentavos,
-    pagoRepartidorCentavos: aCentavos(p.pagoRepartidor),
-    comisionEnvioCentavos: aCentavos(p.comisionEnvio),
-    // Lo que el repartidor cobra al cliente: comida + tarifa del envío.
-    // Con pago anticipado el restaurante ya cobró la comida: solo se cobra la tarifa.
-    totalCobrarCentavos: (p.pagadoAnticipado ? 0 : montoComidaCentavos) + tarifaClienteCentavos,
-  };
-}
-
 /**
  * Pedido asignado, para el repartidor dueño. Lista blanca de campos:
- * nunca incluye claveEntrega, intentosClave ni la comisión del restaurante.
+ * nunca incluye claveEntrega, tokenCliente, intentosClave ni la comisión del restaurante.
  */
 function presentarPedido(p) {
   return {
@@ -116,7 +104,7 @@ function errorDeCambio(c) {
   return null;
 }
 
-function crearRutasRepartidor(prisma, { ahora }) {
+function crearRutasRepartidor(prisma, { ahora, mensajes }) {
   const router = express.Router();
   router.use(identificarRepartidor(prisma, { ahora }));
   registrarPerfil(router, prisma);
@@ -178,11 +166,12 @@ function crearRutasRepartidor(prisma, { ahora }) {
             entidad: "Pedido",
             entidadId: String(pedidoId),
             accion: "CAMBIO_ESTADO PENDIENTE → ASIGNADO",
-            valorAnterior: JSON.parse(JSON.stringify({ ...anterior, claveEntrega: undefined })),
-            valorNuevo: JSON.parse(JSON.stringify({ ...pedido, restaurante: undefined, claveEntrega: undefined })),
+            valorAnterior: sinSecretos(anterior),
+            valorNuevo: sinSecretos({ ...pedido, restaurante: undefined }),
             usuario: `repartidor:${repartidorId}`,
           },
         });
+        if (mensajes.modo !== "apagado" && pedido.tokenCliente !== null) await encolarMensaje(tx, pedidoId, "REPARTIDOR", ahora());
         return { status: 200, cuerpo: { ok: true, pedido: presentarPedido(pedido) } };
       });
 

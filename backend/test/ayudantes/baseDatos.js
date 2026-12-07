@@ -110,7 +110,7 @@ async function crearPedido(
       repartidorId,
       dia: new Date(dia),
       clienteNombre: "Cliente Prueba",
-      clienteTelefono: "555-0003",
+      clienteTelefono: "7475550003",
       clienteDireccion: "Calle 2",
       claveEntrega,
       montoComida: "300.00",

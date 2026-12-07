@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { crearApiAdmin } from '../../admin/api.js'
 import { leerToken } from '../../admin/sesion.js'
+import Encabezado from '../../componentes/Encabezado.jsx'
 import Cortes from './Cortes.jsx'
 import DetalleRepartidor from './DetalleRepartidor.jsx'
 import DetalleRestaurante from './DetalleRestaurante.jsx'
@@ -45,10 +46,9 @@ export default function AppAdmin({ ruta, token, cerrar }) {
 
   return (
     <div className="app app-admin">
-      <header className="encabezado">
-        <h1>{TITULOS[ruta.pantalla]}</h1>
+      <Encabezado titulo={TITULOS[ruta.pantalla]}>
         <button type="button" className="boton-salir" onClick={() => cerrar()}>Salir</button>
-      </header>
+      </Encabezado>
       <main>
         <Pantalla key={token} ruta={ruta} token={token} alPerderAcceso={perderAcceso} />
       </main>

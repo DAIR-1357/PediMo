@@ -3,16 +3,23 @@
 const express = require("express");
 const cors = require("cors");
 const { crearRutasAdmin } = require("./rutas/admin");
+const { crearRutasCliente } = require("./rutas/cliente");
 const { crearRutasRepartidor } = require("./rutas/repartidor");
 const { crearRutasRestaurante } = require("./rutas/restaurante");
 const { crearRutasSesion } = require("./rutas/sesion");
 const { crearRutasSolicitudes } = require("./rutas/solicitudes");
+const { crearWebhookWhatsapp } = require("./rutas/webhookWhatsapp");
+const { MENSAJES_APAGADOS } = require("./mensajes/configuracion");
 
-/** ahora: reloj del servidor; las pruebas pasan uno fijo. */
-function crearApp(prisma, { ahora = () => new Date() } = {}) {
+/**
+ * ahora: reloj del servidor; las pruebas pasan uno fijo.
+ * mensajes: lo que devuelve leerMensajes(). La app solo los guarda; los envía la cola que inicia index.js.
+ */
+function crearApp(prisma, { ahora = () => new Date(), mensajes = MENSAJES_APAGADOS } = {}) {
   const app = express();
 
   app.use(cors());
+  if (mensajes.modo === "meta") app.use("/api/whatsapp/webhook", crearWebhookWhatsapp(prisma, mensajes));
   // Estas rutas reciben fotos: hasta 5 de 500 KB en base64. Las demás conservan el límite normal.
   app.use(["/api/solicitudes", "/api/repartidor/perfil"], express.json({ limit: "4mb" }));
   app.use(express.json());
@@ -28,8 +35,9 @@ function crearApp(prisma, { ahora = () => new Date() } = {}) {
 
   app.use("/api/sesion", crearRutasSesion(prisma, { ahora }));
   app.use("/api/solicitudes", crearRutasSolicitudes(prisma, { ahora }));
-  app.use("/api/repartidor", crearRutasRepartidor(prisma, { ahora }));
-  app.use("/api/restaurante", crearRutasRestaurante(prisma, { ahora }));
+  app.use("/api/repartidor", crearRutasRepartidor(prisma, { ahora, mensajes }));
+  app.use("/api/restaurante", crearRutasRestaurante(prisma, { ahora, mensajes }));
+  app.use("/api/cliente", crearRutasCliente(prisma, { ahora }));
   app.use("/api/admin", crearRutasAdmin(prisma, { ahora }));
 
   // JSON mal formado y errores no atendidos por las rutas.

@@ -6,6 +6,7 @@
 // y se devuelve la versión del servidor (la ruta responde 409).
 
 const crypto = require("node:crypto");
+const { sinSecretos } = require("./claveEntrega");
 const { EstadoPedido } = require("@prisma/client");
 
 // Clave de entrega: se valida solo en el servidor. Con 3 intentos fallidos se bloquea
@@ -125,11 +126,6 @@ async function revisarClave(tx, pedido, claveRecibida, repartidorId) {
   return { razon: RAZON_CLAVE_INCORRECTA, pedido: actualizado };
 }
 
-/** Copia serializable para Auditoría (Decimal → texto, Date → ISO), sin la clave de entrega. */
-function aJson(pedido) {
-  return JSON.parse(JSON.stringify({ ...pedido, claveEntrega: undefined }));
-}
-
 /**
  * Aplica un cambio de estado dentro de una transacción de Prisma.
  * Debe llamarse dentro de prisma.$transaction(tx => aplicarCambio(tx, cambio)).
@@ -196,8 +192,8 @@ async function aplicarCambio(tx, cambio) {
       entidad: "Pedido",
       entidadId: String(pedidoId),
       accion: `CAMBIO_ESTADO ${pedido.estado} → ${estadoNuevo}`,
-      valorAnterior: aJson(pedido),
-      valorNuevo: aJson(actualizado),
+      valorAnterior: sinSecretos(pedido),
+      valorNuevo: sinSecretos(actualizado),
       usuario: `repartidor:${repartidorId}`,
     },
   });

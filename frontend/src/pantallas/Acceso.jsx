@@ -1,5 +1,7 @@
 import { useRef } from 'react'
 import { entrarConTelefono, renovar } from '../acceso.js'
+import Aviso from '../componentes/Aviso.jsx'
+import Campo from '../componentes/Campo.jsx'
 import { leerUltimoTelefono } from '../sesion.js'
 import { useAccion } from './useAccion.js'
 
@@ -14,13 +16,15 @@ function Formulario({ aviso, enviar, children }) {
 
   return (
     <form className="tarjeta acceso" aria-label="Entrar" onSubmit={alEnviar} noValidate>
-      {aviso && <p className="aviso aviso-alerta" role="status">{aviso}</p>}
+      {aviso && <Aviso role="status">{aviso}</Aviso>}
       {children}
-      {error && <p className="texto-error" role="alert">{error}</p>}
+      {error && <Aviso tipo="error" role="alert">{error}</Aviso>}
       <button type="submit" className="boton" disabled={ocupado}>{ocupado ? 'Revisando…' : 'Entrar'}</button>
       {/* Siempre visible: el servidor responde igual con una contraseña incorrecta que con el acceso bloqueado. */}
-      <p className="nota">Después de 5 intentos fallidos, espera 15 minutos antes de volver a intentar.</p>
-      <p className="nota">¿Olvidaste tu contraseña? Pide al administrador un enlace nuevo. Si todavía tienes PIN, escríbelo como contraseña.</p>
+      <div className="ayuda-acceso">
+        <p className="nota">Después de 5 intentos fallidos, espera 15 minutos antes de volver a intentar.</p>
+        <p className="nota">¿Olvidaste tu contraseña? Pide al administrador un enlace nuevo. Si todavía tienes PIN, escríbelo como contraseña.</p>
+      </div>
     </form>
   )
 }
@@ -32,10 +36,8 @@ export function AccesoUnico({ aviso, alEntrar }) {
 
   return (
     <Formulario aviso={aviso} enviar={async () => alEntrar(await entrarConTelefono(telefono.current.value, secreto.current.value))}>
-      <label htmlFor="telefono">Teléfono</label>
-      <input id="telefono" ref={telefono} type="tel" autoComplete="username" defaultValue={leerUltimoTelefono()} />
-      <label htmlFor="secreto">Contraseña</label>
-      <input id="secreto" ref={secreto} type="password" autoComplete="current-password" />
+      <Campo id="telefono" etiqueta="Teléfono" ref={telefono} type="tel" autoComplete="username" defaultValue={leerUltimoTelefono()} />
+      <Campo id="secreto" etiqueta="Contraseña" ref={secreto} type="password" autoComplete="current-password" />
     </Formulario>
   )
 }
@@ -46,8 +48,7 @@ export function RenovarAcceso({ rol, id, aviso, alEntrar }) {
 
   return (
     <Formulario aviso={aviso} enviar={async () => alEntrar(await renovar(rol, id, secreto.current.value))}>
-      <label htmlFor="secreto">Contraseña</label>
-      <input id="secreto" ref={secreto} type="password" autoComplete="current-password" />
+      <Campo id="secreto" etiqueta="Contraseña" ref={secreto} type="password" autoComplete="current-password" />
     </Formulario>
   )
 }

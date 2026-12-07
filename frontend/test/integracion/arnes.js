@@ -103,9 +103,10 @@ async function detener({ hijo, terminado }) {
 /**
  * Ejecuta flujo(prisma, ayudantes, servidores) con los dos servidores arriba. Siempre los detiene y limpia las tablas.
  * Con produccion = true sirve el build (vite build y vite preview) en lugar del servidor de desarrollo.
+ * mensajes: 'apagado' o 'simulado'; nunca envía de verdad.
  * servidores.apagar() y servidores.encender() permiten cortar la red de verdad a media prueba.
  */
-export async function conServidores(t, flujo, { produccion = false } = {}) {
+export async function conServidores(t, flujo, { produccion = false, mensajes = 'apagado' } = {}) {
   // Carga .env.test y lanza si no apunta a pedimo_test. Va antes de arrancar cualquier cosa.
   const { urlBasePrueba } = require('../../../backend/test/ayudantes/entornoPrueba.js')
   const DATABASE_URL = urlBasePrueba()
@@ -139,6 +140,7 @@ export async function conServidores(t, flujo, { produccion = false } = {}) {
         NODE_ENV: 'test',
         PEDIMO_CLAVE_INE: ayudantes.CLAVE_INE_PRUEBA,
         PEDIMO_CLAVE_FOTOS: ayudantes.CLAVE_FOTOS_PRUEBA,
+        PEDIMO_WHATSAPP: mensajes, // definida aquí para no tomar la de backend/.env
       }
       const backend = arrancar('Backend', ['index.js'], BACKEND, env)
       procesos.push(backend)

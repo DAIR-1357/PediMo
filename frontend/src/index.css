@@ -1,18 +1,50 @@
-/* Se usa en la calle: letra grande, contraste alto y fuentes del sistema (sin descargas). */
+/*
+ * Sistema de diseño de Pedimo. Se usa en la calle: letra grande, contraste alto y fuentes del sistema (sin descargas).
+ * La relación de contraste de cada par va al lado. Mínimo AA: 4.5 en texto, 3 en iconos, bordes de campo y texto grande
+ * (24 px, o 19 px en negrita).
+ */
 :root {
-  --fondo: #f4f5f2;
-  --superficie: #ffffff;
-  --texto: #17201a;
-  --texto-suave: #4c574f;
-  --borde: #c9cfc9;
-  --marca: #14532d;
-  --sobre-marca: #ffffff;
+  /* Colores oficiales */
+  --marino: #071f50; /* texto, encabezados y botón primario. Con blanco: 15.90 */
+  --electrico: #0785f9; /* iconos, líneas y foco; nunca texto normal. Con blanco 3.66, con el fondo 3.38, con marino 4.34 */
+  --blanco: #ffffff;
+
+  /* Derivados del marino */
+  --fondo: #f3f6fb; /* página. Marino encima: 14.68 */
+  --azul-claro: #e6f2ff; /* elemento activo. Marino encima: 14.01 */
+  --texto-suave: #4a5b7c; /* notas. Sobre blanco 6.82, sobre el fondo 6.30 */
+  --borde-campo: #6b7c9c; /* límite de campos. Sobre blanco 4.21, sobre el fondo 3.89 */
+  --borde: #d3dcea; /* separadores y tarjetas, solo decorativo */
+
+  /* Estados */
+  --error: #a3161a; /* sobre su fondo 6.66, sobre blanco 7.82 */
+  --error-fondo: #fde8e8;
+  --exito: #0b5d3b; /* sobre su fondo 7.00 */
+  --exito-fondo: #e2f5eb;
+  --alerta: #5c3b00; /* sobre su fondo 8.99 */
   --alerta-fondo: #fff1cc;
-  --alerta-texto: #5c3b00;
-  --error-fondo: #fde4e1;
-  --error-texto: #8f1d12;
+
+  /* Letra: 1rem = 18 px */
+  --letra-chica: 0.8rem; /* 14 px: pestañas y etiquetas de estado */
+  --letra-nota: 0.9rem; /* 16 px */
+  --letra-titulo: 1.25rem; /* 22 px */
+  --letra-cifra: 1.55rem; /* 28 px: el monto principal */
+
+  /* Espacios */
+  --e1: 4px;
+  --e2: 8px;
+  --e3: 12px;
+  --e4: 16px;
+  --e5: 24px;
+  --e6: 32px;
+
+  --radio: 8px; /* campos, botones y avisos */
+  --radio-tarjeta: 12px;
+  --radio-pastilla: 999px;
+  --tactil: 48px; /* alto mínimo de lo que se toca */
+
   font: 18px/1.45 system-ui, sans-serif;
-  color: var(--texto);
+  color: var(--marino);
   background: var(--fondo);
 }
 

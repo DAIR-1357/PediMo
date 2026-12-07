@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react'
 import './App.css'
+import Encabezado from './componentes/Encabezado.jsx'
+import { LogoHorizontal } from './componentes/Marca.jsx'
+import MenuCuenta from './componentes/MenuCuenta.jsx'
 import { AccesoUnico, RenovarAcceso } from './pantallas/Acceso.jsx'
 import Activar from './pantallas/Activar.jsx'
 import Cierre from './pantallas/Cierre.jsx'
-import Cuenta from './pantallas/Cuenta.jsx'
 import Detalle from './pantallas/Detalle.jsx'
 import Disponibles from './pantallas/Disponibles.jsx'
+import PedidoCliente from './pantallas/PedidoCliente.jsx'
 import Pedidos from './pantallas/Pedidos.jsx'
 import Perfil, { CompletarPerfil } from './pantallas/Perfil.jsx'
 import Privacidad from './pantallas/Privacidad.jsx'
@@ -18,6 +21,7 @@ import {
   elegirRol, INICIO_POR_ROL, irA, leerRuta, leerRutaAdmin, leerRutaPublica, leerRutaRestaurante, reemplazarRuta, rolDeRuta,
   useHash,
 } from './rutas.js'
+import { textoVehiculo } from './solicitud.js'
 import { useRepartidor } from './useRepartidor.js'
 
 const TITULOS = {
@@ -25,22 +29,13 @@ const TITULOS = {
   detalle: 'Pedido',
   disponibles: 'Disponibles',
   cierre: 'Cierre del día',
-  configuracion: 'Configuración',
+  perfil: 'Mi perfil',
 }
 const PESTANAS = [
   ['pedidos', 'Pedidos'],
   ['disponibles', 'Disponibles'],
   ['cierre', 'Cierre'],
 ]
-
-function Encabezado({ pantalla, children }) {
-  return (
-    <header className="encabezado">
-      <h1>{TITULOS[pantalla]}</h1>
-      {children}
-    </header>
-  )
-}
 
 function Pantalla({ ruta, vista, estado, acciones, sinSesion }) {
   if (ruta.pantalla === 'disponibles') return <Disponibles estado={estado} acciones={acciones} sinSesion={sinSesion} />
@@ -69,6 +64,8 @@ function AppRepartidor({ sesion, ruta, releer, cerrar }) {
   const { vista, estado, errorLocal, acciones } = useRepartidor(repartidorId, releer)
   // Sin señal no se conoce el perfil y la app abre normal: el servidor no da pedidos nuevos a quien no lo ha completado.
   const { datos: perfil, recargar: recargarPerfil } = useConsulta(acciones.obtenerPerfil)
+  const nombre = perfil?.nombre ?? 'Mi cuenta'
+  const resumen = perfil && [perfil.tipoVehiculo && textoVehiculo(perfil.tipoVehiculo), perfil.telefono].filter(Boolean).join(' · ')
   const incompleto = perfil?.pendiente === true
   const pestanaActiva = ruta.pantalla === 'detalle' ? 'pedidos' : ruta.pantalla
 
@@ -92,8 +89,10 @@ function AppRepartidor({ sesion, ruta, releer, cerrar }) {
 
   return (
     <div className="app">
-      <Encabezado pantalla={ruta.pantalla}>
-        <a href="#/configuracion">Repartidor {repartidorId}</a>
+      <Encabezado titulo={TITULOS[ruta.pantalla]}>
+        <MenuCuenta nombre={nombre} resumen={resumen} rutaPerfil="#/perfil" alSalir={alSalir}>
+          <AvisoPorEnviar vista={vista} />
+        </MenuCuenta>
       </Encabezado>
       {estado.sinConexion && (
         <p className="aviso-conexion" role="status">Sin conexión. Tus cambios se guardan y se envían al recuperar señal.</p>
@@ -110,14 +109,14 @@ function AppRepartidor({ sesion, ruta, releer, cerrar }) {
         )}
         {errorLocal && <p className="aviso aviso-error" role="alert">{errorLocal}</p>}
         {estado.error && !estado.sinConexion && !sinSesion && <p className="aviso aviso-error" role="alert">{estado.error}</p>}
-        {ruta.pantalla === 'configuracion' ? (
-          <Cuenta nombre={`Repartidor ${repartidorId}`} alSalir={alSalir}>
-            {perfil && !incompleto && <Perfil perfil={perfil} guardar={guardarPerfil} obtenerFoto={acciones.obtenerFoto} />}
-            {!perfil && <p className="nota">Tu perfil se muestra cuando hay señal.</p>}
-            <AvisoPorEnviar vista={vista} />
-          </Cuenta>
-        ) : incompleto ? (
+        {incompleto ? (
           <CompletarPerfil perfil={perfil} guardar={guardarPerfil} />
+        ) : ruta.pantalla === 'perfil' ? (
+          perfil ? (
+            <Perfil perfil={perfil} resumen={resumen} guardar={guardarPerfil} obtenerFoto={acciones.obtenerFoto} />
+          ) : (
+            <p className="nota">Tu perfil se muestra cuando hay señal.</p>
+          )
         ) : (
           <Pantalla ruta={ruta} vista={vista} estado={estado} acciones={acciones} sinSesion={sinSesion} />
         )}
@@ -163,6 +162,7 @@ export default function App() {
         <header className="encabezado"><h1>Pedimo</h1></header>
         <main>
           {publica.pantalla === 'activar' && <Activar key={publica.token} token={publica.token} alTerminar={alCrearContrasena} />}
+          {publica.pantalla === 'pedido' && <PedidoCliente key={publica.token} token={publica.token} />}
           {publica.pantalla === 'solicitud' && <Solicitud />}
           {publica.pantalla === 'privacidad' && <Privacidad />}
         </main>
@@ -171,11 +171,16 @@ export default function App() {
   }
   if (rol === null) {
     return (
-      <div className="app">
-        <header className="encabezado"><h1>Pedimo</h1></header>
+      <div className="app app-entrada">
         <main>
-          <AccesoUnico aviso={aviso} alEntrar={releer} />
-          <a className="acceso enlace-solicitud" href="#/solicitud">Quiero unirme como repartidor o negocio</a>
+          <div className="entrada">
+            <header>
+              <h1 className="solo-lector">Pedimo</h1>
+              <LogoHorizontal />
+            </header>
+            <AccesoUnico aviso={aviso} alEntrar={releer} />
+          </div>
+          <a className="boton boton-secundario" href="#/solicitud">Quiero unirme como repartidor o negocio</a>
         </main>
       </div>
     )
@@ -187,7 +192,7 @@ export default function App() {
   }
   const comunes = { sesion, releer, cerrar: () => salirDe(rol) }
   return rol === 'restaurante' ? (
-    <AppRestaurante ruta={leerRutaRestaurante(hash)} {...comunes} />
+    <AppRestaurante key={sesion.id} ruta={leerRutaRestaurante(hash)} {...comunes} />
   ) : (
     <AppRepartidor key={sesion.id} ruta={leerRuta(hash)} {...comunes} />
   )

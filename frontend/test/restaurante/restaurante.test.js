@@ -27,6 +27,11 @@ test('api: manda la sesión en Authorization y cotiza sin datos del cliente', as
   assert.equal(llamada.url, '/api/restaurante/pedidos/cotizar')
   assert.deepEqual(llamada.headers, { Authorization: 'Bearer secreto', 'Content-Type': 'application/json' })
   assert.deepEqual(JSON.parse(llamada.body), { dia: '2026-12-04', distanciaKm: '2', productos: [] })
+
+  await api.editarProducto(7, { activo: false })
+  assert.equal(llamada.method, 'PATCH')
+  assert.equal(llamada.url, '/api/restaurante/productos/7')
+  assert.deepEqual(JSON.parse(llamada.body), { activo: false })
 })
 
 test('api: solo es PETICION lo que rechazó la API; lo demás deja en duda si se guardó', async () => {
@@ -46,12 +51,12 @@ test('api: solo es PETICION lo que rechazó la API; lo demás deja en duda si se
   }
 })
 
-const CAMPOS = { dia: '2026-12-04', distanciaKm: ' 2,5 ', clienteNombre: ' Ana ', clienteTelefono: '555', clienteDireccion: 'Calle 2' }
+const CAMPOS = { dia: '2026-12-04', distanciaKm: ' 2,5 ', clienteNombre: ' Ana ', clienteTelefono: '747 555 0101', clienteDireccion: 'Calle 2' }
 
 test('prepararRegistro: limpia los datos, omite cantidades en cero y no manda montos ni pago anticipado', () => {
   assert.deepEqual(prepararRegistro(CAMPOS, { 4: 2, 5: 0 }, 'id-1'), {
     idRegistro: 'id-1', dia: '2026-12-04', distanciaKm: '2.5', productos: [{ productoId: 4, cantidad: 2 }],
-    clienteNombre: 'Ana', clienteTelefono: '555', clienteDireccion: 'Calle 2',
+    clienteNombre: 'Ana', clienteTelefono: '747 555 0101', clienteDireccion: 'Calle 2',
   })
   assert.match(nuevoIdRegistro(), /^[0-9a-f]{32}$/)
   assert.notEqual(nuevoIdRegistro(), nuevoIdRegistro())
@@ -65,6 +70,7 @@ test('prepararRegistro: dice qué falta', () => {
     [{ distanciaKm: '2.555' }, { 4: 1 }, /distancia/],
     [{ clienteNombre: ' ' }, { 4: 1 }, /nombre/],
     [{ clienteTelefono: '' }, { 4: 1 }, /teléfono/],
+    [{ clienteTelefono: '555-0101' }, { 4: 1 }, /10 dígitos/],
     [{ clienteDireccion: '' }, { 4: 1 }, /dirección/],
   ]
   for (const [cambio, cantidades, error] of casos) assert.throws(() => prepararRegistro({ ...CAMPOS, ...cambio }, cantidades, 'x'), error)

@@ -32,5 +32,7 @@ export function prepararRegistro(campos, cantidades, idRegistro) {
     registro[campo] = campos[campo].trim()
     if (registro[campo] === '') throw new Error(mensaje)
   }
+  // El servidor acepta también +52, espacios y guiones, y guarda solo los 10 dígitos.
+  if (registro.clienteTelefono.replace(/\D/g, '').length < 10) throw new Error('El teléfono del cliente debe tener 10 dígitos')
   return registro
 }

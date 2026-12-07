@@ -4,17 +4,20 @@ import { formatoDia, textoEstadoPedido } from '../../restaurante/textos.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
 import FormularioMotivo from '../FormularioMotivo.jsx'
 import EstadoConsulta from './EstadoConsulta.jsx'
+import MensajeCliente from './MensajeCliente.jsx'
 
 const EN_CURSO = ['PENDIENTE', 'ASIGNADO', 'RECOGIDO']
 const CANCELABLES = ['PENDIENTE', 'ASIGNADO'] // el servidor lo vuelve a validar
 
-function Pedido({ pedido, alCancelar }) {
+function Pedido({ pedido, alCancelar, mensaje }) {
   const enCurso = EN_CURSO.includes(pedido.estado)
   const entregado = pedido.estado === 'ENTREGADO'
   const cancelable = CANCELABLES.includes(pedido.estado)
   return (
     <>
-      {enCurso && (
+      {enCurso && pedido.mensaje && <MensajeCliente estado={pedido.mensaje} telefono={pedido.clienteTelefono} {...mensaje} />}
+      {/* Solo llega en pedidos sin mensaje. */}
+      {enCurso && pedido.claveEntrega && (
         <section className="tarjeta" aria-label="Clave de entrega">
           <h2>Clave de entrega</h2>
           <p className="clave">{pedido.claveEntrega}</p>
@@ -84,11 +87,23 @@ export default function DetallePedido({ api, pedidoId }) {
     consulta.recargar()
   }
 
+  const mensaje = {
+    recargar: consulta.recargar,
+    reenviar: async () => {
+      await api.reenviarMensaje(pedidoId)
+      consulta.recargar()
+    },
+    corregir: async (telefono) => {
+      await api.corregirTelefono(pedidoId, telefono)
+      consulta.recargar()
+    },
+  }
+
   return (
     <>
       <a className="volver" href="#/restaurante/pedidos">Volver a los pedidos</a>
       <EstadoConsulta consulta={consulta} />
-      {consulta.datos && <Pedido pedido={consulta.datos} alCancelar={cancelar} />}
+      {consulta.datos && <Pedido pedido={consulta.datos} alCancelar={cancelar} mensaje={mensaje} />}
     </>
   )
 }

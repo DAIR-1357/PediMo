@@ -132,7 +132,9 @@ export default function NuevoPedido({ api }) {
   return (
     <>
       <EstadoConsulta consulta={consulta} />
-      {menu?.length === 0 && <p className="vacio">Tu menú está vacío. Pide a Pedimo que lo cargue.</p>}
+      {menu?.length === 0 && (
+        <p className="vacio">No tienes productos activos. <a href="#/restaurante/menu">Ir a tu menú</a></p>
+      )}
       {menu?.length > 0 && (
         <form className="formulario" onSubmit={revisar} noValidate>
           <section className="tarjeta" aria-labelledby="titulo-menu">
@@ -152,7 +154,7 @@ export default function NuevoPedido({ api }) {
             <h2 id="titulo-entrega">Entrega</h2>
             <label htmlFor="clienteNombre">Nombre del cliente</label>
             <input {...campo('clienteNombre')} maxLength={100} />
-            <label htmlFor="clienteTelefono">Teléfono del cliente</label>
+            <label htmlFor="clienteTelefono">Teléfono del cliente, con WhatsApp</label>
             <input {...campo('clienteTelefono')} type="tel" maxLength={30} />
             <label htmlFor="clienteDireccion">Dirección del cliente</label>
             <textarea {...campo('clienteDireccion')} rows={2} maxLength={300} />

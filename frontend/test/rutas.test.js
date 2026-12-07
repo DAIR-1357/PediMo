@@ -3,7 +3,7 @@ import test from 'node:test'
 import { elegirRol, INICIO_POR_ROL, leerRuta, leerRutaAdmin, leerRutaPublica, leerRutaRestaurante, rolDeRuta } from '../src/rutas.js'
 
 test('leerRuta: cada pantalla y el detalle de un pedido', () => {
-  for (const pantalla of ['pedidos', 'disponibles', 'cierre', 'configuracion']) {
+  for (const pantalla of ['pedidos', 'disponibles', 'cierre', 'perfil']) {
     assert.deepEqual(leerRuta(`#/${pantalla}`), { pantalla })
   }
   assert.deepEqual(leerRuta('#/pedidos/7'), { pantalla: 'detalle', pedidoId: 7 })
@@ -16,7 +16,7 @@ test('leerRuta: lo vacío, desconocido o mal formado lleva a pedidos', () => {
 })
 
 test('leerRutaRestaurante: pantallas, detalle y rutas que no son del restaurante', () => {
-  for (const pantalla of ['pedidos', 'nuevo', 'ventas', 'reclamos', 'configuracion']) {
+  for (const pantalla of ['pedidos', 'nuevo', 'menu', 'ventas', 'reclamos', 'perfil']) {
     assert.deepEqual(leerRutaRestaurante(`#/restaurante/${pantalla}`), { pantalla })
   }
   assert.deepEqual(leerRutaRestaurante('#/restaurante/pedidos/7'), { pantalla: 'detalle', pedidoId: 7 })
@@ -29,7 +29,8 @@ test('leerRutaRestaurante: pantallas, detalle y rutas que no son del restaurante
 test('leerRutaPublica: solicitud y enlace de acceso; lo demás no es público', () => {
   assert.deepEqual(leerRutaPublica('#/solicitud'), { pantalla: 'solicitud' })
   assert.deepEqual(leerRutaPublica('#/activar/Ab-_9'), { pantalla: 'activar', token: 'Ab-_9' })
-  for (const hash of ['', '#/', '#/activar', '#/activar/', '#/activar/a/b', '#/pedidos', '#/admin/solicitudes']) assert.equal(leerRutaPublica(hash), null, hash)
+  assert.deepEqual(leerRutaPublica('#/pedido/Ab-_9'), { pantalla: 'pedido', token: 'Ab-_9' })
+  for (const hash of ['', '#/', '#/pedido', '#/pedido/', '#/pedidos/7', '#/activar', '#/activar/', '#/activar/a/b', '#/pedidos', '#/admin/solicitudes']) assert.equal(leerRutaPublica(hash), null, hash)
 })
 
 test('rolDeRuta: el inicio de cada rol es de ese rol, y lo desconocido es del repartidor', () => {

@@ -142,40 +142,27 @@ describe("rutas /api/admin en pedimo_test", () => {
 
   // --- Menú ---
 
-  test("menú: alta, edición y desactivación se reflejan en el menú del restaurante", async () => {
+  test("menú: el administrador lo ve completo, pero no lo cambia", async () => {
     const { id } = (await altaRestaurante()).datos.restaurante;
-    const menu = async () =>
-      (await llamar("GET", "/restaurante/menu", undefined, await autorizar(prisma, "RESTAURANTE", id))).datos.productos;
+    const taco = await prisma.productoMenu.create({ data: { restauranteId: id, nombre: "Taco", precio: "15.00" } });
+    const agua = await prisma.productoMenu.create({ data: { restauranteId: id, nombre: "Agua", precio: "10.00", activo: false } });
+    const esperado = [
+      { id: taco.id, nombre: "Taco", precioCentavos: 1500, activo: true },
+      { id: agua.id, nombre: "Agua", precioCentavos: 1000, activo: false },
+    ];
+    const menu = async () => (await admin("GET", `/restaurantes/${id}/menu`)).datos.productos;
+    assert.deepEqual(await menu(), esperado);
 
-    const alta = await admin("POST", `/restaurantes/${id}/menu`, { nombre: "Guisado", precioCentavos: 12550 });
-    assert.equal(alta.status, 201);
-    const ruta = `/restaurantes/${id}/menu/${alta.datos.producto.id}`;
-    assert.equal((await menu())[0].precioCentavos, 12550);
-
-    assert.equal((await admin("PATCH", ruta, { precioCentavos: 13000 })).datos.producto.precioCentavos, 13000);
-    assert.equal((await menu())[0].precioCentavos, 13000);
-
-    assert.equal((await admin("PATCH", ruta, { activo: false })).status, 200);
-    assert.deepEqual(await menu(), []);
-    assert.equal((await admin("GET", `/restaurantes/${id}/menu`)).datos.productos.length, 1); // el administrador sí lo ve
-
-    // Con otro producto activo del mismo nombre, el anterior no se puede reactivar.
-    assert.equal((await admin("POST", `/restaurantes/${id}/menu`, { nombre: "guisado", precioCentavos: 100 })).status, 201);
-    assert.equal((await admin("PATCH", ruta, { activo: true })).status, 409);
-    assert.equal(await prisma.auditoria.count({ where: { entidad: "ProductoMenu" } }), 4);
-  });
-
-  test("menú: precio inválido 400; producto de otro restaurante 404", async () => {
-    const a = (await altaRestaurante()).datos.restaurante;
-    const b = (await altaRestaurante({ nombre: "Otra" })).datos.restaurante;
-    for (const precioCentavos of [0, -100, 10.5, "1000", undefined, 10_000_000_000]) {
-      assert.equal((await admin("POST", `/restaurantes/${a.id}/menu`, { nombre: "Taco", precioCentavos })).status, 400);
+    for (const [metodo, ruta] of [["POST", "menu"], ["PATCH", `menu/${taco.id}`]]) {
+      const { Authorization } = await autorizar(prisma, "ADMINISTRADOR");
+      const r = await fetch(`${base}/admin/restaurantes/${id}/${ruta}`, {
+        method: metodo,
+        headers: { Authorization, "Content-Type": "application/json" },
+        body: JSON.stringify({ nombre: "Otro", precioCentavos: 100 }),
+      });
+      assert.equal(r.status, 404);
     }
-    const { producto } = (await admin("POST", `/restaurantes/${a.id}/menu`, { nombre: "Taco", precioCentavos: 1500 })).datos;
-    assert.equal((await admin("PATCH", `/restaurantes/${b.id}/menu/${producto.id}`, { precioCentavos: 1 })).status, 404);
-    assert.equal((await admin("PATCH", `/restaurantes/${a.id}/menu/${producto.id}`, { activo: "no" })).status, 400);
-    assert.equal((await admin("POST", "/restaurantes/999/menu", { nombre: "Taco", precioCentavos: 1500 })).status, 404);
-    assert.equal((await prisma.productoMenu.findUnique({ where: { id: producto.id } })).precio.toFixed(2), "15.00");
+    assert.deepEqual(await menu(), esperado);
   });
 
   // --- Repartidores ---
@@ -244,7 +231,7 @@ describe("rutas /api/admin en pedimo_test", () => {
     assert.deepEqual(antes.datos.tramos, propuesta());
 
     const { id } = (await altaRestaurante()).datos.restaurante;
-    const { producto } = (await admin("POST", `/restaurantes/${id}/menu`, { nombre: "Comida", precioCentavos: 30000 })).datos;
+    const producto = await prisma.productoMenu.create({ data: { restauranteId: id, nombre: "Comida", precio: "300.00" } });
     const dia = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Mexico_City" }).format(new Date());
     const cotizar = async () =>
       (await llamar("POST", "/restaurante/pedidos/cotizar", { dia, distanciaKm: "2", productos: [{ productoId: producto.id, cantidad: 1 }] },

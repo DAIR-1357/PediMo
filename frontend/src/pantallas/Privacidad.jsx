@@ -14,9 +14,10 @@ export default function Privacidad() {
       <p>
         A negocios: nombre, giro, dirección, ubicación en el mapa, fotos del negocio, teléfono, y nombre e INE de la persona responsable.
       </p>
+      <p>A clientes: nombre, teléfono y dirección de entrega, que nos da el negocio al registrar el pedido.</p>
       <h3>Para qué los usamos</h3>
       <p>
-        Para comprobar tu identidad, tu mayoría de edad y que puedes conducir; crear tu cuenta; coordinar los pedidos, y aclarar pagos o
+        Para comprobar tu identidad, tu mayoría de edad y que puedes conducir; crear tu cuenta; coordinar los pedidos y avisar de ellos al cliente, y aclarar pagos o
         incidentes.
       </p>
       <h3>Quién los ve y cuánto tiempo los guardamos</h3>
@@ -24,6 +25,10 @@ export default function Privacidad() {
       <p>
         Si tu solicitud se rechaza, borramos tus fotos en ese momento. Si se aprueba, conservamos tus documentos mientras tengas cuenta y
         los borramos al darte de baja. Las copias de respaldo pueden tardar más en eliminarse.
+      </p>
+      <p>
+        Los avisos al cliente se envían por WhatsApp, de Meta, que recibe su teléfono, su nombre y el resumen del pedido. La clave de
+        entrega no va en el mensaje: se ve en la página que abre su botón.
       </p>
       <p>El mapa es de OpenStreetMap: al mostrarlo, tu navegador le pide las imágenes de la zona que ves.</p>
       <h3>Tus derechos</h3>

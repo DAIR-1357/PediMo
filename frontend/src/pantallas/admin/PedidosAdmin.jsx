@@ -1,12 +1,14 @@
 import { useCallback, useState } from 'react'
 import { diaLocal } from '../../cierre.js'
 import { formatoPesos } from '../../formato.js'
-import { contarPedidos, textoEstadoPedido } from '../../restaurante/textos.js'
+import { contarPedidos, textoEstadoPedido, textoMensaje } from '../../restaurante/textos.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
 import ConConsulta from './ConConsulta.jsx'
 import Confirmacion from './Confirmacion.jsx'
 import NuevoReclamo from './NuevoReclamo.jsx'
+import VerClave from './VerClave.jsx'
 
+const EN_CURSO = ['PENDIENTE', 'ASIGNADO', 'RECOGIDO']
 const ESTADOS_RECLAMABLES = ['ENTREGADO', 'CANCELADO', 'DEVUELTO']
 
 function Pedido({ api, pedido: p, desbloquear }) {
@@ -42,6 +44,13 @@ function Pedido({ api, pedido: p, desbloquear }) {
               alConfirmar={() => desbloquear(p.id)}
             />
           )}
+        </>
+      )}
+      {/* Sin mensaje, la clave la dicta el negocio. */}
+      {p.mensaje && EN_CURSO.includes(p.estado) && (
+        <>
+          <p>Mensaje al cliente: {textoMensaje(p.mensaje)}</p>
+          <VerClave consultar={(motivo) => api.verClave(p.id, motivo)} />
         </>
       )}
       {ESTADOS_RECLAMABLES.includes(p.estado) && <NuevoReclamo api={api} pedidoId={p.id} />}

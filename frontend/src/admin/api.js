@@ -45,14 +45,13 @@ export function crearApiAdmin(token, { alPerderAcceso = () => {}, fetch = (...ar
   return {
     obtenerPedidos: (dia) => pedir('GET', `/pedidos?dia=${encodeURIComponent(dia)}`),
     desbloquearPedido: (id) => pedir('POST', `/pedidos/${id}/desbloquear`),
+    verClave: async (id, motivo) => (await pedir('POST', `/pedidos/${id}/clave`, { motivo })).claveEntrega,
 
     obtenerRestaurantes: async () => (await pedir('GET', '/restaurantes')).restaurantes,
     crearRestaurante: async (datos) => (await pedir('POST', '/restaurantes', datos)).restaurante,
     editarRestaurante: (id, cambios) => pedir('PATCH', `/restaurantes/${id}`, cambios),
     cambiarEstadoRestaurante: (id, cambio) => pedir('POST', `/restaurantes/${id}/estado`, cambio),
     obtenerMenu: (id) => pedir('GET', `/restaurantes/${id}/menu`),
-    crearProducto: (id, datos) => pedir('POST', `/restaurantes/${id}/menu`, datos),
-    editarProducto: (id, productoId, cambios) => pedir('PATCH', `/restaurantes/${id}/menu/${productoId}`, cambios),
 
     obtenerRepartidores: async () => (await pedir('GET', '/repartidores')).repartidores,
     crearRepartidor: async (datos) => (await pedir('POST', '/repartidores', datos)).repartidor,
@@ -65,6 +64,8 @@ export function crearApiAdmin(token, { alPerderAcceso = () => {}, fetch = (...ar
     obtenerSolicitudes: async () => (await pedir('GET', '/solicitudes')).solicitudes,
     aprobarSolicitud: (id, datos) => pedir('POST', `/solicitudes/${id}/aprobar`, datos),
     rechazarSolicitud: (id, motivo) => pedir('POST', `/solicitudes/${id}/rechazar`, { motivo }),
+    obtenerRechazadas: async () => (await pedir('GET', '/solicitudes/rechazadas')).solicitudes,
+    marcarAvisoRechazo: (id, avisado) => pedir('POST', `/solicitudes/${id}/aviso`, { avisado }),
 
     obtenerFoto: async ({ id }) => (await pedir('GET', `/fotos/${id}`)).imagen,
 

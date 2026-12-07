@@ -1,6 +1,9 @@
-// Pedidos del día y desbloqueo de la clave de entrega. Aquí la clave nunca se lee de la base.
+// Pedidos del día, desbloqueo de la clave de entrega y su consulta.
+// La clave solo se lee de la base al consultarla con un motivo, y queda en Auditoría.
 
-const { ErrorEntrada, fechaISO, leerDia, leerId } = require("../../entrada");
+const { ErrorEntrada, fechaISO, leerDia, leerId, leerTexto } = require("../../entrada");
+const { ESTADOS_EN_CURSO } = require("../../claveEntrega");
+const { INCLUIR_MENSAJE, leerEstadoMensaje } = require("../../mensajes/reenvio");
 const { aCentavos } = require("../../calculos/dinero");
 const { auditar } = require("./comun");
 
@@ -26,6 +29,7 @@ const CAMPOS = {
   creadoEn: true,
   restaurante: { select: { id: true, nombre: true } },
   repartidor: { select: { id: true, nombre: true } },
+  ...INCLUIR_MENSAJE,
 };
 
 function presentarPedido(p) {
@@ -50,6 +54,7 @@ function presentarPedido(p) {
     pagadoAnticipado: p.pagadoAnticipado,
     intentosClave: p.intentosClave,
     claveBloqueada: p.claveBloqueada,
+    mensaje: leerEstadoMensaje(p),
     motivoCancelacion: p.motivoCancelacion,
     creadoEn: p.creadoEn.toISOString(),
   };
@@ -86,6 +91,22 @@ function registrarPedidos(router, prisma) {
       return actual;
     });
     res.json({ ok: true, pedido: presentarPedido(pedido) });
+  });
+
+  // Último recurso si al cliente no le llega el mensaje: el administrador lo llama y se la dicta.
+  router.post("/pedidos/:id/clave", async (req, res) => {
+    const id = leerId(req.params.id, "del pedido");
+    const motivo = leerTexto(req.body?.motivo, "el motivo", 300);
+    const claveEntrega = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM pedidos WHERE id = ${id} FOR UPDATE`; // corregir el teléfono la cambia
+      const pedido = await tx.pedido.findUnique({ where: { id }, select: { estado: true, claveEntrega: true } });
+      if (!pedido) throw new ErrorEntrada("Pedido no encontrado", 404);
+      if (!ESTADOS_EN_CURSO.includes(pedido.estado)) throw new ErrorEntrada("El pedido ya terminó", 409);
+      await auditar(tx, { entidad: "Pedido", entidadId: id, accion: "CLAVE_CONSULTADA", valorNuevo: { motivo } });
+      return pedido.claveEntrega;
+    });
+    res.set("Cache-Control", "no-store");
+    res.json({ ok: true, claveEntrega });
   });
 }
 

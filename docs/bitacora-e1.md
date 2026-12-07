@@ -281,6 +281,10 @@ Reemplaza a "Generar PIN". Donde las notas anteriores dicen "Generar PIN", ahora
 
 - Formulario público `#/solicitud` (`POST /api/solicitudes`). No crea cuentas ni envía mensajes. Una pendiente por teléfono y tipo, y máximo 100 en total. La respuesta no revela si el teléfono ya tiene cuenta; el panel sí lo avisa, y esa solicitud no se puede aprobar.
 - En el panel, "Solicitudes": aprobar crea la cuenta y su enlace en una sola operación; rechazar pide un motivo. La INE la captura el administrador al aprobar.
+- Al rechazar, el panel ofrece enviar por WhatsApp el motivo y el enlace para mandar otra solicitud. Lo envía el administrador y Pedimo no puede saber si lo hizo: él lo confirma con "Ya lo envié" (queda en Auditoría y se puede desmarcar).
+- Filtro "Rechazadas" (`GET /api/admin/solicitudes/rechazadas`, `POST /api/admin/solicitudes/:id/aviso`): motivo, fecha y si ya se avisó. Muestra una por teléfono y tipo, la última resuelta: si la siguiente se aprueba, sale; si se rechaza, cambia el motivo y vuelve a "Sin avisar". Se calcula al consultar; las solicitudes anteriores se conservan.
+- Límite: si la persona vuelve a solicitar con otro teléfono, no se relaciona con su rechazo anterior, que sigue en la lista.
+- Migración `20261207040000_aviso_rechazo`: `solicitudes.avisoRechazoEn`. Los rechazos anteriores quedan "Sin avisar".
 - Migración `20261207020000_solicitudes`. Antes de borrar un repartidor o restaurante hay que borrar también su solicitud (ON DELETE RESTRICT).
 
 ### Solicitud con documentos y perfil
@@ -291,6 +295,7 @@ Reemplaza a "Generar PIN". Donde las notas anteriores dicen "Generar PIN", ahora
 - Las fotos se guardan en PostgreSQL con AES-256-GCM y la clave `PEDIMO_CLAVE_FOTOS`. Sin ella el servidor no arranca; si se pierde o cambia, las fotos no se recuperan. Guardar una copia separada de los respaldos.
 - Esto cambia la regla anterior de no conservar la INE: la clave de elector sigue solo como hash, pero la foto cifrada se conserva mientras la cuenta exista. Al rechazar se borran todas las fotos; al dar de baja, INE, licencia y póliza. Los respaldos anteriores las conservan, cifradas.
 - Cada consulta de un documento en el panel queda en Auditoría ("DOCUMENTO CONSULTADO").
+- El nombre en el encabezado abre un menú con "Mi perfil" y "Cerrar sesión". El perfil (`#/perfil` y `#/restaurante/perfil`, antes `configuracion`) se divide en secciones; mapa y fotos se descargan al abrir la suya.
 - Al entrar por primera vez, el repartidor completa su perfil (rostro, vehículo y características). Antes no ve ni toma pedidos. No aplica a los repartidores anteriores ni a las altas manuales.
 - Licencia o seguro vencidos después del alta se avisan en el detalle del repartidor, pero no lo bloquean.
 - Puede unirse cualquier negocio, con la misma comisión. Solo cambiaron los textos: tablas, rutas y rol siguen como `restaurante`.
@@ -306,6 +311,22 @@ Esto no borra el teléfono perdido: si la app tenía la sesión abierta, los ped
 
 Al cerrar la sesión de un repartidor, los pedidos se borran del teléfono si la cola está vacía. Si hay cambios por enviar o con error, pedidos y cola se conservan hasta que vuelva a entrar y sincronice.
 
+## El negocio maneja su menú
+
+- Sin migración. `GET` y `POST /api/restaurante/productos` y `PATCH /api/restaurante/productos/:id` (backend/src/rutas/menuRestaurante.js). Auditoría con usuario `restaurante:<id>`.
+- Pantalla `#/restaurante/menu`, en la pestaña "Menú". Los productos no se borran: se desactivan y se pueden reactivar.
+- El administrador solo ve el menú: se quitaron sus rutas y botones de alta y edición.
+- Sigue pendiente guardar el nombre del producto en el pedido: si el negocio lo renombra, también cambia en los pedidos anteriores. Los montos no cambian.
+
+## La clave de entrega llega solo al cliente
+
+- Migración `20261207050000_mensajes_cliente`: `pedidos.tokenCliente` y la tabla `mensajes_cliente`. Operación, alta en Meta y plantillas: docs/whatsapp.md.
+- `PEDIMO_WHATSAPP` sin definir deja todo como antes. Encendido, el negocio ve el estado del mensaje en lugar de la clave y puede reenviarlo o corregir el teléfono.
+- El mensaje se guarda con el pedido y lo envía una cola dentro del servidor (backend/src/mensajes/): si Meta falla, el pedido se registra igual.
+- El cliente abre `#/pedido/<token>` sin cuenta. El token se protege como la clave: no sale en Auditoría ni en ninguna respuesta.
+- El administrador puede ver la clave con un motivo, que queda en Auditoría (`CLAVE_CONSULTADA`).
+- El teléfono del cliente ahora debe tener 10 dígitos, en cualquier modo.
+
 ## INE con hash
 
 - `repartidores.ine` se reemplaza por `ineHash` (único, HMAC-SHA256 con `PEDIMO_CLAVE_INE`) e `ineUltimos4`. Migración `20261206234000_ine_hash`.
@@ -320,6 +341,7 @@ Al cerrar la sesión de un repartidor, los pedidos se borran del teléfono si la
 
 ## Pendientes antes del piloto
 
+- WhatsApp al cliente: crear la cuenta de Meta, aprobar las plantillas y probar un envío real. Solo se ha probado simulado (docs/whatsapp.md).
 - Decidir si la comida pagada por anticipado genera comisión del restaurante. Hoy la genera igual que las demás.
 - El pago anticipado solo se puede marcar por la API: la pantalla del restaurante no lo ofrece.
 - Límite de intentos por IP en el inicio de sesión (`POST /api/sesion`). El bloqueo es por credencial: quien conozca el teléfono del administrador, o el teléfono o número de otra cuenta, puede impedir que entre con 5 fallos cada 15 minutos.
@@ -328,7 +350,7 @@ Al cerrar la sesión de un repartidor, los pedidos se borran del teléfono si la
 - Aviso de privacidad (`#/privacidad`): es un borrador. Falta la revisión del abogado y el nombre, domicilio y contacto del responsable. No recibir documentos reales antes.
 - Decidir si se excluyen giros, como alcohol o medicamentos con receta. Hoy lo decide el administrador al aprobar.
 - Cambiar de bicicleta a motocicleta, o renovar la foto de la licencia o la póliza, no se puede desde la app.
-- Decidir cuánto tiempo se guardan las solicitudes rechazadas.
+- Decidir cuánto tiempo se guardan las solicitudes rechazadas. Hoy no se borran: nombre, teléfono y motivo siguen a la vista en el panel.
 - Editar los porcentajes generales y el pago mínimo (documento, sección 5.3).
 - Probar en un teléfono real con HTTPS, que el service worker necesita. Incluye enviar un enlace de acceso por WhatsApp: con `localhost` no abre en otro teléfono.
 - Borrar los datos de prueba de `pedimo`: restaurante 1 y repartidor 2, con sus pedidos.

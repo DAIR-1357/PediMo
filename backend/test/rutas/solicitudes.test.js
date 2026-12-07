@@ -323,15 +323,62 @@ describe("solicitudes", () => {
     assert.notEqual(await enviada(DE_RESTAURANTE), id);
   });
 
+  test("rechazadas: una por teléfono y tipo, con el último motivo; sale al aprobarse la siguiente", async () => {
+    const rechazadas = async () => (await admin("GET", "/solicitudes/rechazadas")).datos.solicitudes;
+    const rechazar = async (id, motivo) => assert.equal((await admin("POST", `/solicitudes/${id}/rechazar`, { motivo })).status, 200);
+    const resumen = async () => (await rechazadas()).map((s) => [s.tipo, s.motivo, s.veces, s.otraPendiente, s.avisadaEn]);
+
+    const primera = await enviada(DE_REPARTIDOR);
+    assert.deepEqual(await rechazadas(), []);
+    await rechazar(primera, "INE borrosa");
+    assert.deepEqual(await rechazadas(), [{
+      id: primera, tipo: "REPARTIDOR", nombre: "Rosa", telefono: TELEFONO, motivo: "INE borrosa", rechazadaEn: HOY.toISOString(),
+      avisadaEn: null, veces: 1, otraPendiente: false,
+    }]);
+    assert.equal((await admin("POST", `/solicitudes/${primera}/aviso`, { avisado: true })).status, 200);
+
+    reloj = new Date("2026-12-07T02:00:00Z");
+    const segunda = await enviada(DE_REPARTIDOR);
+    assert.deepEqual(await resumen(), [["REPARTIDOR", "INE borrosa", 1, true, HOY.toISOString()]]);
+    await rechazar(segunda, "INE vencida"); // motivo nuevo, y de este todavía no se avisa
+    assert.deepEqual(await resumen(), [["REPARTIDOR", "INE vencida", 2, false, null]]);
+
+    // El mismo teléfono como negocio va aparte.
+    reloj = new Date("2026-12-08T02:00:00Z");
+    await rechazar(await enviada(DE_RESTAURANTE), "Fuera de zona");
+    const tercera = await enviada(DE_REPARTIDOR);
+    assert.equal((await admin("POST", `/solicitudes/${tercera}/aprobar`, { nombre: "Rosa", telefono: TELEFONO, ine: INE })).status, 201);
+    assert.deepEqual(await resumen(), [["RESTAURANTE", "Fuera de zona", 1, false, null]]);
+    assert.equal(await prisma.solicitud.count({ where: { estado: "RECHAZADA" } }), 3); // el historial se conserva
+  });
+
+  test("aviso de rechazo: se marca, repetirlo no cambia la fecha y se puede desmarcar; solo en rechazadas", async () => {
+    const id = await enviada(DE_REPARTIDOR);
+    const avisar = async (avisado) => (await admin("POST", `/solicitudes/${id}/aviso`, { avisado })).status;
+    const fecha = async () => (await prisma.solicitud.findUnique({ where: { id } })).avisoRechazoEn;
+    assert.equal(await avisar(true), 409);
+    await admin("POST", `/solicitudes/${id}/rechazar`, { motivo: "x" });
+    for (const malo of [undefined, null, "true", 1]) assert.equal(await avisar(malo), 400);
+    assert.equal(await avisar(true), 200);
+    reloj = new Date("2026-12-07T02:00:00Z");
+    assert.equal(await avisar(true), 200);
+    assert.deepEqual(await fecha(), HOY);
+    assert.equal(await avisar(false), 200);
+    assert.equal(await fecha(), null);
+    const registros = await prisma.auditoria.findMany({ where: { accion: "AVISO DE RECHAZO" }, orderBy: { id: "asc" } });
+    assert.deepEqual(registros.map((a) => [a.entidadId, a.valorNuevo.avisado].join()), [`${id},true`, `${id},false`]);
+  });
+
   test("solo el administrador las ve y resuelve; 404 si no existe", async () => {
     const { restaurante } = await crearPedidoEjemplo(prisma);
     const deRestaurante = await autorizar(prisma, "RESTAURANTE", restaurante.id);
-    for (const [metodo, ruta] of [["GET", ""], ["POST", "/1/aprobar"], ["POST", "/1/rechazar"]]) {
+    for (const [metodo, ruta] of [["GET", ""], ["POST", "/1/aprobar"], ["POST", "/1/rechazar"], ["GET", "/rechazadas"], ["POST", "/1/aviso"]]) {
       assert.equal((await llamar(metodo, `/admin/solicitudes${ruta}`)).status, 401);
       assert.equal((await llamar(metodo, `/admin/solicitudes${ruta}`, undefined, deRestaurante)).status, 403);
     }
     assert.equal((await admin("POST", "/solicitudes/999/aprobar", {})).status, 404);
     assert.equal((await admin("POST", "/solicitudes/999/rechazar", { motivo: "x" })).status, 404);
+    assert.equal((await admin("POST", "/solicitudes/999/aviso", { avisado: true })).status, 404);
     assert.equal((await admin("POST", "/solicitudes/abc/aprobar", {})).status, 400);
   });
 });

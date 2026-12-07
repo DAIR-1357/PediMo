@@ -133,7 +133,7 @@ export default function Solicitud() {
       <section className="tarjeta" role="status">
         <h2>Recibimos tu solicitud</h2>
         <p>
-          El administrador revisará tus datos y documentos. Por ahora no te llegará ningún mensaje: si la aprueba, te enviará por WhatsApp
+          El administrador revisará tus datos y documentos. Te avisará el resultado por WhatsApp: si la aprueba, te llegará
           un enlace para crear tu contraseña.
         </p>
         <a className="volver" href="#/">Volver</a>

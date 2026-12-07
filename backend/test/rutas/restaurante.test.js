@@ -46,9 +46,9 @@ describe("rutas /api/restaurante en pedimo_test", () => {
     b = await crearRestaurante("B");
   });
 
-  async function pedir(ruta, restauranteId, cuerpo) {
+  async function pedir(ruta, restauranteId, cuerpo, metodo = cuerpo === undefined ? "GET" : "POST") {
     const r = await fetch(`${base}${ruta}`, {
-      method: cuerpo === undefined ? "GET" : "POST",
+      method: metodo,
       headers: {
         ...(restauranteId !== undefined ? await autorizar(prisma, "RESTAURANTE", restauranteId) : {}),
         ...(cuerpo !== undefined ? { "Content-Type": "application/json" } : {}),
@@ -69,7 +69,7 @@ describe("rutas /api/restaurante en pedimo_test", () => {
       { productoId: restaurante.refresco.id, cantidad: 1 },
     ],
     clienteNombre: "Cliente Prueba",
-    clienteTelefono: "555-0003",
+    clienteTelefono: "7475550003",
     clienteDireccion: "Calle 2",
     ...cambios,
   });
@@ -93,6 +93,71 @@ describe("rutas /api/restaurante en pedimo_test", () => {
       { id: a.guisado.id, nombre: "Guisado A", precioCentavos: 12550 },
       { id: a.refresco.id, nombre: "Refresco A", precioCentavos: 4900 },
     ]);
+  });
+
+  const editarProducto = (restauranteId, id, cambios) => pedir(`/productos/${id}`, restauranteId, cambios, "PATCH");
+
+  test("productos: alta, edición, desactivar y reactivar se reflejan en lo que se puede pedir", async () => {
+    const enMenu = async (id) => (await pedir("/menu", a.id)).datos.productos.find((p) => p.id === id);
+
+    // El negocio es el de la sesión, aunque el cuerpo diga otro.
+    const alta = await pedir("/productos", a.id, { nombre: "Taco", precioCentavos: 1550, restauranteId: b.id });
+    assert.equal(alta.status, 201);
+    const { id } = alta.datos.producto;
+    assert.deepEqual(alta.datos.producto, { id, nombre: "Taco", precioCentavos: 1550, activo: true });
+    assert.equal((await prisma.productoMenu.findUnique({ where: { id } })).restauranteId, a.id);
+    assert.equal((await enMenu(id)).precioCentavos, 1550);
+
+    assert.equal((await editarProducto(a.id, id, { nombre: "Taco dorado", precioCentavos: 1800, restauranteId: b.id })).status, 200);
+    assert.deepEqual(await enMenu(id), { id, nombre: "Taco dorado", precioCentavos: 1800 });
+
+    assert.equal((await editarProducto(a.id, id, { activo: false })).status, 200);
+    assert.equal(await enMenu(id), undefined);
+    const { productos } = (await pedir("/productos", a.id)).datos;
+    assert.deepEqual(productos.map((p) => [p.nombre, p.activo]), [
+      ["Guisado A", true], ["Refresco A", true], ["Inactivo A", false], ["Taco dorado", false],
+    ]);
+    assert.equal((await editarProducto(a.id, id, { activo: true })).status, 200);
+    assert.equal((await enMenu(id)).precioCentavos, 1800);
+
+    const auditoria = await prisma.auditoria.findMany({ where: { entidad: "ProductoMenu" }, orderBy: { id: "asc" } });
+    assert.deepEqual(auditoria.map((x) => x.accion), ["ALTA", "EDICION", "EDICION", "EDICION"]);
+    assert.ok(auditoria.every((x) => x.usuario === `restaurante:${a.id}` && x.entidadId === String(id)));
+    assert.equal(auditoria[1].valorAnterior.nombre, "Taco");
+  });
+
+  test("productos: 409 si ya hay uno activo con ese nombre, al crear, renombrar o reactivar", async () => {
+    assert.equal((await pedir("/productos", a.id, { nombre: "guisado a", precioCentavos: 100 })).status, 409);
+    assert.equal((await editarProducto(a.id, a.refresco.id, { nombre: "GUISADO A" })).status, 409);
+    assert.equal((await pedir("/productos", a.id, { nombre: "Inactivo A", precioCentavos: 100 })).status, 201);
+    assert.equal((await editarProducto(a.id, a.inactivo.id, { activo: true })).status, 409);
+    assert.equal((await pedir("/productos", a.id, { nombre: "Guisado B", precioCentavos: 100 })).status, 201); // el de otro negocio no estorba
+  });
+
+  test("productos: doble toque al agregar crea uno solo", async () => {
+    const alta = () => pedir("/productos", a.id, { nombre: "Taco", precioCentavos: 1500 });
+    assert.deepEqual((await Promise.all([alta(), alta()])).map((r) => r.status).sort(), [201, 409]);
+  });
+
+  test("productos: 400 con datos inválidos, 404 con los de otro negocio, 401 sin sesión y 403 suspendido", async () => {
+    for (const precioCentavos of [0, -100, 10.5, "1000", undefined, 10_000_000_000]) {
+      assert.equal((await pedir("/productos", a.id, { nombre: "Taco", precioCentavos })).status, 400);
+    }
+    assert.equal((await pedir("/productos", a.id, { nombre: " ", precioCentavos: 100 })).status, 400);
+    for (const cambios of [{}, { activo: "no" }, { precioCentavos: 0 }]) {
+      assert.equal((await editarProducto(a.id, a.guisado.id, cambios)).status, 400);
+    }
+    assert.equal((await editarProducto(a.id, "abc", { activo: false })).status, 400);
+
+    assert.equal((await editarProducto(a.id, b.guisado.id, { precioCentavos: 1 })).status, 404);
+    assert.equal((await editarProducto(a.id, 999999, { precioCentavos: 1 })).status, 404);
+    assert.equal((await editarProducto(undefined, a.guisado.id, { precioCentavos: 1 })).status, 401);
+    await prisma.restaurante.update({ where: { id: a.id }, data: { estado: "SUSPENDIDO" } });
+    assert.equal((await editarProducto(a.id, a.guisado.id, { precioCentavos: 1 })).status, 403);
+    for (const { guisado } of [a, b]) {
+      assert.equal((await prisma.productoMenu.findUnique({ where: { id: guisado.id } })).precio.toFixed(2), "125.50");
+    }
+    assert.equal(await prisma.auditoria.count({ where: { entidad: "ProductoMenu" } }), 0);
   });
 
   // --- Registro ---

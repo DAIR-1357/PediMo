@@ -180,29 +180,14 @@ test('pantallas del administrador en el navegador', (t) =>
         await nav.esperarTexto(/Contacto: 555-2/)
       })
 
-      await paso('6. menú: alta, edición, desactivación y activación', async () => {
-        const producto = () => prisma.productoMenu.findFirst({ where: { restaurante: { nombre: 'Taquería Lupita' } } })
-        await clic('Nuevo producto')
-        await campo('nombre', 'Guisado')
-        await campo('precio', '12,5')
-        await clic('Agregar al menú')
-        await nav.esperarTexto(/Escribe el precio en pesos/)
-        await campo('precio', '125.50')
-        await clic('Agregar al menú')
-        await nav.esperarTexto(/Guisado\s+\$125\.50/)
-        await clic('Editar Guisado')
-        await campo('precio', '130')
-        await clic('Guardar producto')
-        await nav.esperarTexto(/Guisado\s+\$130\.00/)
-        assert.equal((await producto()).precio.toFixed(2), '130.00')
-
-        await clic('Desactivar Guisado')
-        await clic('Confirmar desactivación')
-        await nav.esperarTexto(/Guisado\s+Desactivado/)
-        assert.equal((await producto()).activo, false)
-        await clic('Activar Guisado')
-        await clic('Confirmar activación')
-        await nav.esperarTexto(/Guisado\s+\$130\.00/)
+      await paso('6. menú: lo ve, pero no lo cambia', async () => {
+        const { id } = await prisma.restaurante.findFirst({ where: { nombre: 'Taquería Lupita' } })
+        await prisma.productoMenu.createMany({
+          data: [{ restauranteId: id, nombre: 'Guisado', precio: '130.00' }, { restauranteId: id, nombre: 'Agua', precio: '10.00', activo: false }],
+        })
+        await nav.evaluar('() => { window.dispatchEvent(new Event("online")) }') // pide los datos de nuevo
+        await nav.esperarTexto(/El negocio maneja su menú[\s\S]*Guisado\s+\$130\.00[\s\S]*Agua\s+Desactivado/)
+        assert.equal(await nav.evaluar(`() => document.querySelectorAll('[aria-label="Menú"] button').length`), 0)
         await revisarAncho()
         await captura('restaurante')
       })
@@ -338,7 +323,47 @@ test('pantallas del administrador en el navegador', (t) =>
         await clic('Rechazar')
         await nav.escribir('textarea', 'Fuera de zona')
         await clic('Confirmar rechazo')
+        await nav.esperarTexto(/Solicitud rechazada[\s\S]*Tacos Luz[\s\S]*7478880002/)
+        const aviso = new URL(await nav.evaluar('() => document.querySelector("a[href^=\\"https://wa.me/\\"]").href'))
+        assert.equal(aviso.pathname, '/527478880002')
+        assert.match(aviso.searchParams.get('text'), /Motivo: Fuera de zona\n/)
+        assert.ok(aviso.searchParams.get('text').endsWith(`${URL_VITE}/#/solicitud`))
+        await revisarAncho()
+        await captura('solicitud-rechazada')
+        await clic('Volver a solicitudes')
         await nav.esperarTexto(/No hay solicitudes por revisar/)
+
+        const mostrar = (estado) => nav.evaluar(`(v) => {
+          const s = document.querySelector('#filtro-solicitudes')
+          Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, v)
+          s.dispatchEvent(new Event('change', { bubbles: true }))
+        }`, estado)
+        await mostrar('RECHAZADA')
+        await nav.esperarTexto(/Tacos Luz[\s\S]*7478880002[\s\S]*Motivo: Fuera de zona[\s\S]*Sin avisar/)
+        assert.equal(await nav.evaluar('() => document.querySelector("a[href^=\\"https://wa.me/\\"]").href'), aviso.href)
+        await revisarAncho()
+        await captura('solicitudes-rechazadas')
+        await clic('Ya lo envié')
+        await nav.esperarTexto(/Avisado por WhatsApp el/)
+        await clic('Marcar como sin avisar')
+        await nav.esperarTexto(/Sin avisar/)
+        // Corrige y la envía otra vez; se vuelve a rechazar, ahora marcando el aviso al momento.
+        await solicitar(deNegocio({ nombre: 'Tacos Luz', direccion: 'Centro 9', contacto: 'Luz', telefono: '7478880002' }))
+        await mostrar('PENDIENTE')
+        await nav.esperarTexto(/Centro 9/)
+        await mostrar('RECHAZADA')
+        await nav.esperarTexto(/Ya envió otra solicitud/)
+        await mostrar('PENDIENTE')
+        await nav.esperarTexto(/Centro 9/)
+        await clic('Rechazar')
+        await nav.escribir('textarea', 'Falta la foto del local')
+        await clic('Confirmar rechazo')
+        await nav.esperarTexto(/Solicitud rechazada/)
+        await clic('Ya lo envié')
+        await nav.esperarTexto(/No hay solicitudes por revisar/)
+        await mostrar('RECHAZADA')
+        await nav.esperarTexto(/Motivo: Falta la foto del local[\s\S]*Rechazada 2 veces[\s\S]*Avisado por WhatsApp el/)
+        await nav.esperarTexto(/Fuera de zona/, false)
 
         await crearContrasena(token)
         const [status, entro] = await entrarPorApi(telefono, CLAVE_NUEVA)
@@ -613,7 +638,7 @@ test('pantallas del administrador en el navegador', (t) =>
 
         // El resto de las pantallas con acciones: al recargar se deshabilitan todas y al terminar vuelven.
         const pantallas = [
-          [`#/admin/restaurantes/${restaurante.id}`, /Nuevo producto/],
+          [`#/admin/restaurantes/${restaurante.id}`, /Editar datos/],
           [`#/admin/repartidores/${repartidor.id}`, /Registrar entrega/],
           ['#/admin/tarifas', /Editar tarifas/],
           ['#/admin/reclamos', /Aprobar/],

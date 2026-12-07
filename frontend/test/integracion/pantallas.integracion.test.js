@@ -334,9 +334,19 @@ test('pantallas del repartidor en el navegador', (t) =>
       'cerrar sesión: con cambios por enviar conserva pedidos y cola; sin ellos, los borra del teléfono': async () => {
         const { pedidos: [pedido], repartidor } = await empezar(['ASIGNADO'])
         await recogerSinSenal()
-        await nav.clic(`Repartidor ${repartidor.id}`)
+        await nav.clic(repartidor.nombre)
         await nav.esperarTexto(/1 cambio por enviar/)
-        await captura('configuracion')
+        await captura('menu-cuenta')
+        // Escape y tocar fuera cierran el menú sin cerrar la sesión.
+        for (const cerrar of [
+          '() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))',
+          '() => document.querySelector("main").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))',
+        ]) {
+          await nav.evaluar(cerrar)
+          await nav.esperarTexto(/Cerrar sesión/, false)
+          await nav.clic(repartidor.nombre)
+          await nav.esperarTexto(/Cerrar sesión/)
+        }
         await nav.clic('Cerrar sesión')
         assert.doesNotMatch(await nav.esperarTexto(/Quiero unirme/), /Pedido 1|Calle 2/)
         assert.equal((await leerGuardado())['pedimo.repartidorSesion'], undefined)
@@ -352,7 +362,7 @@ test('pantallas del repartidor en el navegador', (t) =>
 
         // Con señal, la sesión también desaparece del servidor.
         const sesiones = await prisma.sesion.count()
-        await nav.clic(`Repartidor ${repartidor.id}`)
+        await nav.clic(repartidor.nombre)
         await nav.clic('Cerrar sesión')
         await nav.esperarTexto(/Quiero unirme/)
         const limite = Date.now() + 5000

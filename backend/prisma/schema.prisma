@@ -74,6 +74,18 @@ enum TipoFoto {
   VEHICULO
 }
 
+enum TipoMensaje {
+  REGISTRO
+  REPARTIDOR
+}
+
+enum EstadoMensaje {
+  PENDIENTE
+  ENVIADO
+  ENTREGADO
+  FALLIDO
+}
+
 // Cualquier negocio que haga envíos, no solo de comida. En las pantallas se llama "negocio".
 model Restaurante {
   id                 Int            @id @default(autoincrement())
@@ -158,6 +170,9 @@ model Pedido {
   // Intentos fallidos de la clave al marcar ENTREGADO. Con 3 se bloquea hasta que el administrador lo desbloquee.
   intentosClave       Int                  @default(0)
   claveBloqueada      Boolean              @default(false)
+  // Abre la página donde el cliente ve su clave: se protege igual que ella. Null: la clave la dicta el negocio
+  // (pedidos anteriores o registrados con los mensajes apagados).
+  tokenCliente        String?              @unique
   montoComida         Decimal              @db.Decimal(10, 2)
   distanciaKm         Decimal              @db.Decimal(5, 2)
   // Montos calculados al registrar el pedido (foto del momento).
@@ -175,12 +190,33 @@ model Pedido {
   productos           PedidoProducto[]
   reclamos            Reclamo[]
   cambios             CambioSincronizado[]
+  mensajes            MensajeCliente[]
 
   @@index([restauranteId, dia])
   @@index([repartidorId, dia])
   @@index([estado])
   @@index([corteId])
   @@map("pedidos")
+}
+
+// Aviso por WhatsApp al cliente (src/mensajes/). Se guarda junto con el pedido y lo envía la cola del servidor.
+// No lleva teléfono ni texto: se arman con el pedido al enviar.
+model MensajeCliente {
+  id             Int           @id @default(autoincrement())
+  pedidoId       Int
+  pedido         Pedido        @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+  tipo           TipoMensaje
+  estado         EstadoMensaje @default(PENDIENTE)
+  intentos       Int           @default(0)
+  proximoIntento DateTime      @default(now())
+  idMeta         String?       @unique // Con él avisa Meta si se entregó
+  error          String? // Código o razón corta; nunca datos del cliente
+  creadoEn       DateTime      @default(now())
+  actualizadoEn  DateTime      @updatedAt
+
+  @@index([pedidoId])
+  @@index([estado, proximoIntento])
+  @@map("mensajes_cliente")
 }
 
 // Cambio de estado enviado desde la cola sin conexión del repartidor.
@@ -361,6 +397,7 @@ model Solicitud {
   avisoAceptadoEn DateTime? // Cuándo aceptó el aviso de privacidad
   estado          EstadoSolicitud @default(PENDIENTE)
   motivoRechazo   String?
+  avisoRechazoEn  DateTime? // Cuándo confirmó el administrador que avisó del rechazo por WhatsApp. Null: sin avisar
   creadaEn        DateTime        @default(now())
   resueltaEn      DateTime?
   // Cuenta que se creó al aprobarla.

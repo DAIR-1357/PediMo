@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { crearApiAdmin } from '../../src/admin/api.js'
-import { enlaceWhatsApp } from '../../src/admin/activacion.js'
+import { enlaceRechazo, enlaceWhatsApp } from '../../src/admin/activacion.js'
 import { textoAcceso, camposAcceso, camposRepartidor, prepararProducto, prepararRepartidor, prepararRestaurante, prepararTramos, soloCambios } from '../../src/admin/datos.js'
 import { centavosAPesos, dosDecimales, pesosACentavos } from '../../src/admin/montos.js'
 import { borrarToken, guardarToken, leerToken } from '../../src/admin/sesion.js'
@@ -64,6 +64,16 @@ test('enlaceWhatsApp: abre el chat de ese número con el enlace completo, y el t
   const mensaje = url.searchParams.get('text')
   assert.match(mensaje, /^Hola, Ana & Beto\./)
   assert.ok(mensaje.includes('https://pedimo.mx/#/activar/ab-_9\n'))
+})
+
+test('enlaceRechazo: abre el chat de ese número con el motivo y el enlace para enviar otra solicitud', () => {
+  const datos = { nombre: 'Ana & Beto', telefono: '7470000001', motivo: ' La INE no se lee & está vencida\nEnvía otra foto #2 ' }
+  const url = new URL(enlaceRechazo(datos, { origin: 'https://pedimo.mx', pathname: '/' }))
+  assert.deepEqual([url.origin, url.pathname, url.hash, [...url.searchParams.keys()]], ['https://wa.me', '/527470000001', '', ['text']])
+  const mensaje = url.searchParams.get('text')
+  assert.match(mensaje, /^Hola, Ana & Beto\./)
+  assert.ok(mensaje.includes('\n\nMotivo: La INE no se lee & está vencida\nEnvía otra foto #2\n\n'))
+  assert.ok(mensaje.endsWith('https://pedimo.mx/#/solicitud'))
 })
 
 test('textoAcceso: sin acceso, con contraseña, enlace vigente y enlace vencido', () => {

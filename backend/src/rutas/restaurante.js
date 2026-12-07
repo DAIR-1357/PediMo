@@ -2,12 +2,15 @@
 // Toda consulta filtra por req.restaurante.id; el restaurante nunca se toma del cuerpo ni de la URL.
 
 const express = require("express");
+const { registrarMenu } = require("./menuRestaurante");
 const { identificarRestaurante } = require("../middleware/identificarRestaurante");
-const { ID_MAXIMO, ErrorEntrada, fechaISO, leerDia, leerId, leerTexto, leerUuid } = require("../entrada");
+const { ID_MAXIMO, ErrorEntrada, fechaISO, leerDia, leerId, leerTelefono, leerTexto, leerUuid } = require("../entrada");
 const { cargarParametros } = require("../configuracion");
 const { INCLUIR_FOTOS, abrirFoto } = require("../fotos");
 const { presentarNegocio } = require("../perfiles");
-const { generarClaveEntrega } = require("../claveEntrega");
+const { generarClaveEntrega, generarTokenCliente, sinSecretos } = require("../claveEntrega");
+const { encolarMensaje } = require("../mensajes/cola");
+const { INCLUIR_MENSAJE, corregirTelefono, leerEstadoMensaje, reenviarMensaje } = require("../mensajes/reenvio");
 const { cancelarPedido, ErrorEstadoPedido } = require("../estadosRestaurante");
 const { paraResumen, consultarCorte } = require("../cortes");
 const { esLunes, lunesDelDia, razonDiaRechazado, fechaLarga } = require("../semana");
@@ -59,6 +62,9 @@ function leerProductos(lista) {
   return productos;
 }
 
+/** Devuelve los 10 dígitos: ahí llega el mensaje con el pedido. */
+const leerTelefonoCliente = (valor) => leerTelefono(leerTexto(valor, "el teléfono del cliente", 30));
+
 /** Valida el cuerpo del POST. Los precios y montos que mande el cliente se ignoran. */
 function leerRegistro(cuerpo) {
   const c = cuerpo ?? {};
@@ -71,13 +77,13 @@ function leerRegistro(cuerpo) {
     distanciaKm: leerDistancia(c.distanciaKm),
     productos: leerProductos(c.productos),
     clienteNombre: leerTexto(c.clienteNombre, "el nombre del cliente", 100),
-    clienteTelefono: leerTexto(c.clienteTelefono, "el teléfono del cliente", 30),
+    clienteTelefono: leerTelefonoCliente(c.clienteTelefono),
     clienteDireccion: leerTexto(c.clienteDireccion, "la dirección del cliente", 300),
     pagadoAnticipado: c.pagadoAnticipado ?? false,
   };
 }
 
-/** Lista blanca de campos para el restaurante dueño. Nunca incluye claveEntrega. */
+/** Lista blanca de campos para el restaurante dueño. Nunca incluye claveEntrega ni tokenCliente. */
 function presentarPedido(p) {
   const montoComidaCentavos = aCentavos(p.montoComida);
   const tarifaClienteCentavos = aCentavos(p.tarifaCliente);
@@ -152,13 +158,14 @@ async function cotizar(prisma, restaurante, registro) {
   return { productos, montos };
 }
 
-async function guardarPedido(prisma, restauranteId, registro, { productos, montos }) {
+async function guardarPedido(prisma, restauranteId, registro, { productos, montos }, { conMensaje, ahora }) {
   return prisma.$transaction(async (tx) => {
     const pedido = await tx.pedido.create({
       data: {
         ...registro,
         restauranteId,
         claveEntrega: generarClaveEntrega(),
+        tokenCliente: conMensaje ? generarTokenCliente() : null,
         montoComida: aPesos(montos.montoComida),
         tarifaCliente: aPesos(montos.tarifaCliente),
         pagoRepartidor: aPesos(montos.pagoRepartidor),
@@ -173,16 +180,18 @@ async function guardarPedido(prisma, restauranteId, registro, { productos, monto
         entidad: "Pedido",
         entidadId: String(pedido.id),
         accion: "REGISTRO",
-        valorNuevo: JSON.parse(JSON.stringify({ ...pedido, claveEntrega: undefined })),
+        valorNuevo: sinSecretos(pedido),
         usuario: `restaurante:${restauranteId}`,
       },
     });
+    if (conMensaje) await encolarMensaje(tx, pedido.id, "REGISTRO", ahora);
     return pedido;
   });
 }
 
-function crearRutasRestaurante(prisma, { ahora }) {
+function crearRutasRestaurante(prisma, { ahora, mensajes }) {
   const router = express.Router();
+  const mensajesActivos = mensajes.modo !== "apagado";
   router.use(identificarRestaurante(prisma, { ahora }));
 
   const buscarRegistro = (restauranteId, idRegistro) =>
@@ -201,6 +210,9 @@ function crearRutasRestaurante(prisma, { ahora }) {
     res.json({ ok: true, imagen });
   });
 
+  registrarMenu(router, prisma);
+
+  // Solo lo que se puede pedir, para registrar pedidos.
   router.get("/menu", async (req, res, next) => {
     try {
       const productos = await prisma.productoMenu.findMany({
@@ -250,7 +262,7 @@ function crearRutasRestaurante(prisma, { ahora }) {
       const cotizacion = await cotizar(prisma, req.restaurante, registro);
       let pedido;
       try {
-        pedido = await guardarPedido(prisma, restauranteId, registro, cotizacion);
+        pedido = await guardarPedido(prisma, restauranteId, registro, cotizacion, { conMensaje: mensajesActivos, ahora: ahora() });
       } catch (error) {
         if (error.code !== "P2002") throw error;
         // Otra petición con el mismo idRegistro ganó la carrera.
@@ -278,19 +290,41 @@ function crearRutasRestaurante(prisma, { ahora }) {
     }
   });
 
-  // Único lugar donde se entrega claveEntrega: el restaurante se la dicta al cliente.
+  // La clave solo se entrega en pedidos sin mensaje, donde el negocio se la dicta al cliente.
+  // En los demás va el estado del mensaje: la clave es solo para el cliente.
   router.get("/pedidos/:id", async (req, res, next) => {
     try {
       const pedido = await prisma.pedido.findFirst({
         where: { id: leerId(req.params.id, "del pedido"), restauranteId: req.restaurante.id },
-        include: INCLUIR_PRODUCTOS,
+        include: { ...INCLUIR_PRODUCTOS, ...INCLUIR_MENSAJE },
       });
       if (!pedido) throw new ErrorEntrada("Pedido no encontrado", 404);
       res.set("Cache-Control", "no-store");
-      res.json({ ok: true, pedido: { ...presentarPedido(pedido), claveEntrega: pedido.claveEntrega } });
+      const aviso = pedido.tokenCliente === null ? { claveEntrega: pedido.claveEntrega } : { mensaje: leerEstadoMensaje(pedido) };
+      res.json({ ok: true, pedido: { ...presentarPedido(pedido), ...aviso } });
     } catch (error) {
       next(error);
     }
+  });
+
+  const leerReenvio = (req) => ({
+    pedidoId: leerId(req.params.id, "del pedido"),
+    restauranteId: req.restaurante.id,
+    activo: mensajesActivos,
+    ahora: ahora(),
+  });
+
+  router.post("/pedidos/:id/reenviar", async (req, res) => {
+    const datos = leerReenvio(req);
+    await prisma.$transaction((tx) => reenviarMensaje(tx, datos));
+    res.json({ ok: true });
+  });
+
+  // Genera clave y enlace nuevos, y envía otra vez el mensaje.
+  router.post("/pedidos/:id/telefono", async (req, res) => {
+    const datos = { ...leerReenvio(req), telefono: leerTelefonoCliente(req.body?.telefono) };
+    await prisma.$transaction((tx) => corregirTelefono(tx, datos));
+    res.json({ ok: true });
   });
 
   router.post("/pedidos/:id/cancelar", async (req, res, next) => {

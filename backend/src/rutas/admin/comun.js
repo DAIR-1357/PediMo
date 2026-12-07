@@ -1,4 +1,4 @@
-// Piezas compartidas por las rutas del administrador.
+// Piezas compartidas por las rutas del administrador y el menú del negocio.
 
 const { bloquearRecurso } = require("../../bloqueos");
 const { ErrorEntrada, leerTexto } = require("../../entrada");
@@ -42,9 +42,9 @@ function leerCambioEstado(cuerpo) {
 }
 
 /** Quien llama pasa valores ya presentados: sin claveEntrega ni INE. */
-function auditar(tx, { entidad, entidadId, accion, valorAnterior, valorNuevo }) {
+function auditar(tx, { entidad, entidadId, accion, valorAnterior, valorNuevo, usuario = USUARIO }) {
   return tx.auditoria.create({
-    data: { entidad, entidadId: String(entidadId), accion, valorAnterior, valorNuevo, usuario: USUARIO },
+    data: { entidad, entidadId: String(entidadId), accion, valorAnterior, valorNuevo, usuario },
   });
 }
 
