@@ -80,7 +80,8 @@ describe("pedidos de la app del cliente en pedimo_test", () => {
     const r = await comoAna("/cotizar", { cuerpo: { ...carrito(), productos: [{ productoId: taco.id, cantidad: 2, precioCentavos: 1 }, { productoId: agua.id, cantidad: 1 }] } });
     assert.equal(r.status, 200, r.texto);
     assert.deepEqual(r.datos.cotizacion, {
-      abierto: true, distanciaKm: "1.45", montoComidaCentavos: 30000, descuentoCentavos: 0, tarifaClienteCentavos: 2500, cuotaServicioCentavos: 500, totalCentavos: 33000,
+      abierto: true, horasParaProgramar: [], distanciaKm: "1.45", montoComidaCentavos: 30000, descuentoCentavos: 0, tarifaClienteCentavos: 2500, cuotaServicioCentavos: 500, totalCentavos: 33000,
+      descuentoCuponCentavos: 0, errorCupon: null, cargoPrioridadCentavos: 1000,
       maxPropinaCentavos: 20000, faltaMinimoCentavos: 0, tarjetaDisponible: false,
       motivoSinEfectivo: null,
     });

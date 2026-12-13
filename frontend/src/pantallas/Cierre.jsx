@@ -54,8 +54,20 @@ export default function Cierre({ vista, estado, acciones }) {
                 <dd>{formatoPesos(visible.propinas.centavos)}</dd>
               </>
             )}
+            {visible.prioridad?.centavos > 0 && (
+              <>
+                <dt>De ellas, entregas prioritarias</dt>
+                <dd>{formatoPesos(visible.prioridad.centavos)}</dd>
+              </>
+            )}
             <dt>Total cobrado a clientes</dt>
             <dd>{formatoPesos(visible.totalCobrado.centavos)}</dd>
+            {visible.cupones?.centavos > 0 && (
+              <>
+                <dt>Cupones que te abona Pedimo (ya contados arriba)</dt>
+                <dd>{formatoPesos(visible.cupones.centavos)}</dd>
+              </>
+            )}
           </dl>
         </section>
       )}

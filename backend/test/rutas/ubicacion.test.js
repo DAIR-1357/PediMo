@@ -186,7 +186,7 @@ describe("ubicación del repartidor en pedimo_test", () => {
     avanzar(INTERVALO_MINIMO_MS);
     await mandar(CERCA); // ya se avisó: no se repite
     assert.deepEqual(await textosPush(1), ["Tu pedido ya casi llega. Ten lista tu clave de entrega"]);
-    assert.deepEqual(push[0], { titulo: "Tu pedido de Fonda Prueba", texto: push[0].texto, tokenPush: "tel-ana" });
+    assert.deepEqual(push[0], { titulo: "Tu pedido de Fonda Prueba", texto: push[0].texto, etiqueta: `pedido-${pedido.id}`, ruta: `#/c/pedido/${pedido.id}`, tokenPush: "tel-ana" });
 
     const r = await entregar();
     assert.equal(r.datos.resultados[0].resultado, "APLICADO", r.texto);

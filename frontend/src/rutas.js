@@ -29,7 +29,7 @@ export function leerRutaRestaurante(hash) {
   return { pantalla: PANTALLAS_RESTAURANTE.includes(partes[1]) ? partes[1] : 'pedidos' }
 }
 
-const PANTALLAS_ADMIN = ['pedidos', 'solicitudes', 'restaurantes', 'repartidores', 'clientes', 'tarifas', 'reglas', 'cortes', 'reclamos', 'soporte', 'reportes']
+const PANTALLAS_ADMIN = ['pedidos', 'solicitudes', 'restaurantes', 'repartidores', 'clientes', 'tarifas', 'reglas', 'cupones', 'cortes', 'reclamos', 'soporte', 'reportes']
 
 /** '#/admin/restaurantes/7' → { pantalla: 'restaurantes', id: 7 }. Devuelve null si no es una ruta del administrador. */
 export function leerRutaAdmin(hash) {
@@ -46,7 +46,7 @@ export const INICIO_CLIENTE = '#/c/inicio'
 /** Acceso de repartidores, negocios y administrador. */
 export const RUTA_ENTRAR = '#/entrar'
 
-const PANTALLAS_CLIENTE = ['inicio', 'carrito', 'entrar', 'registro', 'confirmar', 'pedidos', 'direcciones', 'perfil']
+const PANTALLAS_CLIENTE = ['inicio', 'carrito', 'entrar', 'registro', 'confirmar', 'pedidos', 'direcciones', 'perfil', 'soporte']
 
 /**
  * '#/c/negocio/7' → { pantalla: 'negocio', id: 7 }. Devuelve null si no es una ruta del cliente.
@@ -55,7 +55,7 @@ const PANTALLAS_CLIENTE = ['inicio', 'carrito', 'entrar', 'registro', 'confirmar
 export function leerRutaCliente(hash) {
   const partes = /^#\/c(?:\/(.*))?$/.exec(hash)
   if (!partes) return null
-  const [, pantalla, id] = /^(negocio|pedido)\/([1-9]\d{0,9})$/.exec(partes[1]) ?? []
+  const [, pantalla, id] = /^(negocio|pedido|soporte)\/([1-9]\d{0,9})$/.exec(partes[1]) ?? []
   if (id) return { pantalla, id: Number(id) }
   const [, pago] = /^pago-simulado\/([\w-]{1,64})$/.exec(partes[1]) ?? []
   if (pago) return { pantalla: 'pago-simulado', id: pago }

@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { leerHorario, estaAbierto, proximaApertura, momentoMexico } = require("../src/horario");
+const { horasParaProgramar, inicioDeRespuesta, leerHorario, estaAbierto, proximaApertura, momentoMexico } = require("../src/horario");
 
 // México (America/Mexico_City) está en UTC-6 todo el año desde 2022.
 const mx = (texto) => new Date(`${texto}-06:00`);
@@ -51,4 +51,31 @@ test("leerHorario valida días, horas y rangos", () => {
   assert.throws(() => leerHorario({ 1: [["10:00", "10:00"]] }), /iguales/);
   assert.throws(() => leerHorario({ 1: [["01:00", "02:00"], ["03:00", "04:00"], ["05:00", "06:00"], ["07:00", "08:00"]] }), /hasta 3/);
   assert.throws(() => leerHorario([]), /no es válido/);
+});
+
+const horasMx = (lista) => lista.map((h) => new Date(h.getTime() - 6 * 3_600_000).toISOString().slice(5, 16));
+const TIENDA = { abierto: true, tiempoPreparacionMin: 20 };
+
+test("horasParaProgramar: cada media hora, con una hora desde ahora y desde que abre, hasta que cierra", () => {
+  const horario = { 1: [["08:00", "12:00"], ["17:00", "19:10"]] };
+  assert.deepEqual(horasMx(horasParaProgramar({ ...TIENDA, horario }, mx("2026-12-14T10:01:30"))), ["12-14T11:30", "12-14T12:00", "12-14T18:00", "12-14T18:30", "12-14T19:00"]);
+  assert.equal(horasMx(horasParaProgramar({ ...TIENDA, horario }, mx("2026-12-14T06:00:00")))[0], "12-14T09:00");
+  // Con 60 minutos de preparación hacen falta 75.
+  assert.equal(horasMx(horasParaProgramar({ ...TIENDA, tiempoPreparacionMin: 60, horario }, mx("2026-12-14T10:00:00")))[0], "12-14T11:30");
+});
+
+test("horasParaProgramar: nunca pasa al día siguiente; apagado o sin horario, ninguna", () => {
+  const horario = { 1: [["18:00", "02:00"]] };
+  const tarde = horasMx(horasParaProgramar({ ...TIENDA, horario }, mx("2026-12-14T21:40:00")));
+  assert.deepEqual(tarde, ["12-14T23:00", "12-14T23:30"]);
+  assert.deepEqual(horasMx(horasParaProgramar({ ...TIENDA, horario }, mx("2026-12-15T00:10:00"))), ["12-15T01:30", "12-15T02:00"], "martes de madrugada");
+  assert.deepEqual(horasParaProgramar({ ...TIENDA, horario }, mx("2026-12-14T23:00:00")), []);
+  assert.deepEqual(horasParaProgramar({ ...TIENDA, abierto: false, horario }, mx("2026-12-14T10:00:00")), []);
+  assert.deepEqual(horasParaProgramar({ ...TIENDA, horario: null }, mx("2026-12-14T10:00:00")), []);
+});
+
+test("inicioDeRespuesta: abierto, en ese momento; cerrado, cuando abre hoy", () => {
+  const horario = { 1: [["08:00", "12:00"], ["17:00", "21:00"]] };
+  const desde = (hora) => horasMx([inicioDeRespuesta(horario, mx(`2026-12-14T${hora}:00`))])[0];
+  assert.deepEqual([desde("09:15"), desde("06:30"), desde("13:20"), desde("22:00")], ["12-14T09:15", "12-14T08:00", "12-14T17:00", "12-14T22:00"]);
 });

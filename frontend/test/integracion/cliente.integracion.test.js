@@ -6,7 +6,7 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import process from 'node:process'
 import test from 'node:test'
-import { conServidores, darPin, entrarConPin, URL_VITE } from './arnes.js'
+import { CONTRASENA_ADMIN, conServidores, crearAdministrador, darPin, entrarConPin, entrarEn, TELEFONO_ADMIN, URL_VITE } from './arnes.js'
 import { abrirNavegador } from './navegador.js'
 
 const require = createRequire(import.meta.url)
@@ -18,7 +18,7 @@ const CLAVE = 'mi clave de prueba'
 // Al norte del centro del mapa, que es donde se marca la casa: 0.79 km en línea recta × 1.30, tramo de $25.
 const NEGOCIO = { latitud: '17.660000', longitud: '-99.373100' }
 
-test('pedido desde la app del cliente', { timeout: 180_000 }, (t) =>
+test('pedido desde la app del cliente', { timeout: 240_000 }, (t) =>
   conServidores(t, async (prisma, ayudantes, { leerCodigo }) => {
     await sembrar(prisma)
     const crearNegocio = (nombre) => prisma.restaurante.create({ data: { nombre, direccion: 'Centro 1', contacto: '7470001111', ...NEGOCIO } })
@@ -78,6 +78,14 @@ test('pedido desde la app del cliente', { timeout: 180_000 }, (t) =>
       await nav.clic('Ver carrito')
       await nav.clic('Continuar')
       await nav.esperarTexto(/¿Cómo pagas\?[\s\S]*Pedir (y pagar )?\$/)
+    }
+    /** Los pasos siguientes cuentan con un solo pedido. Solo borra en la base de pruebas. */
+    const olvidarPedido = async (id) => {
+      await prisma.pago.deleteMany({ where: { pedidoId: id } })
+      await prisma.cambioSincronizado.deleteMany({ where: { pedidoId: id } })
+      await prisma.pedidoProducto.deleteMany({ where: { pedidoId: id } })
+      await prisma.pedido.delete({ where: { id } })
+      await prisma.$executeRawUnsafe(`ALTER SEQUENCE pedidos_id_seq RESTART WITH ${Number(id)}`)
     }
     const ultimo = () => prisma.pedido.findFirst({ orderBy: { id: 'desc' } })
 
@@ -247,6 +255,85 @@ test('pedido desde la app del cliente', { timeout: 180_000 }, (t) =>
         await revisar(reparto, 'cierre-propina')
       })
 
+      await paso('6b. con cupón y prioridad: sale primero, cobra menos y Pedimo se lo abona', async () => {
+        const hoy = new Date()
+        await prisma.cupon.create({ data: { codigo: 'HOLA50', tipo: 'MONTO', monto: '50.00', inicio: new Date(hoy.getTime() - 2 * 86_400_000), fin: new Date(hoy.getTime() + 5 * 86_400_000), usosTotales: 5 } })
+        await llenarCarrito(cliente)
+        const antes = await cliente.evaluar('() => document.querySelector(".barra-accion button").innerText')
+        assert.equal(antes, 'Pedir $155.50')
+        await cliente.escribir('#cupon', 'nada1')
+        await cliente.clic('Aplicar cupón')
+        await cliente.esperarTexto(/no existe o ya no está vigente/)
+        assert.equal(await cliente.evaluar('() => document.querySelector(".barra-accion button").disabled'), true)
+        await revisar(cliente, 'cupon-no-vale')
+        await cliente.escribir('#cupon', 'hola50')
+        await cliente.clic('Aplicar cupón')
+        await cliente.esperarTexto(/HOLA50: te descuenta \$50\.00/)
+        await cliente.evaluar('() => document.querySelector("[name=prioridad]").click()')
+        await cliente.esperarTexto(/Entrega prioritaria\s+\$10\.00\s+Cupón HOLA50\s+-\$50\.00\s+Total\s+\$115\.50/)
+        await revisar(cliente, 'cupon-prioridad')
+        await cliente.clic('Pedir $115.50')
+        await cliente.esperarTexto(/Esperando que el negocio acepte[\s\S]*Cupón HOLA50/)
+        const { id } = await ultimo()
+        await ir(negocio, `#/restaurante/pedidos/${id}`)
+        await negocio.clic('Aceptar, listo en 20 min')
+        await negocio.esperarTexto(/Sin repartidor/)
+        await ir(reparto, '#/disponibles')
+        await reparto.esperarTexto(/Prioritario[\s\S]*Tu ganancia\s+\$32\.50[\s\S]*\$10\.00 por ser prioritario[\s\S]*te paga \$50\.00 menos/)
+        await revisar(reparto, 'disponible-prioridad')
+        await reparto.clic(`Tomar pedido ${id}`)
+        await reparto.clic(`Pedido ${id}`)
+        await reparto.esperarTexto(/Cobras al cliente\s+\$115\.50[\s\S]*Pedimo te los abona/)
+        await reparto.clic('Marcar recogido')
+        await cliente.esperarTexto(/En camino/)
+        await reparto.esperarTexto(/pídesela al cliente/)
+        await reparto.escribir('#clave-entrega', await cliente.evaluar('() => document.querySelector(".clave").innerText'))
+        await reparto.clic('Marcar entregado')
+        await cliente.esperarTexto(/Entregado/)
+        await reparto.esperarTexto(/No tienes pedidos asignados/)
+        // $7.50 del pedido anterior y $7.50 de este, menos $50 del cupón.
+        await ir(reparto, '#/cierre')
+        await reparto.esperarTexto(/-?\$35\.00\s+Tus ganancias\s+\$65\.00[\s\S]*entregas prioritarias\s+\$10\.00[\s\S]*Cupones que te abona Pedimo[^$]*\$50\.00/)
+        await revisar(reparto, 'cierre-cupon')
+        await olvidarPedido(id)
+      })
+
+      await paso('6c. lo programa para más tarde, el negocio lo aparta y el cliente lo cancela gratis', async () => {
+        await llenarCarrito(cliente)
+        await cliente.esperarTexto(/¿Cuándo lo quieres\?/)
+        await cliente.evaluar('() => document.querySelectorAll("[name=cuando]")[1].click()')
+        const horas = await cliente.evaluar('() => [...document.querySelectorAll("#hora-entrega option")].map((o) => o.value)')
+        await cliente.evaluar(`() => {
+          const s = document.querySelector('#hora-entrega')
+          s.value = s.options[s.options.length - 1].value
+          s.dispatchEvent(new Event('change', { bubbles: true }))
+        }`)
+        await cliente.esperarTexto(/Entrega: hoy a las/)
+        await cliente.evaluar('() => document.querySelector("#titulo-cuando").scrollIntoView()')
+        await revisar(cliente, 'programar')
+        await cliente.clic('Pedir $155.50')
+        await cliente.esperarTexto(/Esperando que el negocio acepte[\s\S]*Para hoy a las/)
+        const { id, programadoPara } = await ultimo()
+        assert.equal(programadoPara.toISOString(), horas.at(-1))
+        await ir(negocio, `#/restaurante/pedidos/${id}`)
+        await negocio.esperarTexto(/Programado para entregarse a las/)
+        assert.doesNotMatch(await negocio.evaluar('() => document.body.innerText'), /En cuánto tiempo/)
+        await revisar(negocio, 'aceptar-programado')
+        await negocio.clic('Aceptar para las')
+        await negocio.esperarTexto(/Programado[\s\S]*Tenlo listo a las[\s\S]*no lo prepares todavía/)
+        await ir(negocio, '#/restaurante/pedidos')
+        await negocio.esperarTexto(/Programados para más tarde[\s\S]*Para las/)
+        await revisar(negocio, 'programados')
+        await ir(reparto, '#/disponibles')
+        await reparto.esperarTexto(/No hay pedidos disponibles/)
+        await cliente.esperarTexto(/Programado para hoy a las/)
+        await revisar(cliente, 'programado')
+        await cliente.clic('Cancelar pedido')
+        await cliente.clic('Confirmar cancelación')
+        await cliente.esperarTexto(/Cancelado por el cliente/)
+        await olvidarPedido(id)
+      })
+
       await paso('7. el cliente cancela mientras nadie responde, y el negocio rechaza otro con motivo', async () => {
         await llenarCarrito(cliente)
         await cliente.clic('Pedir $')
@@ -267,6 +354,45 @@ test('pedido desde la app del cliente', { timeout: 180_000 }, (t) =>
         await ir(cliente, '#/c/pedidos')
         await cliente.esperarTexto(/Pedido 3[\s\S]*Pedido 2[\s\S]*Pedido 1/)
         await revisar(cliente, 'pedidos')
+      })
+
+      await paso('7b. vuelve a pedir con un carrito vacío, con otro a medias y sin un producto que ya no está', async () => {
+        await cliente.evaluar('() => [...document.querySelectorAll("button")].filter((b) => b.innerText === "Volver a pedir").at(-1).click()')
+        await cliente.esperarTexto(/Taco[\s\S]*Agua[\s\S]*Productos, sin envío\s+\$300\.00/)
+        assert.equal(await cliente.evaluar('() => document.querySelector("input[id^=notas-]").value'), 'Sin cebolla')
+        await prisma.productoMenu.updateMany({ where: { nombre: 'Agua' }, data: { activo: false } })
+        await ir(cliente, '#/c/pedido/1')
+        await cliente.clic('Volver a pedir')
+        await cliente.esperarTexto(/Se cambiará lo que ya tienes en tu carrito, de Fonda Atliaca/)
+        await cliente.clic('Cambiar carrito')
+        await cliente.esperarTexto(/No se agregó: Agua[\s\S]*\$251\.00/)
+        await revisar(cliente, 'volver-a-pedir')
+        await prisma.productoMenu.updateMany({ where: { nombre: 'Agua' }, data: { activo: true } })
+        await cliente.clic('Vaciar carrito')
+        await cliente.clic('Confirmar: vaciar')
+        await cliente.esperarTexto(/Tu carrito está vacío/)
+      })
+
+      await paso('7c. ordena los negocios y, en iPhone, ve cómo instalar la web', async () => {
+        await prisma.restaurante.update({ where: { id: cerrado.id }, data: { abierto: true, tiempoPreparacionMin: 5 } })
+        await cliente.comando('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1' })
+        await ir(cliente, '#/c/inicio')
+        await cliente.evaluar('() => location.reload()')
+        await cliente.esperarTexto(/Agregar a inicio[\s\S]*Fonda Atliaca[\s\S]*Papelería Luna/)
+        await revisar(cliente, 'iphone')
+        await cliente.clic('No mostrar otra vez')
+        await cliente.esperarTexto(/Agregar a inicio/, false)
+        await cliente.evaluar(`() => {
+          const s = document.querySelector('.orden select')
+          s.value = 'RAPIDOS'
+          s.dispatchEvent(new Event('change', { bubbles: true }))
+        }`)
+        await cliente.esperarTexto(/Papelería Luna[\s\S]*Fonda Atliaca/)
+        await revisar(cliente, 'ordenar')
+        await cliente.evaluar('() => location.reload()')
+        await cliente.esperarTexto(/Papelería Luna[\s\S]*Fonda Atliaca/)
+        await cliente.comando('Emulation.setUserAgentOverride', { userAgent: '' })
+        await prisma.restaurante.update({ where: { id: cerrado.id }, data: { abierto: false } })
       })
 
       await paso('8. con tarjeta: si no pasa se intenta con otra, y al aprobar nadie paga en efectivo', async () => {
@@ -334,6 +460,113 @@ test('pedido desde la app del cliente', { timeout: 180_000 }, (t) =>
         await ir(reparto, '#/cierre')
         await reparto.esperarTexto(new RegExp(`Tu cuenta con Pedimo[\\s\\S]*Pedido ${id}\\s+En revisión`))
         await revisar(reparto, 'repartidor-cuenta')
+      })
+
+      await paso('8c. el negocio ofrece recoger: sin envío, le avisa que está listo y lo entrega con la clave', async () => {
+        await ir(negocio, '#/restaurante/tienda')
+        await negocio.esperarTexto(/Recoger en el local\s+Apagado/)
+        await negocio.clic('Ofrecer recoger en el local')
+        await negocio.esperarTexto(/Recoger en el local\s+Activado/)
+        await negocio.evaluar('() => document.querySelector("#titulo-recoger").scrollIntoView()')
+        await revisar(negocio, 'tienda-recoger')
+
+        const pedirParaRecoger = async () => {
+          await llenarCarrito(cliente)
+          await cliente.esperarTexto(/¿Cómo lo quieres\?/)
+          await cliente.evaluar('() => document.querySelectorAll("[name=tipo-entrega]")[1].click()')
+          await cliente.esperarTexto(/¿Dónde lo recoges\?[\s\S]*Centro 1[\s\S]*60 minutos[\s\S]*Pedir y pagar \$130\.50/)
+          assert.doesNotMatch(await cliente.evaluar('() => document.body.innerText'), /Dónde lo entregamos|Propina|Entrega prioritaria|Efectivo|Envío/)
+          await revisar(cliente, 'recoger')
+          await cliente.clic('Pedir y pagar $130.50')
+          await cliente.clic('Aprobar el pago')
+          await cliente.esperarTexto(/Esperando que el negocio acepte/)
+          const { id } = await ultimo()
+          await ir(negocio, `#/restaurante/pedidos/${id}`)
+          await negocio.clic('Aceptar, listo en 20 min')
+          await negocio.esperarTexto(/En preparación[\s\S]*no le cobres nada|no le cobres nada[\s\S]*En preparación/)
+          return id
+        }
+        const id = await pedirParaRecoger()
+        await cliente.esperarTexto(/En preparación · listo[\s\S]*Te avisaremos cuando puedas pasar por él[\s\S]*al negocio solo cuando/)
+        await negocio.clic('Avisar que está listo')
+        await negocio.esperarTexto(/Listo para recoger/)
+        await cliente.esperarTexto(/ya puedes pasar por él[\s\S]*te lo guarda hasta las[\s\S]*Recoger en:/)
+        await revisar(cliente, 'listo-recoger')
+        await negocio.clic('Nadie pasó por él')
+        await negocio.clic('Confirmar que nadie llegó')
+        await negocio.esperarTexto(/Espera al cliente 60 minutos/)
+        await negocio.evaluar('() => document.querySelector(`[aria-label="Nadie pasó por él"] .boton-secundario`).click()') // Volver
+        const clave = await cliente.evaluar('() => document.querySelector(".clave").innerText')
+        await negocio.escribir('#clave-entrega', clave === '0000' ? '1111' : '0000')
+        await negocio.clic('Marcar entregado')
+        await negocio.esperarTexto(/clave incorrecta/)
+        await revisar(negocio, 'entregar-local')
+        await negocio.escribir('#clave-entrega', clave)
+        await negocio.clic('Marcar entregado')
+        await negocio.esperarTexto(/Tu comisión a Pedimo/)
+        await cliente.esperarTexto(/Entregado/)
+        await cliente.esperarTexto(/Tu clave de entrega/, false)
+        assert.equal((await ultimo()).estado, 'ENTREGADO')
+        await olvidarPedido(id)
+
+        // Nadie pasa por el segundo: el negocio lo reporta y el cliente ve que se revisa.
+        const otro = await pedirParaRecoger()
+        await negocio.clic('Avisar que está listo')
+        await negocio.esperarTexto(/Listo para recoger/)
+        await prisma.pedido.update({ where: { id: otro }, data: { listoEn: new Date(Date.now() - 61 * 60_000) } })
+        await negocio.clic('Nadie pasó por él')
+        await negocio.clic('Confirmar que nadie llegó')
+        await negocio.esperarTexto(/Nadie pasó por él: Pedimo te lo paga/)
+        await cliente.esperarTexto(/Cancelado[\s\S]*Estamos revisando por qué no se entregó/)
+
+        await crearAdministrador(prisma)
+        const admin = await abrir('administrador')
+        await entrarEn(admin, TELEFONO_ADMIN, CONTRASENA_ADMIN)
+        await ir(admin, '#/admin/pedidos')
+        await admin.esperarTexto(/El cliente pasa por él al negocio[\s\S]*El negocio dice que nadie pasó por el pedido/)
+        // El del paso anterior también sigue por resolver.
+        const enTarjeta = (fn) => admin.evaluar(`(n) => { const li = [...document.querySelectorAll('li.tarjeta')].find((x) => x.querySelector('h2').innerText === 'Pedido ' + n); return (${fn})(li) }`, otro)
+        await enTarjeta('(li) => [...li.querySelectorAll("button")].find((b) => b.innerText === "Resolver").click()')
+        await admin.esperarTexto(/Accidente o causa sin aclarar/)
+        assert.doesNotMatch(await enTarjeta('(li) => li.innerText'), /Falla del repartidor/)
+        await enTarjeta('(li) => li.querySelector("form input[type=radio]").click()')
+        await admin.esperarTexto(/No se le devuelve el pago al cliente[\s\S]*en su corte/)
+        await revisar(admin, 'admin-no-recogido')
+        await admin.escribir('textarea', 'Le llamé y no contestó')
+        await admin.clic('Confirmar causa')
+        await cliente.esperarTexto(/estuvo listo y nadie pasó por él/)
+        await revisar(cliente, 'no-recogido')
+        await olvidarPedido(otro)
+      })
+
+      await paso('8d. lo recibe otra persona: el repartidor ve sus datos y el cliente comparte la clave', async () => {
+        await llenarCarrito(cliente)
+        assert.doesNotMatch(await cliente.evaluar('() => document.body.innerText'), /Quién lo recibe/)
+        await cliente.evaluar('() => document.querySelectorAll("[name=metodo]")[1].click()')
+        await cliente.esperarTexto(/¿Quién lo recibe\?/)
+        await cliente.evaluar('() => document.querySelectorAll("[name=recibe]")[1].click()')
+        await cliente.escribir('#nombre-recibe', 'Carmen Ruiz')
+        await cliente.clic('Pedir y pagar $155.50')
+        await cliente.esperarTexto(/Escribe los 10 dígitos del teléfono/)
+        await cliente.escribir('#telefono-recibe', '747 222 3344')
+        await cliente.evaluar('() => document.querySelector("#titulo-recibe").scrollIntoView()')
+        await revisar(cliente, 'otra-persona')
+        await cliente.clic('Pedir y pagar $155.50')
+        await cliente.clic('Aprobar el pago')
+        await cliente.esperarTexto(/Compártesela a Carmen Ruiz|Lo recibe: Carmen Ruiz/)
+        const { id } = await ultimo()
+        await ir(negocio, `#/restaurante/pedidos/${id}`)
+        await negocio.clic('Aceptar, listo en 20 min')
+        await negocio.esperarTexto(/Sin repartidor/)
+        await cliente.esperarTexto(/Compártesela a Carmen Ruiz/)
+        await revisar(cliente, 'clave-otra-persona')
+        await ir(reparto, '#/disponibles')
+        await reparto.clic(`Tomar pedido ${id}`)
+        await reparto.clic(`Pedido ${id}`)
+        await reparto.esperarTexto(/Lo recibe Carmen Ruiz\s+7472223344\s+Lo pidió Ana López/)
+        await revisar(reparto, 'recibe-otra-persona')
+        await ir(reparto, '#/pedidos')
+        await olvidarPedido(id)
       })
 
       await paso('9. sin respuesta del servidor se puede repetir el envío y no se duplica', async () => {

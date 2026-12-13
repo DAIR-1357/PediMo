@@ -48,6 +48,24 @@ function Situacion({ tienda: t, guardar }) {
   )
 }
 
+/** Solo si Pedimo ya cobra con tarjeta: en efectivo, nadie respondería por lo que no se recoja. */
+function Recoger({ tienda: t, guardar }) {
+  const { ocupado, error, ejecutar } = useAccion()
+  return (
+    <section className="tarjeta" aria-labelledby="titulo-recoger">
+      <div className="fila">
+        <h2 id="titulo-recoger">Recoger en el local</h2>
+        <Estado valor={t.aceptaRecoger ? 'ACTIVO' : 'SUSPENDIDO'}>{t.aceptaRecoger ? 'Activado' : 'Apagado'}</Estado>
+      </div>
+      <p>El cliente paga con tarjeta y pasa por su pedido. Tú le avisas cuando esté listo y se lo entregas con su clave. La comisión es la misma y lo cobras en tu corte.</p>
+      {error && <Aviso tipo="error" role="alert">{error}</Aviso>}
+      <Boton clase={t.aceptaRecoger ? 'boton-secundario' : ''} disabled={ocupado} onClick={() => ejecutar(() => guardar({ aceptaRecoger: !t.aceptaRecoger }))}>
+        {t.aceptaRecoger ? 'Dejar de ofrecerlo' : 'Ofrecer recoger en el local'}
+      </Boton>
+    </section>
+  )
+}
+
 function Detalles({ tienda: t, categorias, guardar }) {
   const { ocupado, error, ejecutar } = useAccion()
 
@@ -103,6 +121,7 @@ export default function Tienda({ api }) {
         <>
           <div role="status">{guardado && <Aviso tipo="exito">Cambios guardados.</Aviso>}</div>
           <Situacion tienda={tienda} guardar={guardar} />
+          {tienda.puedeRecoger && tienda.recibePedidosApp && <Recoger tienda={tienda} guardar={guardar} />}
           <Detalles key={`${tienda.categoriaId}-${tienda.tiempoPreparacionMin}-${tienda.pedidoMinimoCentavos}`} tienda={tienda} categorias={categorias} guardar={guardar} />
           <Horario key={JSON.stringify(tienda.horario)} inicial={tienda.horario} guardar={(horario) => guardar({ horario })} />
           <section className="tarjeta" aria-labelledby="titulo-fotos">

@@ -1,32 +1,39 @@
 import { useCallback, useRef, useState } from 'react'
-import { paraServidor, subtotalCentavos } from '../../cliente/carrito.js'
+import { catalogo } from '../../cliente/api.js'
+import { claveDe, paraServidor, subtotalCentavos } from '../../cliente/carrito.js'
 import { irAPagar } from '../../cliente/pago.js'
 import { leerPropina, SIN_PROPINA } from '../../cliente/propina.js'
+import { leerReceptor } from '../../cliente/receptor.js'
 import Aviso from '../../componentes/Aviso.jsx'
 import BarraAccion from '../../componentes/BarraAccion.jsx'
 import Campo from '../../componentes/Campo.jsx'
 import CargosApp from '../../componentes/CargosApp.jsx'
 import Icono from '../../componentes/Icono.jsx'
 import MontoProductos from '../../componentes/MontoProductos.jsx'
+import Opciones from '../../componentes/Opciones.jsx'
 import Vacio from '../../componentes/Vacio.jsx'
-import { formatoPesos } from '../../formato.js'
+import { formatoHora, formatoPesos } from '../../formato.js'
 import { nuevoIdRegistro } from '../../restaurante/registro.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
 import { INICIO_CLIENTE, reemplazarRuta } from '../../rutas.js'
 import EstadoConsulta from '../restaurante/EstadoConsulta.jsx'
 import { useAccion } from '../useAccion.js'
+import ComoRecibir from './ComoRecibir.jsx'
+import Cuando from './Cuando.jsx'
+import Cupon from './Cupon.jsx'
 import FormularioDireccion from './FormularioDireccion.jsx'
 import Propina from './Propina.jsx'
+import QuienRecibe from './QuienRecibe.jsx'
 
 const MAX_NOTAS = 300 // el mismo límite del servidor
 
-function Montos({ cotizacion: c, carrito, propinaCentavos }) {
+function Montos({ cotizacion: c, carrito, recoge, propinaCentavos, prioridadCentavos, cupon, programadoPara }) {
   return (
     <section className="tarjeta" aria-label="Total">
       <ul className="lista">
         {carrito.productos.map((p) => (
-          <li key={p.id}>
-            {p.cantidad} × {p.nombre}
+          <li key={claveDe(p)}>
+            {p.cantidad} × {p.nombre} <Opciones opciones={p.opciones} />
             {p.notas.trim() && <span className="nota nota-producto">{p.notas}</span>}
           </li>
         ))}
@@ -34,45 +41,74 @@ function Montos({ cotizacion: c, carrito, propinaCentavos }) {
       {c.montoComidaCentavos !== subtotalCentavos(carrito) && (
         <Aviso role="status">Cambió el precio de un producto. Este es el total actualizado.</Aviso>
       )}
+      {programadoPara && <p><strong>Entrega:</strong> hoy a las {formatoHora(programadoPara)}</p>}
       <dl className="montos">
         <MontoProductos {...c} />
-        <dt>Envío</dt>
-        <dd>{formatoPesos(c.tarifaClienteCentavos)}</dd>
-        <CargosApp cuotaServicioCentavos={c.cuotaServicioCentavos} propinaCentavos={propinaCentavos} />
+        {!recoge && (
+          <>
+            <dt>Envío</dt>
+            <dd>{formatoPesos(c.tarifaClienteCentavos)}</dd>
+          </>
+        )}
+        <CargosApp
+          cuotaServicioCentavos={c.cuotaServicioCentavos}
+          cargoPrioridadCentavos={prioridadCentavos}
+          propinaCentavos={propinaCentavos}
+          descuentoCuponCentavos={c.descuentoCuponCentavos}
+          cupon={cupon}
+        />
         <dt className="monto-principal">Total</dt>
-        <dd className="monto-principal">{formatoPesos(c.totalCentavos + propinaCentavos)}</dd>
+        <dd className="monto-principal">{formatoPesos(c.totalCentavos + propinaCentavos + prioridadCentavos)}</dd>
       </dl>
     </section>
   )
 }
 
-/** Dirección, propina, pago y total. Los montos son los del servidor, que al pedir vuelve a revisar el total. */
-function Formulario({ api, carrito, vaciar, direcciones, agregarDireccion }) {
+/**
+ * Dirección, prioridad, pago, propina, cupón y total. Los montos son los del servidor, que al pedir vuelve a revisar el total.
+ * Al recoger en el local no hay dirección, hora, prioridad ni propina, y solo se paga con tarjeta.
+ * @param negocio el del catálogo. @param direcciones puede estar vacía si recoge
+ */
+function Formulario({ api, carrito, vaciar, negocio, recoge, cambiarTipo, direcciones, agregarDireccion }) {
   const [elegida, setElegida] = useState(null)
   const [metodo, setMetodo] = useState('EFECTIVO')
   const [propina, setPropina] = useState(SIN_PROPINA)
+  const [prioridad, setPrioridad] = useState(false)
+  const [cupon, setCupon] = useState(null)
+  const [hora, setHora] = useState(null) // null: lo antes posible
+  const [receptor, setReceptor] = useState(null) // null: lo recibe el cliente
   const notas = useRef(null)
   const { ocupado, error, ejecutar } = useAccion()
   // Sin una respuesta clara, el pedido pudo guardarse. Solo se puede repetir el mismo envío, que no duplica.
   const [pendiente, setPendiente] = useState(null)
 
   // Sin elegir, o si se borró la elegida, se usa la predeterminada: viene primero.
-  const direccionId = (direcciones.find((d) => d.id === elegida) ?? direcciones[0]).id
-  const solicitud = JSON.stringify({ restauranteId: carrito.negocio.id, direccionId, productos: paraServidor(carrito) })
+  const direccionId = recoge ? null : (direcciones.find((d) => d.id === elegida) ?? direcciones[0]).id
+  const entrega = recoge ? { tipoEntrega: 'RECOGER' } : { direccionId }
+  const solicitud = JSON.stringify({ restauranteId: carrito.negocio.id, ...entrega, productos: paraServidor(carrito), ...(cupon && { cupon }) })
   const consulta = useConsulta(useCallback(() => api.cotizar(JSON.parse(solicitud)), [api, solicitud]))
   const cotizacion = consulta.error ? undefined : consulta.datos
   const sinEfectivo = cotizacion?.motivoSinEfectivo ?? null
   const elegido = sinEfectivo ? 'TARJETA' : metodo
   const metodoPago = cotizacion?.tarjetaDisponible ? elegido : 'EFECTIVO'
   const puedePagar = metodoPago === 'TARJETA' || sinEfectivo === null
-  const { centavos: propinaCentavos = 0, error: errorPropina } = leerPropina(propina, cotizacion?.maxPropinaCentavos)
-  const totalCentavos = cotizacion && cotizacion.totalCentavos + propinaCentavos
+  const eligeReceptor = metodoPago === 'TARJETA' && !recoge
+  const { centavos: propinaCentavos = 0, error: errorPropina } = leerPropina(recoge ? SIN_PROPINA : propina, cotizacion?.maxPropinaCentavos)
+  const cargoPrioridadCentavos = cotizacion?.cargoPrioridadCentavos ?? 0 // 0: no se ofrece
+  const conPrioridad = prioridad && cargoPrioridadCentavos > 0
+  const prioridadCentavos = conPrioridad ? cargoPrioridadCentavos : 0
+  const errorCupon = cupon === null ? null : (cotizacion?.errorCupon ?? null)
+  const totalCentavos = cotizacion && cotizacion.totalCentavos + propinaCentavos + prioridadCentavos
+  const horas = cotizacion?.horasParaProgramar ?? []
+  // Cerrado, o si la elegida ya pasó: la primera que se puede.
+  const programadoPara = horas.length === 0 || (hora === null && cotizacion.abierto) ? null : horas.includes(hora) ? hora : horas[0]
   const faltaMinimo = cotizacion?.faltaMinimoCentavos ?? 0
   const fijo = ocupado || pendiente !== null
 
   async function pedir() {
     const datos = pendiente ?? {
-      ...JSON.parse(solicitud), metodoPago, propinaCentavos, totalCentavos, notas: notas.current.value.trim(), idRegistro: nuevoIdRegistro(),
+      ...JSON.parse(solicitud), metodoPago, propinaCentavos, prioridad: conPrioridad, ...(programadoPara && { programadoPara }),
+      ...(eligeReceptor && receptor && { receptor: leerReceptor(receptor) }), totalCentavos, notas: notas.current.value.trim(), idRegistro: nuevoIdRegistro(),
     }
     let respuesta
     try {
@@ -93,30 +129,54 @@ function Formulario({ api, carrito, vaciar, direcciones, agregarDireccion }) {
 
   const textoPedir = metodoPago === 'TARJETA' ? 'Pedir y pagar' : 'Pedir'
   const textoBoton = cotizacion ? `${textoPedir} ${formatoPesos(totalCentavos)}` : textoPedir
-  const puedePedir = pendiente !== null || (cotizacion?.abierto === true && puedePagar && faltaMinimo === 0 && !errorPropina && !consulta.cargando)
+  const puedePedir = pendiente !== null || ((cotizacion?.abierto === true || programadoPara !== null) && puedePagar && faltaMinimo === 0 && !errorPropina && !errorCupon && !consulta.cargando)
 
   return (
     <>
       <a className="volver" href="#/c/carrito"><Icono nombre="volver" />Volver al carrito</a>
-      <section className="tarjeta" aria-labelledby="titulo-entrega">
-        <h2 id="titulo-entrega">¿Dónde lo entregamos?</h2>
-        <fieldset className="opciones-lista" aria-labelledby="titulo-entrega" disabled={fijo}>
-          {direcciones.map((d) => (
-            <label key={d.id}>
-              <input type="radio" name="direccion" checked={d.id === direccionId} onChange={() => setElegida(d.id)} />
-              <span><strong>{d.etiqueta}</strong><br />{d.direccion}</span>
+      {negocio?.recoger && <ComoRecibir valor={recoge ? 'RECOGER' : 'ENVIO'} alCambiar={cambiarTipo} disabled={fijo} />}
+      {recoge ? (
+        <section className="tarjeta" aria-labelledby="titulo-local">
+          <h2 id="titulo-local">¿Dónde lo recoges?</h2>
+          <p><strong>{negocio.nombre}</strong><br />{negocio.direccion}</p>
+          <p className="nota">Te avisamos cuando esté listo. Para entregártelo te piden tu clave.</p>
+        </section>
+      ) : (
+        <section className="tarjeta" aria-labelledby="titulo-entrega">
+          <h2 id="titulo-entrega">¿Dónde lo entregamos?</h2>
+          <fieldset className="opciones-lista" aria-labelledby="titulo-entrega" disabled={fijo}>
+            {direcciones.map((d) => (
+              <label key={d.id}>
+                <input type="radio" name="direccion" checked={d.id === direccionId} onChange={() => setElegida(d.id)} />
+                <span><strong>{d.etiqueta}</strong><br />{d.direccion}</span>
+              </label>
+            ))}
+          </fieldset>
+          <button type="button" className="boton boton-secundario" disabled={fijo} onClick={agregarDireccion}>Usar otra dirección</button>
+        </section>
+      )}
+      {horas.length > 0 && <Cuando horas={horas} abierto={cotizacion.abierto} valor={programadoPara} alCambiar={setHora} disabled={fijo} />}
+      {cargoPrioridadCentavos > 0 && (
+        <section className="tarjeta" aria-labelledby="titulo-prioridad">
+          <h2 id="titulo-prioridad">¿Tienes prisa?</h2>
+          <fieldset className="opciones-lista" aria-labelledby="titulo-prioridad" disabled={fijo}>
+            <label>
+              <input type="checkbox" name="prioridad" checked={prioridad} onChange={(e) => setPrioridad(e.target.checked)} />
+              <span className="crece"><strong>Entrega prioritaria</strong><br />Tu pedido sale primero en la lista de los repartidores. Todo es para quien te lo lleve.</span>
+              <span>+{formatoPesos(cargoPrioridadCentavos)}</span>
             </label>
-          ))}
-        </fieldset>
-        <button type="button" className="boton boton-secundario" disabled={fijo} onClick={agregarDireccion}>Usar otra dirección</button>
-      </section>
+          </fieldset>
+        </section>
+      )}
       <section className="tarjeta" aria-labelledby="titulo-pago">
         <h2 id="titulo-pago">¿Cómo pagas?</h2>
         <fieldset className="opciones-lista" aria-labelledby="titulo-pago" disabled={fijo}>
-          <label>
-            <input type="radio" name="metodo" checked={metodoPago === 'EFECTIVO' && !sinEfectivo} disabled={sinEfectivo !== null} onChange={() => setMetodo('EFECTIVO')} />
-            <span>Efectivo al recibir</span>
-          </label>
+          {!recoge && (
+            <label>
+              <input type="radio" name="metodo" checked={metodoPago === 'EFECTIVO' && !sinEfectivo} disabled={sinEfectivo !== null} onChange={() => setMetodo('EFECTIVO')} />
+              <span>Efectivo al recibir</span>
+            </label>
+          )}
           {cotizacion?.tarjetaDisponible && (
             <label>
               <input type="radio" name="metodo" checked={metodoPago === 'TARJETA'} onChange={() => setMetodo('TARJETA')} />
@@ -124,18 +184,23 @@ function Formulario({ api, carrito, vaciar, direcciones, agregarDireccion }) {
             </label>
           )}
         </fieldset>
-        {sinEfectivo && <Aviso>{sinEfectivo}.{cotizacion.tarjetaDisponible ? ' Puedes pagar con tarjeta.' : ''}</Aviso>}
-        {metodoPago === 'TARJETA' && (
+        {sinEfectivo && !recoge && <Aviso>{sinEfectivo}.{cotizacion.tarjetaDisponible ? ' Puedes pagar con tarjeta.' : ''}</Aviso>}
+        {recoge && (
+          <p className="nota">Al recoger en el local solo se paga con tarjeta. El negocio te lo guarda 60 minutos desde que esté listo. Si no pasas por él, tu pago no se devuelve.</p>
+        )}
+        {metodoPago === 'TARJETA' && !recoge && (
           <p className="nota">Si el repartidor llega y nadie recibe el pedido, tu pago no se devuelve. Si no te llega por otra causa, te lo devolvemos completo.</p>
         )}
         <Campo id="notas" etiqueta="Notas del pedido (opcional)">
-          <textarea id="notas" ref={notas} rows={2} maxLength={MAX_NOTAS} disabled={fijo} placeholder="Toca el timbre, necesito cambio de $500…" />
+          <textarea id="notas" ref={notas} rows={2} maxLength={MAX_NOTAS} disabled={fijo} placeholder={recoge ? 'Sin cubiertos, gracias…' : 'Toca el timbre, necesito cambio de $500…'} />
         </Campo>
       </section>
-      <Propina valor={propina} alCambiar={setPropina} error={errorPropina} disabled={fijo} />
+      {eligeReceptor && <QuienRecibe valor={receptor} alCambiar={setReceptor} disabled={fijo} />}
+      {!recoge && <Propina valor={propina} alCambiar={setPropina} error={errorPropina} disabled={fijo} />}
+      <Cupon codigo={cupon} alCambiar={setCupon} descuentoCentavos={cotizacion?.descuentoCuponCentavos ?? 0} error={errorCupon} disabled={fijo} />
       <EstadoConsulta consulta={consulta} />
-      {cotizacion && <Montos cotizacion={cotizacion} carrito={carrito} propinaCentavos={propinaCentavos} />}
-      {cotizacion?.abierto === false && <Aviso>El negocio está cerrado. Tu carrito sigue guardado para cuando abra.</Aviso>}
+      {cotizacion && <Montos cotizacion={cotizacion} carrito={carrito} recoge={recoge} propinaCentavos={propinaCentavos} prioridadCentavos={prioridadCentavos} cupon={cupon} programadoPara={programadoPara} />}
+      {cotizacion?.abierto === false && programadoPara === null && <Aviso>El negocio está cerrado. Tu carrito sigue guardado para cuando abra.</Aviso>}
       <BarraAccion>
         {faltaMinimo > 0 && (
           <Aviso>
@@ -156,25 +221,39 @@ function Formulario({ api, carrito, vaciar, direcciones, agregarDireccion }) {
 
 export default function Confirmar({ api, carrito, vaciar }) {
   const consulta = useConsulta(api.obtenerDirecciones)
+  const negocioId = carrito.negocio?.id ?? null
+  const consultaNegocio = useConsulta(useCallback(async () => (negocioId === null ? null : catalogo.obtenerNegocio(negocioId)), [negocioId]))
   const [agregando, setAgregando] = useState(false)
+  const [tipo, setTipo] = useState('ENVIO')
   const direcciones = consulta.datos
+  const negocio = consultaNegocio.datos // si falla, se sigue como siempre: a domicilio
+  const recoge = tipo === 'RECOGER' && negocio?.recoger === true
 
   if (carrito.negocio === null) {
     return <Vacio icono="carrito">Tu carrito está vacío. <a href={INICIO_CLIENTE}>Ver negocios</a></Vacio>
   }
   if (direcciones === undefined) return <EstadoConsulta consulta={consulta} />
-  if (agregando || direcciones.length === 0) {
+  if (!negocio && !consultaNegocio.error) return <EstadoConsulta consulta={consultaNegocio} />
+  if (!recoge && (agregando || direcciones.length === 0)) {
     return (
-      <FormularioDireccion
-        guardar={async (datos) => {
-          // Predeterminada: así viene primero y queda elegida.
-          await api.crearDireccion({ ...datos, predeterminada: true })
-          setAgregando(false)
-          consulta.recargar()
-        }}
-        alCancelar={direcciones.length > 0 ? () => setAgregando(false) : undefined}
-      />
+      <>
+        {negocio?.recoger && !agregando && <ComoRecibir valor="ENVIO" alCambiar={setTipo} />}
+        <FormularioDireccion
+          guardar={async (datos) => {
+            // Predeterminada: así viene primero y queda elegida.
+            await api.crearDireccion({ ...datos, predeterminada: true })
+            setAgregando(false)
+            consulta.recargar()
+          }}
+          alCancelar={direcciones.length > 0 ? () => setAgregando(false) : undefined}
+        />
+      </>
     )
   }
-  return <Formulario api={api} carrito={carrito} vaciar={vaciar} direcciones={direcciones} agregarDireccion={() => setAgregando(true)} />
+  return (
+    <Formulario
+      api={api} carrito={carrito} vaciar={vaciar} negocio={negocio} recoge={recoge} cambiarTipo={setTipo}
+      direcciones={direcciones} agregarDireccion={() => setAgregando(true)}
+    />
+  )
 }

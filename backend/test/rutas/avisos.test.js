@@ -150,6 +150,18 @@ describe("avisos de pedido nuevo", () => {
     assert.deepEqual(errores, [`Aviso del pedido ${pedido.id}: Sin respuesta de Google`]);
   });
 
+  test("el negocio también registra su teléfono con su sesión de la app", async () => {
+    const credencial = await prisma.credencial.create({ data: { rol: "RESTAURANTE", restauranteId: restaurante.id, secretoHash: "x" } });
+    const { token } = await crearSesion(prisma, credencial, AHORA, "APP");
+    const registrar = async (cuerpo) =>
+      (await fetch(`${base}/restaurante/push`, {
+        method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify(cuerpo),
+      })).status;
+    assert.equal(await registrar({ token: "negocio:1" }), 200);
+    assert.equal(await registrar({ token: "con espacio" }), 400);
+    assert.deepEqual(await tokensGuardados(), ["negocio:1"]);
+  });
+
   test("al cerrar la sesión, el teléfono deja de recibir avisos", async () => {
     const { token } = await crearRepartidor("libre");
     await fetch(`${base}/sesion`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { crearApiCatalogo, crearApiCliente } from '../../src/cliente/api.js'
 import {
-  agregar, ahorroCentavos, cambiarCantidad, cambiarNotas, cantidadDe, CARRITO_VACIO, contarProductos, esDeOtroNegocio, guardarCarrito, leerCarrito,
+  agregar, ahorroCentavos, cambiarCantidad, cambiarNotas, cantidadDe, CARRITO_VACIO, claveDe, contarProductos, esDeOtroNegocio, guardarCarrito, leerCarrito,
   MAX_CANTIDAD, paraServidor, subtotalCentavos,
 } from '../../src/cliente/carrito.js'
 import { guardarPago, leerPago } from '../../src/cliente/pago.js'
@@ -23,10 +23,10 @@ test('carrito: suma, cuenta y quita; los montos son enteros en centavos', () => 
   assert.equal(subtotalCentavos(c), 30000) // 2 × $125.50 + $49, el ejemplo del documento
   assert.equal(contarProductos(c), 3)
   assert.equal(cantidadDe(c, 10), 2)
-  c = cambiarCantidad(c, 10, 0)
+  c = cambiarCantidad(c, '10', 0)
   assert.deepEqual(c.productos.map((p) => p.id), [11])
-  assert.equal(cambiarCantidad(c, 11, 500).productos[0].cantidad, MAX_CANTIDAD)
-  assert.equal(cambiarCantidad(c, 11, 0), CARRITO_VACIO)
+  assert.equal(cambiarCantidad(c, '11', 500).productos[0].cantidad, MAX_CANTIDAD)
+  assert.equal(cambiarCantidad(c, '11', 0), CARRITO_VACIO)
 })
 
 test('carrito: agregar de otro negocio empieza de nuevo', () => {
@@ -40,7 +40,7 @@ test('carrito: agregar de otro negocio empieza de nuevo', () => {
 })
 
 test('paraServidor: sin precios ni nombres, y las notas solo si hay', () => {
-  const c = cambiarNotas(agregar(agregar(CARRITO_VACIO, FONDA, TACO), FONDA, AGUA), 10, ' Sin cebolla ')
+  const c = cambiarNotas(agregar(agregar(CARRITO_VACIO, FONDA, TACO), FONDA, AGUA), '10', ' Sin cebolla ')
   assert.deepEqual(paraServidor(c), [{ productoId: 10, cantidad: 1, notas: 'Sin cebolla' }, { productoId: 11, cantidad: 1 }])
 })
 
@@ -113,7 +113,7 @@ test('propina: nada por defecto, centavos exactos y tope', () => {
 })
 
 test('carrito: con promoción suma lo rebajado y dice cuánto se ahorra; uno guardado antes sigue sirviendo', () => {
-  const c = cambiarCantidad(agregar(agregar(CARRITO_VACIO, FONDA, { ...TACO, precioCentavos: 10040, precioListaCentavos: 12550 }), FONDA, AGUA), 10, 2)
+  const c = cambiarCantidad(agregar(agregar(CARRITO_VACIO, FONDA, { ...TACO, precioCentavos: 10040, precioListaCentavos: 12550 }), FONDA, AGUA), '10', 2)
   assert.equal(subtotalCentavos(c), 24980)
   assert.equal(ahorroCentavos(c), 5020)
   const a = almacenamiento()
@@ -123,4 +123,25 @@ test('carrito: con promoción suma lo rebajado y dice cuánto se ahorra; uno gua
   guardarCarrito(anterior, a)
   assert.equal(ahorroCentavos(leerCarrito(a)), 0)
   assert.equal(contarProductos(leerCarrito(a)), 1)
+})
+
+const QUESO = { id: 3, grupo: 'Extras', nombre: 'Queso', precioExtraCentavos: 1000 }
+const GRANDE = { id: 2, grupo: 'Tamaño', nombre: 'Grande', precioExtraCentavos: 4000 }
+
+test('carrito: otras opciones van en otro renglón y las mismas suman, en cualquier orden', () => {
+  const taco = { ...TACO, precioCentavos: 8000, precioListaCentavos: 10000 }
+  let c = agregar(agregar(agregar(CARRITO_VACIO, FONDA, taco, [GRANDE, QUESO]), FONDA, taco, [QUESO, GRANDE]), FONDA, taco)
+  assert.deepEqual(
+    c.productos.map((p) => [claveDe(p), p.cantidad, p.precioCentavos, p.precioListaCentavos]),
+    [['10-2-3', 2, 13000, 15000], ['10', 1, 8000, 10000]],
+  )
+  assert.equal(cantidadDe(c, 10), 3)
+  assert.equal(ahorroCentavos(c), 6000)
+  c = cambiarNotas(c, '10-2-3', 'Bien cocido')
+  assert.deepEqual(paraServidor(c), [{ productoId: 10, cantidad: 2, notas: 'Bien cocido', opciones: [2, 3] }, { productoId: 10, cantidad: 1 }])
+  const a = almacenamiento()
+  guardarCarrito(c, a)
+  assert.deepEqual(leerCarrito(a), c)
+  guardarCarrito({ ...c, productos: [{ ...c.productos[0], opciones: [{ id: 2 }] }] }, a)
+  assert.equal(leerCarrito(a), CARRITO_VACIO)
 })

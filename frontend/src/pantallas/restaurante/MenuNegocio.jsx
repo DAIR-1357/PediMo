@@ -12,9 +12,11 @@ import ConConsulta from '../admin/ConConsulta.jsx'
 import Confirmacion from '../admin/Confirmacion.jsx'
 import FormularioDatos from '../admin/FormularioDatos.jsx'
 import FotoCatalogo from './FotoCatalogo.jsx'
+import OpcionesProducto from './OpcionesProducto.jsx'
 
-function Producto({ producto: p, editar, cambiarFoto }) {
+function Producto({ producto: p, editar, cambiarFoto, cambiarOpciones }) {
   const [editando, setEditando] = useState(false)
+  const [conOpciones, setConOpciones] = useState(false)
 
   if (editando) {
     return (
@@ -32,6 +34,14 @@ function Producto({ producto: p, editar, cambiarFoto }) {
       </li>
     )
   }
+  if (conOpciones) {
+    return (
+      <li className="tarjeta">
+        <h2>{p.nombre}</h2>
+        <OpcionesProducto producto={p} guardar={(grupos) => cambiarOpciones(p.id, grupos)} alTerminar={() => setConOpciones(false)} />
+      </li>
+    )
+  }
   return (
     <li className="tarjeta">
       <div className="fila">
@@ -41,7 +51,9 @@ function Producto({ producto: p, editar, cambiarFoto }) {
       </div>
       {p.seccion && <p className="nota">{p.seccion}</p>}
       {p.descripcion && <p>{p.descripcion}</p>}
+      {p.grupos.length > 0 && <p className="nota">Se elige: {p.grupos.map((g) => g.nombre).join(', ')}</p>}
       <Boton clase="boton-secundario" onClick={() => setEditando(true)}>Editar {p.nombre}</Boton>
+      <Boton clase="boton-secundario" onClick={() => setConOpciones(true)}>Opciones de {p.nombre}</Boton>
       <Confirmacion
         key={String(p.activo)} // se cierra cuando el cambio ya se ve
         textoAbrir={`${p.activo ? 'Desactivar' : 'Activar'} ${p.nombre}`}
@@ -66,6 +78,11 @@ export default function MenuNegocio({ api }) {
 
   async function cambiarFoto(id, imagen) {
     await api.cambiarFotoProducto(id, imagen)
+    recargar()
+  }
+
+  async function cambiarOpciones(id, grupos) {
+    await api.cambiarOpciones(id, grupos)
     recargar()
   }
 
@@ -96,7 +113,7 @@ export default function MenuNegocio({ api }) {
           )}
           {productos.length === 0 && <Vacio icono="menu">Agrega tu primer producto para poder registrar pedidos.</Vacio>}
           <ul className="lista rejilla">
-            {productos.map((p) => <Producto key={p.id} producto={p} editar={editar} cambiarFoto={cambiarFoto} />)}
+            {productos.map((p) => <Producto key={p.id} producto={p} editar={editar} cambiarFoto={cambiarFoto} cambiarOpciones={cambiarOpciones} />)}
           </ul>
           {!alta && (
             <BarraAccion>

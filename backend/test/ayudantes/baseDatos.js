@@ -21,6 +21,7 @@ const TABLAS = [
   "reclamos",
   "pedido_productos",
   "pedidos",
+  "cupones",
   "entregas_efectivo",
   "repartidores",
   "restaurantes",

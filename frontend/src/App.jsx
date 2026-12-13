@@ -33,7 +33,7 @@ import {
   leerRutaRestaurante, reemplazarRuta, rolDeRuta, RUTA_ENTRAR, useHash,
 } from './rutas.js'
 import { textoVehiculo } from './solicitud.js'
-import { EVENTO_PEDIDOS, useTiempoReal } from './tiempoReal.js'
+import { EVENTO_CHAT, EVENTO_PEDIDOS, useTiempoReal } from './tiempoReal.js'
 import { useAvisos } from './useAvisos.js'
 import { useCompartirUbicacion } from './useCompartirUbicacion.js'
 import { useRepartidor } from './useRepartidor.js'
@@ -97,7 +97,7 @@ function AppRepartidor({ sesion, ruta, releer, cerrar }) {
   // Mientras no se sabe se muestra todo: el límite lo aplica el servidor.
   const soloApp = useConsulta(consultarPlataforma).datos?.soloApp === true
   const disponible = disponibilidad.datos && disponibilidad.datos.disponibleHasta !== null
-  const avisosBloqueados = useAvisos(disponibilidad.datos, sesion.token, acciones.guardarTokenPush)
+  const avisosBloqueados = useAvisos(Boolean(disponible), sesion.token, acciones.guardarTokenPush, disponibilidad.datos)
   const nombre = perfil?.nombre ?? 'Mi cuenta'
   const resumen = perfil && [perfil.tipoVehiculo && textoVehiculo(perfil.tipoVehiculo), perfil.telefono].filter(Boolean).join(' · ')
   const incompleto = perfil?.pendiente === true
@@ -109,7 +109,11 @@ function AppRepartidor({ sesion, ruta, releer, cerrar }) {
   useEffect(() => {
     const alCambiar = () => acciones.sincronizar()
     window.addEventListener(EVENTO_PEDIDOS, alCambiar)
-    return () => window.removeEventListener(EVENTO_PEDIDOS, alCambiar)
+    window.addEventListener(EVENTO_CHAT, alCambiar) // la lista dice cuántos mensajes faltan por leer
+    return () => {
+      window.removeEventListener(EVENTO_PEDIDOS, alCambiar)
+      window.removeEventListener(EVENTO_CHAT, alCambiar)
+    }
   }, [acciones])
 
   function alVolverAEntrar() {

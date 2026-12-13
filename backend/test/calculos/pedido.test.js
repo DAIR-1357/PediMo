@@ -65,3 +65,17 @@ test("calcularPedido con parámetros inválidos lanza error", () => {
   assert.throws(() => calcularPedido({ ...base, pagoMinimo: "-1" }), /no negativo/);
   assert.throws(() => calcularPedido({ ...base, tramos: [] }), /No hay tarifas configuradas/);
 });
+
+test("recoger en el negocio: $300 sin envío, y la misma comisión del 10%", () => {
+  const { calcularPedidoRecoger } = require("../../src/calculos/pedido");
+  assert.deepEqual(calcularPedidoRecoger({ montoComida: "300.00", comisionRestaurantePorcentaje: "10.00" }), {
+    montoComida: 30000,
+    tarifaCliente: 0,
+    totalCliente: 30000,
+    comisionRestaurante: 3000,
+    pagoRepartidor: 0,
+    comisionEnvio: 0,
+    ingresoPlataforma: 3000,
+  });
+  assert.equal(calcularPedidoRecoger({ montoComida: "10.05", comisionRestaurantePorcentaje: "10" }).comisionRestaurante, 101, "medio centavo hacia arriba");
+});

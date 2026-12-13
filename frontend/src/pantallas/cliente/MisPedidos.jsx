@@ -5,8 +5,9 @@ import { formatoPesos } from '../../formato.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
 import { INICIO_CLIENTE } from '../../rutas.js'
 import EstadoConsulta from '../restaurante/EstadoConsulta.jsx'
+import VolverAPedir from './VolverAPedir.jsx'
 
-export default function MisPedidos({ api }) {
+export default function MisPedidos({ api, carrito, alRearmar }) {
   const consulta = useConsulta(api.obtenerPedidos)
   const pedidos = consulta.datos
   return (
@@ -18,17 +19,19 @@ export default function MisPedidos({ api }) {
       {pedidos?.length === 0 && <Vacio icono="pedidos">Todavía no has pedido nada. <a href={INICIO_CLIENTE}>Ver negocios</a></Vacio>}
       <div className="rejilla">
         {pedidos?.map((p) => (
-          <TarjetaPedido
-            key={p.id}
-            href={`#/c/pedido/${p.id}`}
-            id={p.id}
-            estado={p.estado}
-            textoEstado={p.estado === 'RECHAZADO' ? 'No aceptado' : etapaCliente(p).texto}
-            origen={p.negocio.nombre}
-            destino={p.destino.direccion}
-            etiquetaMonto="Total"
-            monto={formatoPesos(p.totalCentavos)}
-          />
+          <div key={p.id} className="contenido">
+            <TarjetaPedido
+              href={`#/c/pedido/${p.id}`}
+              id={p.id}
+              estado={p.estado}
+              textoEstado={p.estado === 'RECHAZADO' ? 'No aceptado' : etapaCliente(p).texto}
+              origen={p.negocio.nombre}
+              destino={p.destino.direccion}
+              etiquetaMonto="Total"
+              monto={formatoPesos(p.totalCentavos)}
+            />
+            <VolverAPedir pedido={p} carrito={carrito} alRearmar={alRearmar} />
+          </div>
         ))}
       </div>
     </>

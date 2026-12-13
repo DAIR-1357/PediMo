@@ -2,6 +2,7 @@ import { useId, useRef, useState } from 'react'
 import { consecuencias, textoCausa } from '../../admin/cancelaciones.js'
 import Aviso from '../../componentes/Aviso.jsx'
 import Campo from '../../componentes/Campo.jsx'
+import { esRecoger } from '../../etapas.js'
 import { useAccion } from '../useAccion.js'
 import Boton from './Boton.jsx'
 
@@ -12,12 +13,13 @@ export default function ResolverCancelacion({ pedido, resolver }) {
   const motivo = useRef(null)
   const id = useId()
   const { ocupado, error, ejecutar } = useAccion()
+  const recoge = esRecoger(pedido)
   const opcion = pedido.opciones.find((o) => o.causa === causa)
 
   if (!abierto) {
     return (
       <>
-        <Aviso>Se canceló con los productos ya recogidos. Decide quién los absorbe. El cliente espera saber qué pasa con su pago.</Aviso>
+        <Aviso>{recoge ? 'El negocio dice que nadie pasó por el pedido.' : 'Se canceló con los productos ya recogidos.'} Decide quién los absorbe. El cliente espera saber qué pasa con su pago.</Aviso>
         <Boton onClick={() => setAbierto(true)}>Resolver</Boton>
       </>
     )
@@ -44,8 +46,9 @@ export default function ResolverCancelacion({ pedido, resolver }) {
         ))}
       </fieldset>
       {opcion && (
-        <Aviso role="status">{consecuencias(opcion).join(' ')} Después no se puede cambiar.</Aviso>
+        <Aviso role="status">{consecuencias(opcion, recoge).join(' ')} Después no se puede cambiar.</Aviso>
       )}
+      {recoge && causa === 'SIN_RESPONSABLE' && <p className="nota">Si fue culpa del negocio, por ejemplo si cerró antes, regístrale después un reclamo para descontárselo.</p>}
       <Campo id={`motivo-${pedido.id}`} etiqueta="Qué pasó">
         <textarea id={`motivo-${pedido.id}`} ref={motivo} rows={2} maxLength={300} disabled={ocupado} placeholder="Hablé con los dos: el cliente no contestó." />
       </Campo>

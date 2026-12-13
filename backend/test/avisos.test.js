@@ -62,6 +62,9 @@ test("firebase: firma la petición, comparte el acceso y lo renueva antes de que
   assert.deepEqual([envios[0].message.token, envios[0].message.notification.body], [AVISO.tokenPush, AVISO.texto]);
 
   assert.deepEqual(envios[0].message.android.notification, { channel_id: "pedidos", tag: "pedido-nuevo" });
+  assert.deepEqual(envios[0].message.data, { ruta: "#/disponibles" });
+  await enviar({ ...AVISO, etiqueta: "chat-7", ruta: "#/c/pedido/7" });
+  assert.deepEqual([envios.at(-1).message.android.notification.tag, envios.at(-1).message.data.ruta], ["chat-7", "#/c/pedido/7"]);
 
   reloj += 56 * 60_000;
   await enviar(AVISO);

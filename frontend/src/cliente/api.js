@@ -4,10 +4,11 @@ import { ErrorApi, ORIGEN } from '../repartidor/api.js'
 import { leerSesion, vencerSesion } from '../sesion.js'
 
 const ESPERA_MAXIMA_MS = 15_000
+const ESPERA_FOTOS_MS = 120_000
 const pedirPorRed = (...args) => globalThis.fetch(...args)
 
 /** Un rechazo de la API es ErrorApi 'PETICION' con su respuesta en `datos`, o 'ACCESO' si la sesión ya no sirve. */
-async function enviar(fetch, ruta, { metodo, cuerpo, token = null }) {
+async function enviar(fetch, ruta, { metodo, cuerpo, token = null, espera = ESPERA_MAXIMA_MS }) {
   let respuesta
   let texto
   try {
@@ -15,7 +16,7 @@ async function enviar(fetch, ruta, { metodo, cuerpo, token = null }) {
       method: metodo ?? (cuerpo ? 'POST' : 'GET'),
       cache: 'no-store',
       headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(cuerpo ? { 'Content-Type': 'application/json' } : {}) },
-      signal: AbortSignal.timeout(ESPERA_MAXIMA_MS),
+      signal: AbortSignal.timeout(espera),
       ...(cuerpo ? { body: JSON.stringify(cuerpo) } : {}),
     })
     texto = await respuesta.text()
@@ -69,11 +70,11 @@ export function crearApiCliente(clienteId, { fetch = pedirPorRed, almacenamiento
     return new ErrorApi('ACCESO', 'Tu sesión venció. Escribe tu contraseña para continuar.')
   }
 
-  async function pedir(ruta, cuerpo, metodo) {
+  async function pedir(ruta, cuerpo, metodo, espera) {
     const sesion = leerSesion('cliente', almacenamiento)
     if (sesion?.id !== clienteId || sesion.token === null) throw sinAcceso()
     try {
-      return await enviar(fetch, `/api/cliente/cuenta${ruta}`, { metodo, cuerpo, token: sesion.token })
+      return await enviar(fetch, `/api/cliente/cuenta${ruta}`, { metodo, cuerpo, token: sesion.token, espera })
     } catch (error) {
       if (error.tipo !== 'ACCESO') throw error
       vencerSesion('cliente', sesion.token, almacenamiento)
@@ -99,6 +100,16 @@ export function crearApiCliente(clienteId, { fetch = pedirPorRed, almacenamiento
     obtenerUbicacion: async (id) => (await pedir(`/pedidos/${id}/ubicacion`)).ubicacion,
     /** Dónde pagar un pedido que sigue esperando el pago. */
     abrirPago: async (id) => (await pedir(`/pedidos/${id}/pago`, {})).urlPago,
+    /** @param calificacion { negocio, entrega, comentario } */
+    calificarPedido: (id, calificacion) => pedir(`/pedidos/${id}/calificacion`, calificacion),
+    obtenerChat: async (id) => (await pedir(`/pedidos/${id}/chat`)).mensajes,
+    /** @param mensaje { idRegistro, texto } */
+    enviarMensaje: (id, mensaje) => pedir(`/pedidos/${id}/chat`, mensaje),
+    marcarLeido: (id, hasta) => pedir(`/pedidos/${id}/chat/leido`, { hasta }),
+    /** Solo en la app: el teléfono que recibe los avisos de sus pedidos. */
+    guardarTokenPush: async (token) => void (await pedir('/push', { token })),
+    obtenerReportes: async () => (await pedir('/soporte')).reportes,
+    enviarReporte: async (reporte) => (await pedir('/soporte', reporte, 'POST', ESPERA_FOTOS_MS)).reporte,
     cancelarPedido: async (id) => (await pedir(`/pedidos/${id}/cancelar`, {})).pedido,
   }
 }

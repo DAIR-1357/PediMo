@@ -1,15 +1,17 @@
+import Calificacion from '../../componentes/Calificacion.jsx'
 import Estado from '../../componentes/Estado.jsx'
 import FotoCatalogo from '../../componentes/FotoCatalogo.jsx'
 import { formatoPesos } from '../../formato.js'
 import { textoApertura } from '../../restaurante/horario.js'
 import { textoAnuncio } from '../../restaurante/promociones.js'
 
-/** "25–35 min · Envío desde $20.00 · Mínimo $100.00" */
+/** "25–35 min · Envío desde $20.00 · Mínimo $100.00 · Puedes recoger" */
 export function Condiciones({ negocio: n }) {
   return (
     <p className="nota">
       {n.tiempoMin}–{n.tiempoMax} min{n.envioDesdeCentavos !== null && ` · Envío desde ${formatoPesos(n.envioDesdeCentavos)}`}
       {n.pedidoMinimoCentavos > 0 && ` · Mínimo ${formatoPesos(n.pedidoMinimoCentavos)}`}
+      {n.recoger && ' · Puedes recoger'}
     </p>
   )
 }
@@ -31,10 +33,11 @@ export default function TarjetaNegocio({ negocio: n }) {
         <strong>{n.nombre}</strong>
         <Apertura negocio={n} />
       </div>
+      {n.calificacion && <Calificacion {...n.calificacion} />}
       <Anuncio negocio={n} />
       {n.categoria && <p className="nota">{n.categoria.nombre}</p>}
       <Condiciones negocio={n} />
-      {!n.abierto && textoApertura(n.abre) && <p>{textoApertura(n.abre)}</p>}
+      {!n.abierto && textoApertura(n.abre) && <p>{textoApertura(n.abre)}{n.programable && ' · Puedes programar'}</p>}
     </a>
   )
 }

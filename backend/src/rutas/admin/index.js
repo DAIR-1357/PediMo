@@ -9,16 +9,19 @@ const { registrarRestaurantes } = require("./restaurantes");
 const { registrarRepartidores } = require("./repartidores");
 const { registrarActivaciones } = require("./activaciones");
 const { registrarSolicitudes } = require("./solicitudes");
+const { registrarChatAdmin } = require("./chat");
 const { registrarFotos } = require("./fotos");
 const { registrarTarifas } = require("./tarifas");
 const { registrarPedidos } = require("./pedidos");
 const { registrarClientes } = require("./clientes");
 const { registrarParametros } = require("./parametros");
+const { registrarCupones } = require("./cupones");
 const { registrarCortes } = require("./cortes");
 const { registrarReclamos } = require("./reclamos");
 const { registrarCuentas } = require("./cuentas");
 const { registrarReportes } = require("./reportes");
 const { registrarSoporteAdmin } = require("./soporte");
+const { registrarCalificacionesAdmin } = require("./calificaciones");
 
 function crearRutasAdmin(prisma, { ahora, tiempoReal, pagos = null, enviarAviso = null, avisarCuenta }) {
   const router = express.Router();
@@ -31,15 +34,18 @@ function crearRutasAdmin(prisma, { ahora, tiempoReal, pagos = null, enviarAviso 
   registrarActivaciones(router, prisma, { ahora });
   registrarSolicitudes(router, prisma, { ahora });
   registrarFotos(router, prisma);
+  registrarChatAdmin(router, prisma);
   registrarTarifas(router, prisma, { ahora });
   registrarPedidos(router, prisma, { ahora, tiempoReal, pagos, enviarAviso, avisarCuenta });
   registrarClientes(router, prisma);
   registrarParametros(router, prisma, { ahora });
+  registrarCupones(router, prisma, { ahora });
   registrarCortes(router, prisma, { ahora });
   registrarReclamos(router, prisma, { ahora });
   registrarCuentas(router, prisma, { ahora });
   registrarReportes(router, prisma);
-  registrarSoporteAdmin(router, prisma, { ahora });
+  registrarSoporteAdmin(router, prisma, { ahora, enviarAviso, avisarCuenta });
+  registrarCalificacionesAdmin(router, prisma);
 
   // Errores de entrada con mensaje en español. El resto lo maneja la app (500 sin detalles).
   router.use((error, req, res, next) => {

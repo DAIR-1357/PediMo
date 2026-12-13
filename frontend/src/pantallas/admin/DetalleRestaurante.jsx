@@ -4,6 +4,7 @@ import Aviso from '../../componentes/Aviso.jsx'
 import Icono from '../../componentes/Icono.jsx'
 import { contarPedidos } from '../../restaurante/textos.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
+import Calificaciones from './Calificaciones.jsx'
 import ConConsulta from './ConConsulta.jsx'
 import DatosAlta from './DatosAlta.jsx'
 import EnviarAcceso from './EnviarAcceso.jsx'
@@ -62,6 +63,7 @@ export default function DetalleRestaurante({ api, id }) {
               efecto="Suspendido o de baja no puede entrar ni registrar pedidos. Lo que debe se sigue cobrando en su corte. La baja borra para siempre las fotos de la INE."
               cambiar={cambiarEstado}
             />
+            <Calificaciones api={api} tipo="restaurantes" id={id} />
             <Menu productos={productos} />
           </>
         )}

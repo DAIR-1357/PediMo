@@ -4,17 +4,30 @@ import Aviso from '../../componentes/Aviso.jsx'
 import CargosApp from '../../componentes/CargosApp.jsx'
 import Icono from '../../componentes/Icono.jsx'
 import MontoProductos from '../../componentes/MontoProductos.jsx'
+import Opciones from '../../componentes/Opciones.jsx'
 import Precio from '../../componentes/Precio.jsx'
-import { formatoFechaHora, formatoPesos } from '../../formato.js'
+import PuntoMapa from '../../componentes/PuntoMapa.jsx'
+import { esRecoger } from '../../etapas.js'
+import { formatoFechaHora, formatoHora, formatoPesos } from '../../formato.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
 import { useTiempoReal } from '../../tiempoReal.js'
+import { useAvisos } from '../../useAvisos.js'
 import Confirmacion from '../admin/Confirmacion.jsx'
 import EstadoConsulta from '../restaurante/EstadoConsulta.jsx'
+import Chat from '../Chat.jsx'
 import SeguimientoPedido from '../SeguimientoPedido.jsx'
 import { useAccion } from '../useAccion.js'
+import Calificar from './Calificar.jsx'
+import VolverAPedir from './VolverAPedir.jsx'
 
 const SIN_ENTREGAR = ['CANCELADO', 'RECHAZADO', 'DEVUELTO']
-const CANCELABLES = ['PAGO_PENDIENTE', 'POR_CONFIRMAR'] // el servidor lo vuelve a validar
+const CON_CHAT = ['ASIGNADO', 'RECOGIDO']
+const SIN_ACEPTAR = ['PAGO_PENDIENTE', 'POR_CONFIRMAR']
+
+/** Los plazos los vuelve a revisar el servidor. */
+const puedeCalificar = ({ calificarHasta }) => calificarHasta !== null && Date.now() <= Date.parse(calificarHasta)
+
+const NO_RECOGIDO = 'Tu pedido estuvo listo y nadie pasó por él, así que tu pago no se devuelve. Si no estás de acuerdo, escríbenos a soporte.'
 
 /** Lo que decide el servidor sobre un pago con tarjeta de un pedido que no se entregó. */
 const DEVOLUCION = {
@@ -47,28 +60,46 @@ function Pago({ api, pedidoId, recargar }) {
   )
 }
 
-function Clave({ clave }) {
+function Clave({ pedido }) {
+  const { claveEntrega, receptor } = pedido
   return (
     <section className="tarjeta" aria-label="Tu clave de entrega">
       <h2>Tu clave de entrega</h2>
-      <p className="clave">{clave}</p>
-      <p>Dásela al repartidor solo cuando tengas tu pedido en las manos. No la compartas con nadie más.</p>
+      <p className="clave">{claveEntrega}</p>
+      {receptor
+        ? <p><strong>Compártesela a {receptor.nombre}.</strong> Se la da al repartidor solo cuando tenga el pedido en las manos. No la compartas con nadie más.</p>
+        : <p>Dásela {esRecoger(pedido) ? 'al negocio' : 'al repartidor'} solo cuando tengas tu pedido en las manos. No la compartas con nadie más.</p>}
     </section>
+  )
+}
+
+function ChatRepartidor({ api, pedidoId }) {
+  return (
+    <Chat
+      yo="CLIENTE"
+      otro="tu repartidor"
+      abrir="Escribir a tu repartidor"
+      nota="No escribas aquí tu clave de entrega. Dásela cuando tengas tu pedido en las manos."
+      obtener={useCallback(() => api.obtenerChat(pedidoId), [api, pedidoId])}
+      enviar={(mensaje) => api.enviarMensaje(pedidoId, mensaje)}
+      marcarLeido={useCallback((hasta) => api.marcarLeido(pedidoId, hasta), [api, pedidoId])}
+    />
   )
 }
 
 function Resumen({ pedido: p }) {
   const conTarjeta = p.metodoPago === 'TARJETA'
+  const recoge = esRecoger(p)
   const terminado = p.estado === 'ENTREGADO' || SIN_ENTREGAR.includes(p.estado)
   return (
     <section className="tarjeta" aria-label="Resumen">
       <h2>Resumen</h2>
       <p className="nota">{formatoFechaHora(p.creadoEn)}</p>
       <ul className="lista">
-        {p.productos.map((x) => (
-          <li key={x.productoId} className="fila">
+        {p.productos.map((x, i) => (
+          <li key={i} className="fila">
             <span>
-              {x.cantidad} × {x.nombre}
+              {x.cantidad} × {x.nombre} <Opciones opciones={x.opciones} />
               {x.notas && <span className="nota nota-producto">{x.notas}</span>}
             </span>
             <span><Precio precioCentavos={x.precioUnitarioCentavos} precioListaCentavos={x.precioListaCentavos} /> c/u</span>
@@ -76,35 +107,53 @@ function Resumen({ pedido: p }) {
         ))}
       </ul>
       {p.notas && <p className="texto-libre"><strong>Notas:</strong> {p.notas}</p>}
-      <p><strong>Entregar en:</strong> {p.destino.direccion}</p>
+      {recoge
+        ? <p><strong>Recoger en:</strong> {p.negocio.nombre}, {p.negocio.direccion}</p>
+        : <p><strong>Entregar en:</strong> {p.destino.direccion}</p>}
+      {recoge && !terminado && p.negocio.ubicacion && <PuntoMapa de="negocio" ubicacion={p.negocio.ubicacion} />}
+      {p.receptor && <p><strong>Lo recibe:</strong> {p.receptor.nombre}, {p.receptor.telefono}</p>}
+      {p.programadoPara && <p><strong>Programado para:</strong> {formatoHora(p.programadoPara)}</p>}
       <dl className="montos">
         <MontoProductos {...p} />
-        <dt>Envío</dt>
-        <dd>{formatoPesos(p.tarifaClienteCentavos)}</dd>
+        {!recoge && (
+          <>
+            <dt>Envío</dt>
+            <dd>{formatoPesos(p.tarifaClienteCentavos)}</dd>
+          </>
+        )}
         <CargosApp {...p} />
         <dt className="monto-principal">{conTarjeta || terminado ? 'Total' : 'Pagas al recibir'}</dt>
         <dd className="monto-principal">{formatoPesos(p.totalCentavos)}</dd>
       </dl>
       {conTarjeta && !terminado && p.estado !== 'PAGO_PENDIENTE' && <p className="nota">Pagado con tarjeta: no pagues nada al recibir.</p>}
-      {DEVOLUCION[p.devolucion] && <p>{DEVOLUCION[p.devolucion]}</p>}
+      {DEVOLUCION[p.devolucion] && <p>{recoge && p.devolucion === 'NO_APLICA' ? NO_RECOGIDO : DEVOLUCION[p.devolucion]}</p>}
     </section>
   )
 }
 
 /** Seguimiento en vivo de un pedido propio. @param token de la sesión, para escuchar los cambios */
-export default function PedidoDetalle({ api, pedidoId, token }) {
+export default function PedidoDetalle({ api, pedidoId, token, carrito, alRearmar }) {
   const consulta = useConsulta(useCallback(() => api.obtenerPedido(pedidoId), [api, pedidoId]), { enVivo: true })
   const obtenerUbicacion = useCallback(() => api.obtenerUbicacion(pedidoId), [api, pedidoId])
   const p = consulta.datos
   const enCurso = p !== undefined && p.estado !== 'ENTREGADO' && !SIN_ENTREGAR.includes(p.estado)
   const esperaPago = p?.devolucion === 'EN_REVISION' || p?.devolucion === 'EN_PROCESO'
   useTiempoReal((enCurso || esperaPago) && token !== null ? `/api/cliente/cuenta/pedidos/${pedidoId}/eventos` : null, token)
+  const avisosBloqueados = useAvisos(enCurso, token, api.guardarTokenPush)
 
   async function cancelar() {
     try {
       await api.cancelarPedido(pedidoId)
     } finally {
       consulta.recargar() // si falló porque el negocio ya lo aceptó, se ve su estado
+    }
+  }
+
+  async function calificar(calificacion) {
+    try {
+      await api.calificarPedido(pedidoId, calificacion)
+    } finally {
+      consulta.recargar() // si se perdió la respuesta, se ve que ya quedó
     }
   }
 
@@ -116,19 +165,29 @@ export default function PedidoDetalle({ api, pedidoId, token }) {
         <>
           <SeguimientoPedido pedido={p} obtenerUbicacion={obtenerUbicacion} />
           {p.estado === 'PAGO_PENDIENTE' && <Pago api={api} pedidoId={p.id} recargar={consulta.recargar} />}
-          {p.estado === 'POR_CONFIRMAR' && <Aviso>Si el negocio no responde pronto, el pedido se rechaza solo.</Aviso>}
+          {p.estado === 'POR_CONFIRMAR' && (
+            <Aviso>
+              {p.programadoPara ? 'Si el negocio está cerrado, responderá cuando abra.' : ''} Si no responde pronto, el pedido se rechaza solo.
+            </Aviso>
+          )}
           {p.sinRepartidor && (
             <Aviso role="status">
               Todavía no hay repartidor para tu pedido. Seguimos buscando: si nadie lo toma pronto, se cancela solo
               y {p.metodoPago === 'TARJETA' ? 'te devolvemos tu pago' : 'no pagas nada'}.
             </Aviso>
           )}
-          {p.claveEntrega && <Clave clave={p.claveEntrega} />}
+          {avisosBloqueados && enCurso && <p className="nota">No te avisaremos cómo va tu pedido: permite las notificaciones de Pedimo en los ajustes del teléfono.</p>}
+          {CON_CHAT.includes(p.estado) && <ChatRepartidor api={api} pedidoId={p.id} />}
+          {p.claveEntrega && <Clave pedido={p} />}
+          {puedeCalificar(p) && <Calificar pedido={p} enviar={calificar} />}
+          {p.calificacion && <p role="status">Gracias por calificar este pedido.</p>}
           <Resumen pedido={p} />
-          {CANCELABLES.includes(p.estado) && (
+          <VolverAPedir pedido={p} carrito={carrito} alRearmar={alRearmar} />
+          {!SIN_ACEPTAR.includes(p.estado) && <a className="boton boton-secundario" href={`#/c/soporte/${p.id}`}>Reportar un problema</a>}
+          {p.cancelable && (
             <Confirmacion
               textoAbrir="Cancelar pedido"
-              pregunta={p.metodoPago === 'TARJETA' && p.estado === 'POR_CONFIRMAR' ? 'Se devolverá el pago a tu tarjeta.' : 'El negocio ya no lo preparará.'}
+              pregunta={p.metodoPago === 'TARJETA' && p.estado !== 'PAGO_PENDIENTE' ? 'Se devolverá el pago a tu tarjeta.' : 'El negocio ya no lo preparará.'}
               textoConfirmar="Confirmar cancelación"
               alConfirmar={cancelar}
             />

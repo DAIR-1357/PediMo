@@ -1,56 +1,30 @@
-import { useRef, useState } from 'react'
+import { useCallback } from 'react'
 import Aviso from '../componentes/Aviso.jsx'
 import BarraAccion from '../componentes/BarraAccion.jsx'
 import Estado from '../componentes/Estado.jsx'
+import FormularioClave from '../componentes/FormularioClave.jsx'
 import Icono from '../componentes/Icono.jsx'
+import PuntoMapa from '../componentes/PuntoMapa.jsx'
 import Vacio from '../componentes/Vacio.jsx'
-import { formatoPesos, textoEstado } from '../formato.js'
-import { accionesPermitidas, CAUSA_IMPAGO, gananciaPedido, notaCancelar, notaPago, pagoAlRestaurante, puedeMarcarImpago } from '../repartidor/reglas.js'
+import { formatoHora, formatoPesos, textoEstado } from '../formato.js'
+import { accionesPermitidas, CAUSA_IMPAGO, gananciaPedido, notaCancelar, notaCupon, notaGanancia, notaPago, pagoAlRestaurante, puedeMarcarImpago } from '../repartidor/reglas.js'
 import { irA } from '../rutas.js'
+import Chat from './Chat.jsx'
 import FormularioMotivo from './FormularioMotivo.jsx'
-import Mapa from './Mapa.jsx'
 import { useAccion } from './useAccion.js'
 
-/**
- * La clave de entrega nunca entra al estado de React ni a un atributo del DOM: el campo no es
- * controlado, no tiene name, y se lee una sola vez para ponerla en la cola.
- */
-function FormularioEntrega({ alEntregar }) {
-  const campo = useRef(null)
-  const { ocupado, error, ejecutar } = useAccion()
-
-  function entregar(evento) {
-    evento.preventDefault()
-    const entrada = campo.current
-    ejecutar(async () => {
-      await alEntregar(entrada.value)
-      entrada.value = ''
-    })
-  }
-
+function ChatCliente({ pedidoId, acciones }) {
   return (
-    <form className="formulario" onSubmit={entregar}>
-      <label htmlFor="clave-entrega">Clave de entrega (pídesela al cliente)</label>
-      <input
-        id="clave-entrega"
-        ref={campo}
-        autoComplete="off"
-        autoCapitalize="off"
-        autoCorrect="off"
-        spellCheck={false}
-        aria-invalid={error !== null}
-      />
-      {error && <p className="texto-error" role="alert">{error}</p>}
-      <button type="submit" className="boton" disabled={ocupado}>Marcar entregado</button>
-    </form>
+    <Chat
+      yo="REPARTIDOR"
+      otro="el cliente"
+      abrir="Escribir al cliente"
+      nota="No le pidas aquí su clave de entrega: te la dice al recibir el pedido."
+      obtener={useCallback(() => acciones.obtenerChat(pedidoId), [acciones, pedidoId])}
+      enviar={(mensaje) => acciones.enviarMensaje(pedidoId, mensaje)}
+      marcarLeido={useCallback((hasta) => acciones.marcarLeido(pedidoId, hasta), [acciones, pedidoId])}
+    />
   )
-}
-
-/** Punto que marcó el cliente de la app. El mapa usa datos: se carga solo si lo pide. */
-function PuntoEntrega({ destino }) {
-  const [abierto, setAbierto] = useState(false)
-  if (abierto) return <Mapa de="entrega" inicial={destino} />
-  return <button type="button" className="boton boton-secundario" onClick={() => setAbierto(true)}>Ver en el mapa</button>
 }
 
 export default function Detalle({ pedidoId, vista, acciones }) {
@@ -91,11 +65,18 @@ export default function Detalle({ pedidoId, vista, acciones }) {
         )}
         <div>
           <h3>Entregar</h3>
-          <p>{pedido.clienteNombre}</p>
+          {pedido.programadoPara && <p><strong>El cliente lo espera a las {formatoHora(pedido.programadoPara)}</strong></p>}
+          {pedido.receptor && (
+            <>
+              <p><strong>Lo recibe {pedido.receptor.nombre}</strong></p>
+              <p><a href={`tel:${pedido.receptor.telefono}`}>{pedido.receptor.telefono}</a></p>
+            </>
+          )}
+          <p>{pedido.receptor && 'Lo pidió '}{pedido.clienteNombre}</p>
           <p>{pedido.clienteDireccion} ({pedido.distanciaKm} km)</p>
           <p><a href={`tel:${pedido.clienteTelefono}`}>{pedido.clienteTelefono}</a></p>
           {pedido.notas && <p className="texto-libre"><strong>Notas:</strong> {pedido.notas}</p>}
-          {pedido.destino && <PuntoEntrega destino={pedido.destino} />}
+          {pedido.destino && <PuntoMapa de="entrega" ubicacion={pedido.destino} />}
         </div>
         <dl className="montos">
           <dt>Pagas al negocio</dt>
@@ -105,10 +86,12 @@ export default function Detalle({ pedidoId, vista, acciones }) {
           <dt>Tu ganancia</dt>
           <dd>{formatoPesos(gananciaPedido(pedido))}</dd>
         </dl>
-        {pedido.propinaCentavos > 0 && <p className="nota">Tu ganancia incluye {formatoPesos(pedido.propinaCentavos)} de propina.</p>}
+        {notaGanancia(pedido) && <p className="nota">{notaGanancia(pedido)}</p>}
+        {notaCupon(pedido) && <p className="nota">{notaCupon(pedido)}</p>}
         {notaPago(pedido) && <p className="nota">{notaPago(pedido)}</p>}
       </article>
 
+      {pedido.origen === 'APP' && ['ASIGNADO', 'RECOGIDO'].includes(pedido.estado) && <ChatCliente pedidoId={pedidoId} acciones={acciones} />}
       {permitidas.avisarPlataforma && (
         <Aviso tipo="error" role="alert">
           Clave bloqueada por intentos fallidos: <a href={`#/soporte/${pedido.id}`}>avisa a soporte</a>.
@@ -124,6 +107,15 @@ export default function Detalle({ pedidoId, vista, acciones }) {
             : 'No entregues el pedido. Regresa los productos al negocio para que te devuelva tu dinero. El cliente no podrá volver a pedir en la app hasta que Pedimo lo revise.'}
           textoConfirmar="Confirmar que no pagó"
           alConfirmar={(motivo) => terminar('CANCELADO', { motivo, causa: CAUSA_IMPAGO })}
+        />
+      )}
+      {permitidas.soltar && (
+        <FormularioMotivo
+          textoAbrir="No puedo llevarlo"
+          pregunta="¿Por qué no puedes llevarlo?"
+          nota="El pedido regresa a la lista para que otro repartidor lo tome."
+          textoConfirmar="Soltar pedido"
+          alConfirmar={(motivo) => terminar('PENDIENTE', { motivo })}
         />
       )}
       {permitidas.cancelar && (
@@ -145,7 +137,7 @@ export default function Detalle({ pedidoId, vista, acciones }) {
       )}
       {permitidas.entregar && (
         <BarraAccion>
-          <FormularioEntrega alEntregar={(claveEntrega) => terminar('ENTREGADO', { claveEntrega })} />
+          <FormularioClave alEntregar={(claveEntrega) => terminar('ENTREGADO', { claveEntrega })} />
         </BarraAccion>
       )}
     </>

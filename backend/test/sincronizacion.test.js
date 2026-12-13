@@ -45,7 +45,9 @@ describe("transicionValida", () => {
     ["PENDIENTE", "ENTREGADO", undefined, false],
     ["PENDIENTE", "CANCELADO", MOTIVO, false],
     ["ASIGNADO", "ENTREGADO", undefined, false],
-    ["ASIGNADO", "PENDIENTE", undefined, false],
+    ["ASIGNADO", "PENDIENTE", undefined, false], // soltar sin motivo
+    ["ASIGNADO", "PENDIENTE", MOTIVO, true],
+    ["RECOGIDO", "PENDIENTE", MOTIVO, false],
     ["RECOGIDO", "ASIGNADO", undefined, false],
     ["ASIGNADO", "DEVUELTO", undefined, false],
     // Sin cambio

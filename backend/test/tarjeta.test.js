@@ -18,7 +18,7 @@ const EJEMPLO = {
 };
 
 test("montosPedido: con tarjeta el repartidor no cobra nada", () => {
-  const p = { montoComida: "300", tarifaCliente: "30", pagoRepartidor: "27", comisionEnvio: "3", cuotaServicio: "0", propina: "0", pagadoAnticipado: false };
+  const p = { montoComida: "300", tarifaCliente: "30", pagoRepartidor: "27", comisionEnvio: "3", cuotaServicio: "0", propina: "0", cargoPrioridad: "0", descuentoCupon: "0", pagadoAnticipado: false };
   assert.equal(montosPedido({ ...p, metodoPago: "EFECTIVO" }).totalCobrarCentavos, 33000);
   assert.equal(montosPedido({ ...p, metodoPago: "TARJETA" }).totalCobrarCentavos, 0);
   assert.equal(montosPedido(p).totalCobrarCentavos, 33000, "pedidos anteriores, sin metodoPago");

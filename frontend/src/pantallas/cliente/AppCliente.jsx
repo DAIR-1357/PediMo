@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
+import { apagarAvisos } from '../../avisos.js'
 import { crearApiCliente } from '../../cliente/api.js'
 import { CARRITO_VACIO, contarProductos, guardarCarrito, leerCarrito } from '../../cliente/carrito.js'
 import Encabezado from '../../componentes/Encabezado.jsx'
 import EstadoConexion from '../../componentes/EstadoConexion.jsx'
 import Navegacion from '../../componentes/Navegacion.jsx'
+import { esApp } from '../../plataforma.js'
 import { INICIO_CLIENTE, irA, leerRutaCliente, reemplazarRuta } from '../../rutas.js'
 import { EVENTO_ENTRAR } from '../../sesion.js'
 import { AccesoCliente, RenovarAcceso } from '../Acceso.jsx'
 import Registro from '../Registro.jsx'
+import Soporte from '../Soporte.jsx'
 import Carrito from './Carrito.jsx'
 import Confirmar from './Confirmar.jsx'
 import Direcciones from './Direcciones.jsx'
@@ -29,17 +32,18 @@ const TITULOS = {
   pedido: 'Mi pedido',
   direcciones: 'Mis direcciones',
   perfil: 'Mi perfil',
+  soporte: 'Ayuda',
   'pago-simulado': 'Pago de prueba',
 }
-const CON_SESION = ['confirmar', 'pedidos', 'pedido', 'direcciones', 'perfil']
+const CON_SESION = ['confirmar', 'pedidos', 'pedido', 'direcciones', 'perfil', 'soporte']
 const DE_ACCESO = ['entrar', 'registro']
 /** Sección de la navegación a la que pertenece cada pantalla interna. */
 const SECCION_DE = {
-  negocio: 'inicio', confirmar: 'carrito', pedido: 'pedidos', 'pago-simulado': 'pedidos', direcciones: 'perfil', entrar: 'perfil', registro: 'perfil',
+  negocio: 'inicio', confirmar: 'carrito', pedido: 'pedidos', 'pago-simulado': 'pedidos', direcciones: 'perfil', soporte: 'perfil', entrar: 'perfil', registro: 'perfil',
 }
 
 /** Pantallas con cuenta. Con token null se siguen viendo: solo falta la contraseña. */
-function ConCuenta({ ruta, sesion, releer, cerrar, carrito, setCarrito }) {
+function ConCuenta({ ruta, sesion, releer, cerrar, carrito, setCarrito, alRearmar }) {
   const [api] = useState(() => crearApiCliente(sesion.id, { alPerderAcceso: releer }))
 
   function alVolverAEntrar() {
@@ -51,6 +55,7 @@ function ConCuenta({ ruta, sesion, releer, cerrar, carrito, setCarrito }) {
     setCarrito(CARRITO_VACIO) // el teléfono puede ser de alguien más
     irA(INICIO_CLIENTE)
     cerrar()
+    if (esApp()) apagarAvisos().catch(() => {})
   }
 
   return (
@@ -59,9 +64,14 @@ function ConCuenta({ ruta, sesion, releer, cerrar, carrito, setCarrito }) {
         <RenovarAcceso rol="cliente" id={sesion.id} aviso="Tu sesión venció. Escribe tu contraseña para continuar." alEntrar={alVolverAEntrar} />
       )}
       {ruta.pantalla === 'confirmar' && <Confirmar api={api} carrito={carrito} vaciar={() => setCarrito(CARRITO_VACIO)} />}
-      {ruta.pantalla === 'pedidos' && <MisPedidos api={api} />}
-      {ruta.pantalla === 'pedido' && <PedidoDetalle key={ruta.id} api={api} pedidoId={ruta.id} token={sesion.token} />}
+      {ruta.pantalla === 'pedidos' && <MisPedidos api={api} carrito={carrito} alRearmar={alRearmar} />}
+      {ruta.pantalla === 'pedido' && (
+        <PedidoDetalle key={ruta.id} api={api} pedidoId={ruta.id} token={sesion.token} carrito={carrito} alRearmar={alRearmar} />
+      )}
       {ruta.pantalla === 'direcciones' && <Direcciones api={api} />}
+      {ruta.pantalla === 'soporte' && (
+        <Soporte key={ruta.id} obtener={api.obtenerReportes} enviar={api.enviarReporte} pedidoId={ruta.id} deCliente />
+      )}
       {ruta.pantalla === 'perfil' && <PerfilCliente api={api} salir={salir} />}
     </>
   )
@@ -74,6 +84,7 @@ function ConCuenta({ ruta, sesion, releer, cerrar, carrito, setCarrito }) {
 export default function AppCliente({ ruta, sesion, releer, cerrar }) {
   const { pantalla, id } = ruta
   const [carrito, setCarritoLocal] = useState(() => leerCarrito())
+  const [avisoCarrito, setAvisoCarrito] = useState(null)
   const volver = useRef(INICIO_CLIENTE)
   const pideCuenta = CON_SESION.includes(pantalla)
   const conAcceso = Boolean(sesion?.token)
@@ -88,6 +99,13 @@ export default function AppCliente({ ruta, sesion, releer, cerrar }) {
   function setCarrito(nuevo) {
     guardarCarrito(nuevo)
     setCarritoLocal(nuevo)
+    if (nuevo.negocio?.id !== carrito.negocio?.id) setAvisoCarrito(null)
+  }
+
+  function alRearmar(nuevo, aviso) {
+    setCarrito(nuevo)
+    setAvisoCarrito(aviso)
+    irA('#/c/carrito')
   }
 
   // Al terminar de entrar se regresa a lo que se quería abrir, por ejemplo a confirmar el pedido.
@@ -116,7 +134,7 @@ export default function AppCliente({ ruta, sesion, releer, cerrar }) {
       <main>
         {pantalla === 'inicio' && <Inicio />}
         {pantalla === 'negocio' && <Negocio key={id} negocioId={id} carrito={carrito} setCarrito={setCarrito} />}
-        {pantalla === 'carrito' && <Carrito carrito={carrito} setCarrito={setCarrito} />}
+        {pantalla === 'carrito' && <Carrito carrito={carrito} setCarrito={setCarrito} aviso={avisoCarrito} />}
         {pantalla === 'pago-simulado' && <PagoSimulado idPreferencia={id} />}
         {pantalla === 'registro' && <Registro paraCliente alTerminar={alEntrar} />}
         {(pantalla === 'entrar' || (pideCuenta && sesion === null)) && (
@@ -128,7 +146,7 @@ export default function AppCliente({ ruta, sesion, releer, cerrar }) {
           </>
         )}
         {pideCuenta && sesion !== null && (
-          <ConCuenta ruta={ruta} sesion={sesion} releer={releer} cerrar={cerrar} carrito={carrito} setCarrito={setCarrito} />
+          <ConCuenta ruta={ruta} sesion={sesion} releer={releer} cerrar={cerrar} carrito={carrito} setCarrito={setCarrito} alRearmar={alRearmar} />
         )}
       </main>
       <Navegacion secciones={secciones} base="#/c/" activa={SECCION_DE[pantalla] ?? pantalla} />

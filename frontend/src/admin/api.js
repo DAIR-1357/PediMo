@@ -88,6 +88,10 @@ export function crearApiAdmin(token, { alPerderAcceso = () => {}, fetch = (...ar
     rechazarReclamo: (id, motivo) => pedir('POST', `/reclamos/${id}/rechazar`, { motivo }),
 
     obtenerReportesSoporte: async (estado) => (await pedir('GET', `/soporte${estado ? `?estado=${estado}` : ''}`)).reportes,
+    /** Solo de un pedido con un reporte. */
+    obtenerChat: async (pedidoId) => (await pedir('GET', `/pedidos/${pedidoId}/chat`)).mensajes,
+    /** @returns { resumen: { promedio, cantidad } | null, recientes } */
+    obtenerCalificaciones: (tipo, id) => pedir('GET', `/${tipo}/${id}/calificaciones`),
     resolverReporteSoporte: (id, respuesta) => pedir('POST', `/soporte/${id}/resolver`, { respuesta }),
 
     obtenerReporte: (desde, hasta) => pedir('GET', `/reportes?${new URLSearchParams({ desde, hasta })}`),
@@ -97,6 +101,10 @@ export function crearApiAdmin(token, { alPerderAcceso = () => {}, fetch = (...ar
 
     obtenerParametros: async () => (await pedir('GET', '/parametros')).parametros,
     guardarParametros: (cambios) => pedir('PATCH', '/parametros', cambios),
+
+    obtenerCupones: async () => (await pedir('GET', '/cupones')).cupones,
+    crearCupon: (datos) => pedir('POST', '/cupones', datos),
+    editarCupon: (id, cambios) => pedir('PATCH', `/cupones/${id}`, cambios),
 
     obtenerTarifas: () => pedir('GET', '/tarifas'),
     guardarTarifas: (tramos) => pedir('PUT', '/tarifas', { tramos }),

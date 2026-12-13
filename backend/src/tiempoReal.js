@@ -50,6 +50,11 @@ function crearTiempoReal({ latidoMs = LATIDO_MS, duracionMs = DURACION_MS } = {}
       if (pedidoIds.length > 0) enviar("ubicacion", pedidoIds.map((id) => `pedido:${id}`));
     },
 
+    /** Mensaje nuevo o leído en el chat del pedido. Solo a las pantallas del cliente y de su repartidor. */
+    avisarChat({ id, repartidorId }) {
+      enviar("chat", [`pedido:${id}`, `repartidor:${repartidorId}`]);
+    },
+
     contarConexiones: () => conexiones.size,
   };
 }

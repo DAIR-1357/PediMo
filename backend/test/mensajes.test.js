@@ -41,6 +41,8 @@ const PEDIDO = {
   comisionEnvio: "3.00",
   cuotaServicio: "0.00",
   propina: "0.00",
+  cargoPrioridad: "0.00",
+  descuentoCupon: "0.00",
   pagadoAnticipado: false,
 };
 

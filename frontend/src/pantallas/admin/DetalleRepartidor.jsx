@@ -5,6 +5,7 @@ import Icono from '../../componentes/Icono.jsx'
 import Vacio from '../../componentes/Vacio.jsx'
 import { formatoPesos } from '../../formato.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
+import Calificaciones from './Calificaciones.jsx'
 import ConConsulta from './ConConsulta.jsx'
 import CuentaRepartidor from './CuentaRepartidor.jsx'
 import DatosAlta from './DatosAlta.jsx'
@@ -44,6 +45,7 @@ export default function DetalleRepartidor({ api, id }) {
               <p className="nota">Número de repartidor: {r.id}</p>
             </DatosAlta>
             <CuentaRepartidor api={api} id={id} />
+            <Calificaciones api={api} tipo="repartidores" id={id} />
             <EnviarAcceso cuenta={r} generar={(telefono) => api.generarEnlaceRepartidor(id, telefono)} alTerminar={recargar} />
             <EstadoAlta
               estado={r.estado}

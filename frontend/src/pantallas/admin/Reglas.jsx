@@ -32,6 +32,8 @@ export default function Reglas({ api }) {
               <dl className="montos">
                 <dt>Cuota de servicio</dt>
                 <dd>{formatoPesos(p.cuotaServicioCentavos)}</dd>
+                <dt>Entrega prioritaria</dt>
+                <dd>{p.cargoPrioridadCentavos > 0 ? formatoPesos(p.cargoPrioridadCentavos) : 'No se ofrece'}</dd>
                 <dt>Tope en efectivo para clientes nuevos</dt>
                 <dd>{formatoPesos(p.topeEfectivoNuevoCentavos)}</dd>
                 <dt>Pedidos recibidos para dejar de ser nuevo</dt>

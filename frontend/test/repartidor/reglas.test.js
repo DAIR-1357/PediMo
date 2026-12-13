@@ -37,6 +37,13 @@ test('prepararCambio: rechaza lo que el servidor rechazaría', () => {
   }
 })
 
+test('soltar: solo antes de recoger y con motivo; después ya no hace nada más con él', () => {
+  assert.deepEqual(prepararCambio(pedido, [], { a: 'PENDIENTE', motivo: ' Se ponchó la moto ' }), { pedidoId: 1, a: 'PENDIENTE', motivo: 'Se ponchó la moto' })
+  assert.throws(() => prepararCambio(pedido, [], { a: 'PENDIENTE', motivo: '' }), /por qué no puedes/)
+  assert.throws(() => prepararCambio(pedido, [enCola('RECOGIDO')], { a: 'PENDIENTE', motivo: 'x' }), /No se puede pasar/)
+  assert.throws(() => prepararCambio(pedido, [enCola('PENDIENTE')], { a: 'RECOGIDO' }), /No se puede pasar/)
+})
+
 test('prepararCambio: la clave solo se guarda al entregar', () => {
   assert.equal('claveEntrega' in prepararCambio(pedido, [], { a: 'RECOGIDO', claveEntrega: '1' }), false)
   assert.equal('claveEntrega' in prepararCambio(pedido, [], { a: 'CANCELADO', motivo: 'cerrado', claveEntrega: '1' }), false)
@@ -76,13 +83,13 @@ test('esperaReintentoMs: crece y se detiene en 60 s', () => {
 })
 
 test('accionesPermitidas: con la clave bloqueada avisa a la plataforma y no ofrece entregar', () => {
-  assert.deepEqual(accionesPermitidas(pedido), { recoger: true, entregar: false, cancelar: true, avisarPlataforma: false })
-  assert.deepEqual(accionesPermitidas(recogido), { recoger: false, entregar: true, cancelar: true, avisarPlataforma: false })
+  assert.deepEqual(accionesPermitidas(pedido), { recoger: true, entregar: false, soltar: true, cancelar: true, avisarPlataforma: false })
+  assert.deepEqual(accionesPermitidas(recogido), { recoger: false, entregar: true, soltar: false, cancelar: true, avisarPlataforma: false })
   assert.deepEqual(accionesPermitidas({ ...recogido, claveBloqueada: true }), {
-    recoger: false, entregar: false, cancelar: true, avisarPlataforma: true,
+    recoger: false, entregar: false, soltar: false, cancelar: true, avisarPlataforma: true,
   })
   assert.deepEqual(accionesPermitidas({ ...recogido, estado: 'ENTREGADO' }), {
-    recoger: false, entregar: false, cancelar: false, avisarPlataforma: false,
+    recoger: false, entregar: false, soltar: false, cancelar: false, avisarPlataforma: false,
   })
 })
 
@@ -98,8 +105,8 @@ test('pagoAlRestaurante: cero con pago anticipado o con tarjeta; un pedido guard
   assert.match(notaPago({ ...conComida, metodoPago: 'TARJETA' }), /no pagues al negocio ni cobres/)
 })
 
-test('notaCancelar: solo advierte con tarjeta y ya recogido', () => {
+test('notaCancelar: advierte con tarjeta ya recogido, y antes de recoger sugiere soltarlo', () => {
   assert.match(notaCancelar({ metodoPago: 'TARJETA', estado: 'RECOGIDO' }), /Pedimo revisará/)
-  assert.equal(notaCancelar({ metodoPago: 'TARJETA', estado: 'ASIGNADO' }), null)
+  assert.match(notaCancelar({ metodoPago: 'TARJETA', estado: 'ASIGNADO' }), /No puedo llevarlo/)
   assert.equal(notaCancelar({ metodoPago: 'EFECTIVO', estado: 'RECOGIDO' }), null)
 })

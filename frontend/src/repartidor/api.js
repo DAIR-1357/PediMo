@@ -130,6 +130,13 @@ export function crearApi({ fetch = (...args) => globalThis.fetch(...args), almac
       return datos.reportes
     },
     enviarReporte: async (repartidorId, reporte) => (await pedir(repartidorId, '/soporte', reporte)).reporte,
+    async obtenerChat(repartidorId, pedidoId) {
+      const datos = await pedir(repartidorId, `/pedidos/${pedidoId}/chat`)
+      if (!Array.isArray(datos.mensajes)) throw new ErrorApi('SERVIDOR', 'Respuesta inesperada del servidor')
+      return datos.mensajes
+    },
+    enviarMensaje: (repartidorId, pedidoId, mensaje) => pedir(repartidorId, `/pedidos/${pedidoId}/chat`, mensaje),
+    marcarLeido: (repartidorId, pedidoId, hasta) => pedir(repartidorId, `/pedidos/${pedidoId}/chat/leido`, { hasta }),
     /** Punto del GPS mientras lleva un pedido. compartir:false si el servidor no lo acepta (no lleva ninguno). */
     async enviarUbicacion(repartidorId, punto) {
       try {

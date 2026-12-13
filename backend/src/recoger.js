@@ -1,0 +1,74 @@
+// Pedidos que el cliente recoge en el negocio. Solo de la app y pagados con tarjeta: no hay repartidor, envío, propina ni prioridad.
+//   PENDIENTE (el negocio lo prepara) → el negocio avisa que está listo (listoEn) → ENTREGADO con la clave del cliente.
+//   Si nadie pasa por él en MINUTOS_PARA_RECOGER desde que está listo, el negocio lo reporta: CANCELADO y por resolver.
+//   Como en los envíos con tarjeta, el negocio cobra igual y el administrador decide la causa (calculos/cancelacion.js).
+
+const { sinSecretos } = require("./claveEntrega");
+const { ErrorEntrada } = require("./entrada");
+const { revisarClave } = require("./sincronizacion");
+
+const MINUTOS_PARA_RECOGER = 60;
+const DIRECCION_RECOGER = "Recoge en el local"; // va en clienteDireccion, que es obligatoria
+const MOTIVO_NO_RECOGIDO = "Nadie pasó por el pedido";
+
+const esRecoger = (p) => p.tipoEntrega === "RECOGER";
+
+/** Hasta cuándo lo guarda el negocio; después lo puede reportar. null si todavía no está listo. */
+const limiteRecoger = (p) => (p.listoEn == null ? null : new Date(p.listoEn.getTime() + MINUTOS_PARA_RECOGER * 60_000));
+
+/** Bloquea la fila: dos toques a la vez se atienden uno por uno. */
+async function buscarPorRecoger(tx, { pedidoId, restauranteId }) {
+  await tx.$queryRaw`SELECT id FROM pedidos WHERE id = ${pedidoId} AND "restauranteId" = ${restauranteId} FOR UPDATE`;
+  const pedido = await tx.pedido.findFirst({ where: { id: pedidoId, restauranteId } });
+  if (!pedido) throw new ErrorEntrada("Pedido no encontrado", 404);
+  if (!esRecoger(pedido)) throw new ErrorEntrada("Este pedido lo entrega un repartidor", 409);
+  return pedido;
+}
+
+function exigirPendiente(pedido) {
+  if (pedido.estado === "POR_CONFIRMAR") throw new ErrorEntrada("Primero acepta el pedido", 409);
+  if (pedido.estado !== "PENDIENTE") throw new ErrorEntrada("Este pedido ya terminó", 409);
+}
+
+async function cambiar(tx, anterior, data, accion) {
+  const pedido = await tx.pedido.update({ where: { id: anterior.id }, data });
+  await tx.auditoria.create({
+    data: {
+      entidad: "Pedido", entidadId: String(anterior.id), accion, valorAnterior: sinSecretos(anterior), valorNuevo: sinSecretos(pedido), usuario: `restaurante:${anterior.restauranteId}`,
+    },
+  });
+}
+
+// Las tres van dentro de prisma.$transaction. Repetir una que ya se hizo no cambia nada: { repetido: true }.
+
+async function marcarListo(tx, datos) {
+  const pedido = await buscarPorRecoger(tx, datos);
+  if (pedido.listoEn !== null) return { repetido: true };
+  exigirPendiente(pedido);
+  await cambiar(tx, pedido, { listoEn: datos.ahora }, "LISTO PARA RECOGER");
+  return { repetido: false };
+}
+
+/** @returns {{ repetido:boolean, razon?:string }} razon: la clave no sirvió. No lanza: el intento fallido se debe guardar */
+async function entregarEnLocal(tx, datos) {
+  const pedido = await buscarPorRecoger(tx, datos);
+  if (pedido.estado === "ENTREGADO") return { repetido: true };
+  exigirPendiente(pedido);
+  const rechazo = await revisarClave(tx, pedido, datos.claveEntrega, `restaurante:${datos.restauranteId}`);
+  if (rechazo) return { repetido: false, razon: rechazo.razon };
+  await cambiar(tx, pedido, { estado: "ENTREGADO", entregadoEn: datos.ahora, listoEn: pedido.listoEn ?? datos.ahora }, "CAMBIO_ESTADO PENDIENTE → ENTREGADO");
+  return { repetido: false };
+}
+
+async function reportarNoRecogido(tx, datos) {
+  const pedido = await buscarPorRecoger(tx, datos);
+  if (pedido.porResolver || pedido.causaCancelacion !== null) return { repetido: true };
+  exigirPendiente(pedido);
+  const limite = limiteRecoger(pedido);
+  if (limite === null) throw new ErrorEntrada("Primero avisa que el pedido está listo", 409);
+  if (datos.ahora < limite) throw new ErrorEntrada(`Espera al cliente ${MINUTOS_PARA_RECOGER} minutos desde que avisaste que está listo`, 409);
+  await cambiar(tx, pedido, { estado: "CANCELADO", motivoCancelacion: MOTIVO_NO_RECOGIDO, porResolver: true }, "CAMBIO_ESTADO PENDIENTE → CANCELADO");
+  return { repetido: false };
+}
+
+module.exports = { DIRECCION_RECOGER, MINUTOS_PARA_RECOGER, entregarEnLocal, esRecoger, limiteRecoger, marcarListo, reportarNoRecogido };

@@ -28,7 +28,7 @@ export function formatoFecha(dia) {
   return FECHA.format(new Date(`${dia}T00:00:00Z`))
 }
 
-const ESTADOS = { PENDIENTE: 'Disponible', ASIGNADO: 'Asignado', RECOGIDO: 'Recogido', ENTREGADO: 'Entregado', CANCELADO: 'Cancelado' }
+const ESTADOS = { PENDIENTE: 'Soltado', ASIGNADO: 'Asignado', RECOGIDO: 'Recogido', ENTREGADO: 'Entregado', CANCELADO: 'Cancelado' }
 
 export function textoEstado(estado) {
   return ESTADOS[estado] ?? estado

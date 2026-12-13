@@ -7,10 +7,12 @@ import { useConsulta } from '../../restaurante/useConsulta.js'
 import { enlaceRespuesta, textoCategoria, textoEstadoReporte } from '../../soporte.js'
 import { useBloqueo } from '../bloqueo.js'
 import { useAccion } from '../useAccion.js'
+import ChatPedido from './ChatPedido.jsx'
 import ConConsulta from './ConConsulta.jsx'
+import Fotos from './Fotos.jsx'
 
 const FILTROS = [['ABIERTO', 'En revisión'], ['RESUELTO', 'Resueltos'], ['', 'Todos']]
-const ROLES = { REPARTIDOR: ['Repartidor', 'repartidores'], RESTAURANTE: ['Negocio', 'restaurantes'] }
+const ROLES = { REPARTIDOR: ['Repartidor', 'repartidores'], RESTAURANTE: ['Negocio', 'restaurantes'], CLIENTE: ['Cliente', null] }
 
 function Resolver({ alResolver }) {
   const campo = useRef(null)
@@ -34,7 +36,7 @@ function Resolver({ alResolver }) {
   )
 }
 
-function Reporte({ reporte: r, resolver }) {
+function Reporte({ reporte: r, resolver, api }) {
   const [rol, ruta] = ROLES[r.autor.rol]
   return (
     <li className="tarjeta">
@@ -44,10 +46,12 @@ function Reporte({ reporte: r, resolver }) {
       </div>
       <div>
         <p><strong>{textoCategoria(r.categoria)}</strong></p>
-        <p>{rol}: <a href={`#/admin/${ruta}/${r.autor.id}`}>{r.autor.nombre}</a></p>
+        <p>{rol}: {ruta ? <a href={`#/admin/${ruta}/${r.autor.id}`}>{r.autor.nombre}</a> : r.autor.nombre}</p>
         {r.pedidoId && <p>Pedido {r.pedidoId}, {formatoDia(r.diaPedido)}</p>}
       </div>
       <p className="texto-libre">{r.descripcion}</p>
+      <Fotos fotos={r.fotos} api={api} />
+      {r.tieneChat && <ChatPedido pedidoId={r.pedidoId} obtener={api.obtenerChat} />}
       <p className="nota">Enviado el {formatoFechaHora(r.creadoEn)}</p>
       {r.autor.telefono && (
         <a className="boton boton-secundario" href={enlaceRespuesta(r)} target="_blank" rel="noreferrer">Escribir por WhatsApp</a>
@@ -79,13 +83,13 @@ export default function SoporteAdmin({ api }) {
       <select id="filtro-soporte" value={estado} onChange={(e) => setEstado(e.target.value)}>
         {FILTROS.map(([valor, texto]) => <option key={valor} value={valor}>{texto}</option>)}
       </select>
-      <p className="nota">Para descontar dinero a un negocio, registra un reclamo desde <a href="#/admin/pedidos">Pedidos</a>.</p>
+      <p className="nota">Para descontar dinero a un negocio, registra un reclamo desde <a href="#/admin/pedidos">Pedidos</a>. A un cliente, el dinero se le devuelve aparte.</p>
       <ConConsulta consulta={consulta}>
         {(reportes) => (
           <>
             {reportes.length === 0 && <Vacio icono="soporte">No hay reportes que mostrar.</Vacio>}
             <ul className="lista rejilla">
-              {reportes.map((r) => <Reporte key={`${r.id}-${r.estado}`} reporte={r} resolver={resolver} />)}
+              {reportes.map((r) => <Reporte key={`${r.id}-${r.estado}`} reporte={r} resolver={resolver} api={api} />)}
             </ul>
           </>
         )}

@@ -1,13 +1,16 @@
 import { useCallback, useState } from 'react'
+import { apagarAvisos } from '../../avisos.js'
 import Encabezado from '../../componentes/Encabezado.jsx'
 import EstadoConexion from '../../componentes/EstadoConexion.jsx'
 import MenuCuenta from '../../componentes/MenuCuenta.jsx'
 import Navegacion from '../../componentes/Navegacion.jsx'
+import { esApp } from '../../plataforma.js'
 import { crearApiRestaurante } from '../../restaurante/api.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
 import { irA } from '../../rutas.js'
 import { EVENTO_ENTRAR } from '../../sesion.js'
 import { useTiempoReal } from '../../tiempoReal.js'
+import { useAvisos } from '../../useAvisos.js'
 import { RenovarAcceso } from '../Acceso.jsx'
 import Soporte from '../Soporte.jsx'
 import DetallePedido from './DetallePedido.jsx'
@@ -63,6 +66,7 @@ export default function AppRestaurante({ ruta: { pantalla, ...resto }, sesion, r
   const [api] = useState(() => crearApiRestaurante(sesion.id, { alPerderAcceso: releer }))
   const perfil = useConsulta(useCallback(() => api.obtenerPerfil(), [api]))
   useTiempoReal(sesion.token === null ? null : '/api/restaurante/eventos', sesion.token)
+  const avisosBloqueados = useAvisos(true, sesion.token, api.guardarTokenPush)
   const nombreNegocio = perfil.datos?.nombre ?? 'Mi cuenta'
 
   function alVolverAEntrar() {
@@ -71,6 +75,7 @@ export default function AppRestaurante({ ruta: { pantalla, ...resto }, sesion, r
   }
 
   function alSalir() {
+    if (esApp()) apagarAvisos().catch(() => {})
     irA('#/restaurante/pedidos')
     cerrar()
   }
@@ -90,6 +95,9 @@ export default function AppRestaurante({ ruta: { pantalla, ...resto }, sesion, r
         {/* La pantalla sigue abierta debajo: no se pierde un pedido a medio registrar ni su protección contra duplicados. */}
         {sesion.token === null && (
           <RenovarAcceso rol="restaurante" id={sesion.id} aviso="Tu sesión venció. Escribe tu contraseña para continuar." alEntrar={alVolverAEntrar} />
+        )}
+        {avisosBloqueados && pantalla === 'pedidos' && (
+          <p className="nota">No te avisaremos cuando llegue un pedido de la app: permite las notificaciones de Pedimo en los ajustes del teléfono.</p>
         )}
         {pantalla === 'perfil' ? (
           <PerfilNegocio consulta={perfil} obtenerFoto={api.obtenerFoto} />

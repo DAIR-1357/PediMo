@@ -107,6 +107,7 @@ test('consecuencias: solo dice lo que aplica a cada causa', () => {
     'El repartidor no cobra el envío.',
     'Pedimo absorbe $270.00.',
   ])
+  assert.equal(consecuencias(opcion, true).some((c) => c.includes('repartidor')), false, 'al recoger en el local no hubo repartidor')
 })
 
 test('estadoCorte: vence al terminar el día del plazo', () => {

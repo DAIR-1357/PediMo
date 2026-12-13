@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Aviso from '../componentes/Aviso.jsx'
 import PasosPedido from '../componentes/PasosPedido.jsx'
-import { etapaCliente, textoAntiguedad } from '../etapas.js'
+import { esRecoger, etapaCliente, PASOS_RECOGER, textoAntiguedad } from '../etapas.js'
 import { EVENTO_UBICACION } from '../tiempoReal.js'
 
 const REVISAR_MS = 20_000 // por si se pierde un aviso
@@ -95,7 +95,7 @@ export default function SeguimientoPedido({ pedido, obtenerUbicacion }) {
       <h2>Pedido {pedido.id} de {pedido.negocio.nombre}</h2>
       <p role="status"><strong>{etapa.texto}</strong></p>
       {etapa.detalle && <p>{etapa.detalle}</p>}
-      <PasosPedido paso={etapa.paso} />
+      <PasosPedido paso={etapa.paso} pasos={esRecoger(pedido) ? PASOS_RECOGER : undefined} />
       {pedido.repartidor && (
         <p>Repartidor: {pedido.repartidor.nombre}{pedido.repartidor.vehiculo ? ` · ${pedido.repartidor.vehiculo}` : ''}</p>
       )}

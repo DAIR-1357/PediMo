@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { catalogo } from '../../cliente/api.js'
+import { guardarOrden, leerOrden, ordenarNegocios, ORDENES } from '../../cliente/orden.js'
 import FotoCatalogo from '../../componentes/FotoCatalogo.jsx'
+import GuiaIphone from '../../componentes/GuiaIphone.jsx'
 import Icono from '../../componentes/Icono.jsx'
 import Precio from '../../componentes/Precio.jsx'
 import Vacio from '../../componentes/Vacio.jsx'
@@ -52,8 +54,15 @@ function Resultados({ texto }) {
 
 function Negocios() {
   const [categoriaId, setCategoriaId] = useState(null)
+  const [orden, setOrden] = useState(() => leerOrden())
   const categorias = useConsulta(catalogo.obtenerCategorias).datos ?? []
   const consulta = useConsulta(useCallback(() => catalogo.obtenerNegocios(categoriaId), [categoriaId]))
+
+  function alOrdenar(e) {
+    guardarOrden(e.target.value)
+    setOrden(e.target.value)
+  }
+
   return (
     <>
       {categorias.length > 1 && (
@@ -68,7 +77,15 @@ function Negocios() {
       )}
       <EstadoConsulta consulta={consulta} />
       {consulta.datos?.length === 0 && <Vacio icono="tienda">Todavía no hay negocios aquí. Vuelve pronto.</Vacio>}
-      <div className="rejilla">{consulta.datos?.map((n) => <TarjetaNegocio key={n.id} negocio={n} />)}</div>
+      {consulta.datos?.length > 1 && (
+        <label className="orden">
+          Ordenar por
+          <select value={orden} onChange={alOrdenar}>
+            {Object.entries(ORDENES).map(([valor, texto]) => <option key={valor} value={valor}>{texto}</option>)}
+          </select>
+        </label>
+      )}
+      <div className="rejilla">{consulta.datos && ordenarNegocios(consulta.datos, orden).map((n) => <TarjetaNegocio key={n.id} negocio={n} />)}</div>
     </>
   )
 }
@@ -93,6 +110,7 @@ export default function Inicio() {
         value={texto}
         onChange={(e) => setTexto(e.target.value)}
       />
+      {buscado === '' && <GuiaIphone />}
       {buscado === '' ? <Negocios /> : <Resultados texto={buscado} />}
       <a className="volver enlace-trabajo" href={RUTA_ENTRAR}>Soy repartidor o negocio</a>
     </>

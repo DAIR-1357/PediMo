@@ -3,8 +3,13 @@
 // Un rango que cierra antes de abrir cruza la medianoche: ["18:00","02:00"] sigue abierto a la 1 am del día siguiente.
 
 const { ErrorEntrada } = require("./entrada");
+const { MINUTOS_TRASLADO } = require("./limites");
 
 const MAX_RANGOS_POR_DIA = 3;
+const MINUTOS_DIA = 24 * 60;
+const MINUTO_MS = 60_000;
+const PROGRAMAR_CADA = 30; // minutos entre una hora y otra
+const ANTICIPACION_MIN = 60;
 const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DIAS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
 
@@ -93,4 +98,40 @@ function proximaApertura(horario, instante) {
   return null;
 }
 
-module.exports = { leerHorario, estaAbierto, dentroDeHorario, proximaApertura, momentoMexico, DIAS };
+/** Instante de un minuto del día de hoy en México. Desde 2022 no hay horario de verano: el día siempre dura 24 horas. */
+function instanteDeHoy(minutoBuscado, instante) {
+  const enPunto = Math.floor(instante.getTime() / MINUTO_MS) * MINUTO_MS;
+  return new Date(enPunto + (minutoBuscado - momentoMexico(instante).minuto) * MINUTO_MS);
+}
+
+/**
+ * Horas a las que se puede programar una entrega para hoy, cada media hora. Con anticipación desde ahora y desde que el
+ * negocio abre, para que alcance a prepararlo, y a más tardar a la hora en que cierra.
+ * @param tolerancia minutos que se perdonan al confirmar, por lo que tardó en decidirse
+ * @returns {Date[]} vacío si apagó su tienda, si no tiene horario o si hoy ya no alcanza
+ */
+function horasParaProgramar({ abierto, horario, tiempoPreparacionMin }, instante, { tolerancia = 0 } = {}) {
+  if (!abierto || !horario) return [];
+  const { dia, minuto } = momentoMexico(instante);
+  const anticipacion = Math.max(ANTICIPACION_MIN, tiempoPreparacionMin + MINUTOS_TRASLADO);
+  const hoy = (horario[String(dia)] ?? []).map(([a, c]) => [aMinutos(a), aMinutos(c) > aMinutos(a) ? aMinutos(c) : MINUTOS_DIA]);
+  const deAyer = (horario[String((dia + 6) % 7)] ?? [])
+    .filter(([a, c]) => aMinutos(a) > aMinutos(c))
+    .map(([a, c]) => [aMinutos(a) - MINUTOS_DIA, aMinutos(c)]);
+  const horas = [];
+  for (let m = 0; m < MINUTOS_DIA; m += PROGRAMAR_CADA) {
+    const alcanza = ([abre, cierra]) => m >= abre + anticipacion && m <= cierra;
+    if (m >= minuto + anticipacion - tolerancia && [...deAyer, ...hoy].some(alcanza)) horas.push(instanteDeHoy(m, instante));
+  }
+  return horas;
+}
+
+/** Desde cuándo cuenta el tiempo del negocio para responder un pedido que llegó en ese instante: si estaba cerrado, desde que abre hoy. */
+function inicioDeRespuesta(horario, instante) {
+  if (dentroDeHorario(horario, instante)) return instante;
+  const { dia, minuto } = momentoMexico(instante);
+  const aperturas = (horario[String(dia)] ?? []).map(([abre]) => aMinutos(abre)).filter((m) => m > minuto);
+  return aperturas.length > 0 ? instanteDeHoy(Math.min(...aperturas), instante) : instante;
+}
+
+module.exports = { horasParaProgramar, inicioDeRespuesta, leerHorario, estaAbierto, dentroDeHorario, proximaApertura, momentoMexico, DIAS };

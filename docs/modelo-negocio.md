@@ -1,6 +1,6 @@
 # Modelo de negocio: Pedimo frente a Uber Eats, DiDi Food y Rappi
 
-Investigado el 12 de diciembre de 2026. Las cifras de las plataformas cambian: confirmarlas antes de usarlas.
+Investigado el 12 de diciembre de 2026. Las cifras de las plataformas cambian: confirmarlas antes de usarlas. La comparación de funciones está en [comparacion-funciones.md](comparacion-funciones.md).
 
 ## Comparación
 
@@ -8,12 +8,12 @@ Investigado el 12 de diciembre de 2026. Las cifras de las plataformas cambian: c
 |---|---|---|---|
 | Comisión al negocio | Uber: 25, 27 o 29% según plan [1]. DiDi: 30% + IVA en su ejemplo [2] | 10% | Dejar |
 | Corte | DiDi: cierra domingo, paga martes, compensa efectivo con tarjeta [2] | Igual | Dejar |
-| Efectivo | DiDi: la tienda recibe el efectivo y debe la comisión [2]. Uber: el repartidor acumula deuda y se bloquea al pasar de $1,500 [3] | El repartidor paga al negocio y cobra al cliente | Dejar |
+| Efectivo | DiDi: el repartidor puede pagar en efectivo en la tienda y cobrar al cliente [13][14]; la tienda debe la comisión [2]. Uber: el repartidor acumula deuda y se bloquea al pasar de $1,500 [3] | El repartidor paga al negocio y cobra al cliente | Dejar |
 | Cliente que no paga | Uber: el repartidor lo reporta en la app [3] | Igual, y el cliente queda bloqueado | Fase 1, hecha |
-| Capital del repartidor | Sin dato | No puede tomar más de lo que puede pagar | Fase 1, hecha |
+| Capital del repartidor | DiDi: si no le alcanza, lo reporta como "Efectivo insuficiente" y el pedido se reasigna [13] | No puede tomar más de lo que puede pagar | Fase 1, hecha |
 | Cliente nuevo en efectivo | Sin dato | Tope de $300 hasta recibir 2 pedidos | Fase 1, hecha |
-| El negocio no acepta | Rappi: a los 7 minutos cancela y desconecta la tienda [10]. Uber pausa la tienda tras varios seguidos sin aceptar [11] | A los 10 minutos se rechaza; con 2 seguidos se cierra la tienda | Hecho |
-| Ningún repartidor lo toma | DiDi: si el repartidor tarda más de 10 minutos, lo reasigna a otro [12]. Sin dato del plazo para cancelar | Aviso a los 5 minutos; a los 20 se cancela sin costo | Hecho |
+| El negocio no acepta | Rappi: a los 7 minutos cancela y desconecta la tienda [10]. DiDi: a los 5 minutos cancela [15]. Uber pausa la tienda tras varios seguidos sin aceptar [11] | A los 10 minutos se rechaza; con 2 seguidos se cierra la tienda | Hecho |
+| Ningún repartidor lo toma | DiDi: si el repartidor tarda más de 10 minutos, lo reasigna a otro [12]. Sin dato del plazo para cancelar | Aviso a los 5 minutos; a los 20 se cancela sin costo. Si lo suelta antes de recogerlo, regresa a la lista | Hecho |
 | Cancelar | Uber: gratis hasta que el negocio acepta; después, reembolso parcial [4] | Gratis hasta que acepta; después ya no se puede desde la app | Dejar |
 | Cuota de servicio | De $12 a $16 en un platillo de $175 [5] | Fija, $5 | Fase 2, hecha |
 | Propina | Aparte del total [5] | 100% del repartidor | Fase 2, hecha |
@@ -44,3 +44,6 @@ No se encontró en fuentes confiables la comisión vigente de Rappi en México n
 10. Rappi, órdenes sin responder: https://merchants.rappi.com/es-mx/por-que-se-generan-las-ordenes-canceladas-y-cuales-son-los-tipos-de-rechazo-en-rappi
 11. Uber Eats, pausa automática (página de Australia; no da el número): https://www.uber.com/au/en/blog/automatic-pausing-for-merchants
 12. DiDi Food, preguntas de restaurantes: https://web.didiglobal.com/mx/food/restaurantes/preguntas-frecuentes
+13. DiDi Food, pedidos en efectivo (repartidores; vista en el buscador): https://web.didiglobal.com/mx/food/repartidores/preguntas-frecuentes/pedidos-en-efectivo/
+14. DiDi Food, habilitar el efectivo (restaurantes; vista en el buscador): https://web.didiglobal.com/mx/food/restaurantes/guias/paso-a-paso-para-habilitar-el-pago-en-efectivo-para-tus-pedidos/
+15. DiDi Food, cómo funciona una orden: https://web.didiglobal.com/mx/guias/como-funciona-una-orden/

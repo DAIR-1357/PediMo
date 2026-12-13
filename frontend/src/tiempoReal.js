@@ -8,12 +8,13 @@ import { esperaReintentoMs } from './repartidor/reglas.js'
 
 /**
  * Se emiten en window. Cambió un pedido propio, la lista de los que se pueden tomar,
- * o el repartidor que lleva el pedido mandó su ubicación (solo en las pantallas del cliente).
+ * el repartidor que lleva el pedido mandó su ubicación (solo en las pantallas del cliente), o hay algo nuevo en el chat.
  */
 export const EVENTO_PEDIDOS = 'pedimo:pedidos'
 export const EVENTO_DISPONIBLES = 'pedimo:disponibles'
 export const EVENTO_UBICACION = 'pedimo:ubicacion'
-const EVENTOS = { pedidos: EVENTO_PEDIDOS, disponibles: EVENTO_DISPONIBLES, ubicacion: EVENTO_UBICACION }
+export const EVENTO_CHAT = 'pedimo:chat'
+const EVENTOS = { pedidos: EVENTO_PEDIDOS, disponibles: EVENTO_DISPONIBLES, ubicacion: EVENTO_UBICACION, chat: EVENTO_CHAT }
 
 const SIN_LATIDO_MS = 60_000 // el servidor envía uno cada 25 s
 const AGRUPAR_MS = 300
@@ -21,7 +22,7 @@ const SIN_ACCESO = [401, 403, 404]
 
 /**
  * Se conecta y reconecta solo. Devuelve cómo detenerlo.
- * @param alAvisar se llama con 'pedidos' o 'disponibles'. También al conectar: algo pudo cambiar mientras no se escuchaba.
+ * @param alAvisar se llama con el nombre del aviso (EVENTOS). También al conectar: algo pudo cambiar mientras no se escuchaba.
  */
 export function escucharCambios({
   url,
@@ -69,7 +70,7 @@ export function escucharCambios({
         if (!rechazado) propio.abort()
         return !rechazado
       }
-      avisar('pedidos', 'disponibles') // la consulta de pedidos ya trae también lo de la ubicación
+      avisar('pedidos', 'disponibles', 'chat') // la consulta de pedidos ya trae también lo de la ubicación
 
       const lector = r.body.getReader()
       const texto = new TextDecoder()

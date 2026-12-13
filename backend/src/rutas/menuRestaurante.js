@@ -1,9 +1,14 @@
 // Menú que maneja el propio negocio: /api/restaurante/productos. El administrador solo lo consulta.
 
-const { ErrorEntrada, leerId, leerTexto } = require("../entrada");
+const { ErrorEntrada, ID_MAXIMO, leerId, leerTexto } = require("../entrada");
 const { aCentavos, aPesos } = require("../calculos/dinero");
 const { leerCentavos, leerCambios, auditar, bloquearRestaurante } = require("./admin/comun");
+const { INCLUIR_GRUPOS, presentarGrupos } = require("../opciones");
 const { guardarImagen, borrarSiHuerfana, urlImagen } = require("../imagenes");
+
+const MAX_GRUPOS = 10;
+const MAX_OPCIONES = 30; // por grupo
+const MAX_EXTRA_CENTAVOS = 1_000_000; // $10,000
 
 /** Texto opcional: null o "" lo borran. */
 function leerOpcional(valor, nombre, maximo) {
@@ -27,6 +32,72 @@ const LECTORES = {
   },
 };
 
+function rechazarRepetidos(lista, donde) {
+  const nombres = lista.map((x) => x.nombre.toLocaleLowerCase("es"));
+  if (new Set(nombres).size !== nombres.length) throw new ErrorEntrada(`Hay nombres repetidos en ${donde}`);
+  const ids = lista.map((x) => x.id).filter((id) => id !== null);
+  if (new Set(ids).size !== ids.length) throw new ErrorEntrada("Las opciones no son válidas");
+}
+
+/** Id de un grupo u opción que ya existe; sin él es nuevo. */
+function leerIdOpcional(id = null) {
+  if (id !== null && (!Number.isInteger(id) || id <= 0 || id > ID_MAXIMO)) throw new ErrorEntrada("Las opciones no son válidas");
+  return id;
+}
+
+function leerGrupo(g) {
+  const nombre = leerTexto(g?.nombre, "el nombre del grupo de opciones", 40);
+  const { minimo, maximo, opciones } = g;
+  if (!Array.isArray(opciones) || opciones.length === 0) throw new ErrorEntrada(`Agrega al menos una opción a ${nombre}`);
+  if (opciones.length > MAX_OPCIONES) throw new ErrorEntrada(`${nombre} puede tener hasta ${MAX_OPCIONES} opciones`);
+  if (!Number.isInteger(maximo) || maximo < 1 || maximo > opciones.length) {
+    throw new ErrorEntrada(`En ${nombre}, el máximo a elegir debe ser de 1 a ${opciones.length}`);
+  }
+  if (!Number.isInteger(minimo) || minimo < 0 || minimo > maximo) throw new ErrorEntrada(`En ${nombre}, el mínimo a elegir debe ser de 0 a ${maximo}`);
+  const leidas = opciones.map((o) => {
+    const extra = o?.precioExtraCentavos;
+    const opcion = { id: leerIdOpcional(o?.id), nombre: leerTexto(o?.nombre, `el nombre de cada opción de ${nombre}`, 60) };
+    if (!Number.isInteger(extra) || extra < 0 || extra > MAX_EXTRA_CENTAVOS) throw new ErrorEntrada(`El precio extra de ${opcion.nombre} debe ser de $0 a $10,000`);
+    return { ...opcion, precioExtra: aPesos(extra) };
+  });
+  rechazarRepetidos(leidas, nombre);
+  return { id: leerIdOpcional(g.id), nombre, minimo, maximo, opciones: leidas };
+}
+
+function leerGrupos(lista) {
+  if (!Array.isArray(lista)) throw new ErrorEntrada("Faltan las opciones del producto");
+  if (lista.length > MAX_GRUPOS) throw new ErrorEntrada(`Un producto puede tener hasta ${MAX_GRUPOS} grupos de opciones`);
+  const grupos = lista.map(leerGrupo);
+  rechazarRepetidos(grupos, "los grupos");
+  return grupos;
+}
+
+/**
+ * Deja el producto con estos grupos, en este orden. Lo que tiene id se edita, lo que no se crea y lo que falta se desactiva.
+ * @param actuales grupos activos del producto, con sus opciones activas
+ */
+async function guardarGrupos(tx, productoId, grupos, actuales) {
+  const anteriores = new Map(actuales.map((g) => [g.id, g]));
+  for (const g of grupos) {
+    const propias = new Set(anteriores.get(g.id)?.opciones.map((o) => o.id));
+    if ((g.id !== null && !anteriores.has(g.id)) || g.opciones.some((o) => o.id !== null && !propias.has(o.id))) {
+      throw new ErrorEntrada("Las opciones cambiaron en otra pantalla. Vuelve a abrir el producto", 409);
+    }
+  }
+  await tx.grupoOpciones.updateMany({ where: { productoId }, data: { activo: false } });
+  for (const [orden, { id, opciones, ...datos }] of grupos.entries()) {
+    const grupo = id === null
+      ? await tx.grupoOpciones.create({ data: { ...datos, orden, productoId } })
+      : await tx.grupoOpciones.update({ where: { id }, data: { ...datos, orden, activo: true } });
+    await tx.opcionProducto.updateMany({ where: { grupoId: grupo.id }, data: { activo: false } });
+    for (const [lugar, { id: opcionId, ...opcion }] of opciones.entries()) {
+      const data = { ...opcion, orden: lugar, activo: true };
+      if (opcionId === null) await tx.opcionProducto.create({ data: { ...data, grupoId: grupo.id } });
+      else await tx.opcionProducto.update({ where: { id: opcionId }, data });
+    }
+  }
+}
+
 /** Campos opcionales que se pueden mandar al crear. */
 const OPCIONALES_ALTA = ["descripcion", "seccion", "orden"];
 
@@ -43,6 +114,7 @@ function presentarProducto(p) {
     seccion: p.seccion ?? null,
     orden: p.orden ?? 0,
     imagen: urlImagen(p.imagenId ?? null),
+    ...(p.grupos ? { grupos: presentarGrupos(p) } : {}), // solo si se consultaron
   };
 }
 
@@ -58,7 +130,7 @@ async function rechazarProductoRepetido(tx, restauranteId, nombre, exceptoId) {
 /** El router ya debe tener identificarRestaurante: el negocio siempre es req.restaurante. */
 function registrarMenu(router, prisma) {
   router.get("/productos", async (req, res) => {
-    const productos = await prisma.productoMenu.findMany({ where: { restauranteId: req.restaurante.id }, orderBy: ORDEN_MENU });
+    const productos = await prisma.productoMenu.findMany({ where: { restauranteId: req.restaurante.id }, orderBy: ORDEN_MENU, include: INCLUIR_GRUPOS });
     res.json({ ok: true, productos: productos.map(presentarProducto) });
   });
 
@@ -105,6 +177,31 @@ function registrarMenu(router, prisma) {
         usuario: `restaurante:${restauranteId}`,
       });
       return editado;
+    });
+    res.json({ ok: true, producto });
+  });
+
+  // Lo que el cliente elige en la app (tamaño, extras). Se manda la lista completa.
+  router.put("/productos/:id/opciones", async (req, res) => {
+    const restauranteId = req.restaurante.id;
+    const id = leerId(req.params.id, "del producto");
+    const grupos = leerGrupos(req.body?.grupos);
+    const producto = await prisma.$transaction(async (tx) => {
+      await bloquearRestaurante(tx, restauranteId);
+      const buscar = () => tx.productoMenu.findFirst({ where: { id, restauranteId }, include: INCLUIR_GRUPOS });
+      const anterior = await buscar();
+      if (!anterior) throw new ErrorEntrada("Producto no encontrado", 404);
+      await guardarGrupos(tx, id, grupos, anterior.grupos);
+      const editado = await buscar();
+      await auditar(tx, {
+        entidad: "ProductoMenu",
+        entidadId: id,
+        accion: "OPCIONES",
+        valorAnterior: presentarGrupos(anterior),
+        valorNuevo: presentarGrupos(editado),
+        usuario: `restaurante:${restauranteId}`,
+      });
+      return presentarProducto(editado);
     });
     res.json({ ok: true, producto });
   });

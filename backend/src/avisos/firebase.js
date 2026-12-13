@@ -1,6 +1,7 @@
 // Envío por Firebase Cloud Messaging (API HTTP v1). Nunca escribe en la consola el token del teléfono ni la clave.
 
 const crypto = require("node:crypto");
+const { DISPONIBLES } = require("./destinos");
 
 const URL_ACCESO = "https://oauth2.googleapis.com/token";
 const PERMISO = "https://www.googleapis.com/auth/firebase.messaging";
@@ -29,7 +30,7 @@ function firmarPeticion({ correo, clave }, ahoraMs) {
   return `${texto}.${crypto.sign("RSA-SHA256", Buffer.from(texto), clave).toString("base64url")}`;
 }
 
-/** @returns ({ tokenPush, titulo, texto }) => Promise. Lanza ErrorAviso. */
+/** @returns ({ tokenPush, titulo, texto, etiqueta?, ruta? }) => Promise. Lanza ErrorAviso. Ver destinos.js. */
 function crearEnvioFirebase(cuenta, { fetch = (...args) => globalThis.fetch(...args), reloj = Date.now } = {}) {
   let acceso = null; // { valor: Promise<string>, venceMs }
 
@@ -64,14 +65,15 @@ function crearEnvioFirebase(cuenta, { fetch = (...args) => globalThis.fetch(...a
     return acceso.valor;
   }
 
-  return async ({ tokenPush, titulo, texto }) => {
+  return async ({ tokenPush, titulo, texto, etiqueta = DISPONIBLES.etiqueta, ruta = DISPONIBLES.ruta }) => {
     const autorizacion = await leerAcceso();
     const message = {
       token: tokenPush,
       notification: { title: titulo, body: texto },
+      data: { ruta }, // la abre la app al tocar el aviso
       // El canal lo crea la app (frontend/src/avisos.js). Con la misma etiqueta, cada aviso reemplaza al anterior y vuelve a
-      // sonar: si se acumularan, Android los agrupa y al tocar el grupo no se abre Disponibles.
-      android: { priority: "HIGH", ttl: VIGENCIA_AVISO, notification: { channel_id: "pedidos", tag: "pedido-nuevo" } },
+      // sonar: si se acumularan, Android los agrupa y al tocar el grupo no se abre ninguna ruta.
+      android: { priority: "HIGH", ttl: VIGENCIA_AVISO, notification: { channel_id: "pedidos", tag: etiqueta } },
     };
     const { respuesta, datos } = await pedir(`https://fcm.googleapis.com/v1/projects/${cuenta.proyecto}/messages:send`, {
       headers: { Authorization: `Bearer ${autorizacion}`, "Content-Type": "application/json" },

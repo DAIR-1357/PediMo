@@ -53,11 +53,18 @@ test('guarda el token con la sesión actual, resiste que falle y después de sal
   assert.deepEqual(push.llamadas.slice(-2), ['quitar', 'limpiar'])
 })
 
-test('al llegar recarga la lista; al tocarlo, además abre Disponibles', () => {
+test('al llegar recarga la lista; al tocarlo, además abre su ruta', () => {
   const push = pushFalso('granted')
   const hechos = []
   atenderAvisos({ push, ir: (ruta) => hechos.push(ruta), avisar: () => hechos.push('recargar') })
   push.emitir('pushNotificationReceived', {})
   push.emitir('pushNotificationActionPerformed', {})
   assert.deepEqual(hechos, ['recargar', '#/disponibles', 'recargar'])
+  const abrir = (ruta) => {
+    hechos.length = 0
+    push.emitir('pushNotificationActionPerformed', { notification: { data: { ruta } } })
+    return hechos[0]
+  }
+  assert.equal(abrir('#/c/pedido/7'), '#/c/pedido/7')
+  for (const mala of ['https://otro.com', '#/c/../x y', 7]) assert.equal(abrir(mala), '#/disponibles')
 })

@@ -6,6 +6,7 @@ import Navegacion from '../../componentes/Navegacion.jsx'
 import { useTiempoReal } from '../../tiempoReal.js'
 import Clientes from './Clientes.jsx'
 import Cortes from './Cortes.jsx'
+import Cupones from './Cupones.jsx'
 import DetalleRepartidor from './DetalleRepartidor.jsx'
 import DetalleRestaurante from './DetalleRestaurante.jsx'
 import PedidosAdmin from './PedidosAdmin.jsx'
@@ -26,6 +27,7 @@ const SECCIONES = [
   ['clientes', 'Clientes'],
   ['tarifas', 'Tarifas'],
   ['reglas', 'Reglas'],
+  ['cupones', 'Cupones'],
   ['cortes', 'Cortes'],
   ['reclamos', 'Reclamos'],
   ['soporte', 'Soporte'],
@@ -41,6 +43,7 @@ function Pantalla({ ruta: { pantalla, id }, token, alPerderAcceso }) {
   if (pantalla === 'clientes') return <Clientes api={api} />
   if (pantalla === 'tarifas') return <Tarifas api={api} />
   if (pantalla === 'reglas') return <Reglas api={api} />
+  if (pantalla === 'cupones') return <Cupones api={api} />
   if (pantalla === 'cortes') return <Cortes api={api} />
   if (pantalla === 'reclamos') return <ReclamosAdmin api={api} />
   if (pantalla === 'soporte') return <SoporteAdmin api={api} />

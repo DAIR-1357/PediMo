@@ -43,4 +43,19 @@ function calcularPedido(datos) {
   };
 }
 
-module.exports = { calcularPedido };
+/** El cliente lo recoge en el negocio: no hay envío que cobrar ni que pagar; la comisión del negocio es la misma. */
+function calcularPedidoRecoger({ montoComida, comisionRestaurantePorcentaje }) {
+  const comidaCent = aCentavos(montoComida);
+  const comisionRest = comisionRestaurante(comidaCent, porcentajeABasePuntos(comisionRestaurantePorcentaje));
+  return {
+    montoComida: comidaCent,
+    tarifaCliente: 0,
+    totalCliente: comidaCent,
+    comisionRestaurante: comisionRest,
+    pagoRepartidor: 0,
+    comisionEnvio: 0,
+    ingresoPlataforma: comisionRest,
+  };
+}
+
+module.exports = { calcularPedido, calcularPedidoRecoger };

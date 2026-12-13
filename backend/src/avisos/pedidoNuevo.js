@@ -6,13 +6,13 @@ const { CAMPOS_CAPITAL, calcularDisponible, capitalRequerido } = require("../cap
 const { ESTADOS_ACTIVOS, MAX_PEDIDOS_ACTIVOS } = require("../limites");
 
 /** Teléfonos con sesión vigente en la app, de repartidores que ahora mismo podrían tomar este pedido. */
-async function buscarTelefonos(prisma, pedido, ahora) {
+async function buscarTelefonos(prisma, pedido, ahora, excepto) {
   const sesiones = await prisma.sesion.findMany({
     where: {
       origen: "APP",
       tokenPush: { not: null },
       expiraEn: { gt: ahora },
-      credencial: { repartidor: { estado: "ACTIVO", perfilPendiente: false, disponibleHasta: { gt: ahora } } },
+      credencial: { repartidor: { estado: "ACTIVO", perfilPendiente: false, ...(excepto ? { id: { not: excepto } } : {}), disponibleHasta: { gt: ahora } } },
     },
     select: {
       tokenPush: true,
@@ -26,11 +26,12 @@ async function buscarTelefonos(prisma, pedido, ahora) {
 
 /**
  * Nunca lanza: el pedido ya está guardado y se ve en la lista aunque el aviso falle. No se reintenta.
+ * @param excepto id del repartidor que lo acaba de soltar
  * El texto sale en la pantalla bloqueada: no lleva datos del cliente.
  */
-async function avisarPedidoNuevo(prisma, enviar, { pedido, negocio, ahora, titulo = "Pedido nuevo", registrarError = console.error }) {
+async function avisarPedidoNuevo(prisma, enviar, { pedido, negocio, ahora, titulo = "Pedido nuevo", excepto = null, registrarError = console.error }) {
   try {
-    const telefonos = await buscarTelefonos(prisma, pedido, ahora);
+    const telefonos = await buscarTelefonos(prisma, pedido, ahora, excepto);
     const aviso = { titulo, texto: `${negocio}. Ganas $${aPesos(montosPedido(pedido).gananciaRepartidorCentavos)}` };
     const resultados = await Promise.allSettled(telefonos.map((tokenPush) => enviar({ ...aviso, tokenPush })));
     const fallas = resultados.map((r, i) => ({ error: r.reason, tokenPush: telefonos[i] })).filter((f) => f.error);

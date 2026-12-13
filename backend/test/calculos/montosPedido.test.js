@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { montosPedido, totalCliente } = require("../../src/calculos/montosPedido");
 
 // Ejemplo del documento: $300 a 2 km.
-const PEDIDO = { montoComida: "300.00", tarifaCliente: "30.00", pagoRepartidor: "27.00", comisionEnvio: "3.00", cuotaServicio: "0.00", propina: "0.00", pagadoAnticipado: false };
+const PEDIDO = { montoComida: "300.00", tarifaCliente: "30.00", pagoRepartidor: "27.00", comisionEnvio: "3.00", cuotaServicio: "0.00", propina: "0.00", cargoPrioridad: "0.00", descuentoCupon: "0.00", pagadoAnticipado: false };
 
 test("montosPedido: el cliente paga $330 al recibir", () => {
   assert.deepEqual(montosPedido(PEDIDO), {
@@ -11,6 +11,8 @@ test("montosPedido: el cliente paga $330 al recibir", () => {
     tarifaClienteCentavos: 3000,
     cuotaServicioCentavos: 0,
     propinaCentavos: 0,
+    cargoPrioridadCentavos: 0,
+    descuentoCuponCentavos: 0,
     totalClienteCentavos: 33000,
     pagoRepartidorCentavos: 2700,
     gananciaRepartidorCentavos: 2700,
@@ -31,6 +33,11 @@ test("montosPedido: cuota y propina suman al total, y la propina es completa par
   assert.deepEqual([m.totalClienteCentavos, m.totalCobrarCentavos, m.gananciaRepartidorCentavos], [28500, 28500, 3700]);
   const conTarjeta = montosPedido({ ...DE_LA_APP, metodoPago: "TARJETA" });
   assert.deepEqual([conTarjeta.totalClienteCentavos, conTarjeta.totalCobrarCentavos], [28500, 0]);
+});
+
+test("montosPedido: la prioridad es del repartidor y el cupón baja lo que paga el cliente, no lo que ganan", () => {
+  const m = montosPedido({ ...DE_LA_APP, cargoPrioridad: "10.00", descuentoCupon: "50.00" });
+  assert.deepEqual([m.totalClienteCentavos, m.totalCobrarCentavos, m.gananciaRepartidorCentavos, m.montoComidaCentavos], [24500, 24500, 4700, 24000]);
 });
 
 test("totalCliente: si falta un monto es un error, no cero", () => {

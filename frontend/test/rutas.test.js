@@ -79,7 +79,7 @@ test('elegirRol: el de la ruta si tiene sesión; si no, el que la tenga; sin nin
 })
 
 test('leerRutaAdmin: pantallas, detalles y rutas que no son del administrador', () => {
-  for (const pantalla of ['pedidos', 'restaurantes', 'repartidores', 'clientes', 'tarifas', 'reglas', 'cortes', 'reclamos', 'soporte', 'reportes']) {
+  for (const pantalla of ['pedidos', 'restaurantes', 'repartidores', 'clientes', 'tarifas', 'reglas', 'cupones', 'cortes', 'reclamos', 'soporte', 'reportes']) {
     assert.deepEqual(leerRutaAdmin(`#/admin/${pantalla}`), { pantalla })
   }
   assert.deepEqual(leerRutaAdmin('#/admin/restaurantes/7'), { pantalla: 'restaurantes', id: 7 })

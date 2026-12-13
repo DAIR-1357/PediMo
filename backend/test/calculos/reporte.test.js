@@ -51,6 +51,7 @@ test("reporte del ejemplo de $300 a 2 km: utilidad de $33", () => {
     comisionesRestauranteCentavos: 3000,
     comisionesEnvioCentavos: 300,
     cuotasServicioCentavos: 0,
+    cuponesCentavos: 0,
     reclamosAprobados: 0,
     reclamosAprobadosCentavos: 0,
     comisionesProcesadorCentavos: 0,

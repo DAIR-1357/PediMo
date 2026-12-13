@@ -3,8 +3,8 @@ import { EVENTO_PEDIDO_NUEVO } from '../avisos.js'
 import Aviso from '../componentes/Aviso.jsx'
 import TarjetaPedido from '../componentes/TarjetaPedido.jsx'
 import Vacio from '../componentes/Vacio.jsx'
-import { formatoPesos } from '../formato.js'
-import { gananciaPedido, notaPago, pagoAlRestaurante } from '../repartidor/reglas.js'
+import { formatoHora, formatoPesos } from '../formato.js'
+import { gananciaPedido, notaCupon, notaGanancia, notaPago, pagoAlRestaurante } from '../repartidor/reglas.js'
 import { irA } from '../rutas.js'
 import { EVENTO_DISPONIBLES } from '../tiempoReal.js'
 import { useAccion } from './useAccion.js'
@@ -65,6 +65,7 @@ function Lista({ estado, acciones, sinSesion }) {
         <TarjetaPedido
           key={p.id}
           id={p.id}
+          insignia={p.cargoPrioridadCentavos > 0 ? 'Prioritario' : undefined}
           origen={`Recoger en ${p.restaurante.nombre}, ${p.restaurante.direccion}`}
           destino={`Entregar en ${p.clienteDireccion} (${p.distanciaKm} km)`}
           etiquetaMonto="Tu ganancia"
@@ -74,7 +75,9 @@ function Lista({ estado, acciones, sinSesion }) {
             <span className="nota">Pagas al negocio</span>
             <strong>{formatoPesos(pagoAlRestaurante(p))}</strong>
           </p>
-          {p.propinaCentavos > 0 && <p className="nota">Tu ganancia incluye {formatoPesos(p.propinaCentavos)} de propina.</p>}
+          {p.programadoPara && <p><strong>Entregar a las {formatoHora(p.programadoPara)}</strong></p>}
+          {notaGanancia(p) && <p className="nota">{notaGanancia(p)}</p>}
+          {notaCupon(p) && <p className="nota">{notaCupon(p)}</p>}
           {notaPago(p) && <p className="nota">{notaPago(p)}</p>}
           {p.alcanzaCapital === false && <p className="nota">No te alcanza tu capital para pagar los productos.</p>}
           <button type="button" className="boton" disabled={ocupado || sinConexion || p.alcanzaCapital === false} onClick={() => tomar(p.id)}>

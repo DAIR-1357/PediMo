@@ -17,7 +17,7 @@ export const GIROS = ['Comida', 'Abarrotes', 'Panadería', 'Farmacia', 'Papeler�
 export const OTRO_GIRO = 'Otro'
 
 const DOCUMENTOS = Object.fromEntries([...INE, ...MOTOCICLETA])
-const ETIQUETAS = { ...DOCUMENTOS, NEGOCIO: 'Foto del negocio', ROSTRO: 'Rostro', VEHICULO: 'Vehículo' }
+const ETIQUETAS = { ...DOCUMENTOS, NEGOCIO: 'Foto del negocio', ROSTRO: 'Rostro', VEHICULO: 'Vehículo', REPORTE: 'Foto del problema' }
 export const etiquetaFoto = (tipo) => ETIQUETAS[tipo] ?? tipo
 export const esDocumento = ({ tipo }) => Object.hasOwn(DOCUMENTOS, tipo)
 

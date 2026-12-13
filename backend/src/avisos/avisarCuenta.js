@@ -4,7 +4,7 @@
 /**
  * Nunca lanza: el cambio ya está guardado y se ve en la app aunque el aviso falle. No se reintenta.
  * @param dueno { clienteId } | { restauranteId } | { repartidorId }
- * @param aviso { titulo, texto } sin datos personales: sale en la pantalla bloqueada
+ * @param aviso { titulo, texto, etiqueta, ruta } sin datos personales: sale en la pantalla bloqueada. Etiqueta y ruta, de destinos.js
  */
 async function avisarCuenta(prisma, enviar, dueno, aviso, { ahora, registrarError = console.error } = {}) {
   if (!enviar) return;

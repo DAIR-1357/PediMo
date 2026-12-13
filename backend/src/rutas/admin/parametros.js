@@ -7,7 +7,7 @@ const { aCentavos, aPesos } = require("../../calculos/dinero");
 const { auditar, bloquearRecurso, leerCambios } = require("./comun");
 
 const MAX_TOPE_CENTAVOS = 1_000_000; // $10,000
-const MAX_CUOTA_CENTAVOS = 5_000; // $50
+const MAX_CUOTA_CENTAVOS = 5_000; // $50. También para la prioridad
 
 const entero = (campo, minimo, maximo, mensaje) => (v) => {
   if (!Number.isInteger(v) || v < minimo || v > maximo) throw new ErrorEntrada(mensaje);
@@ -26,6 +26,10 @@ const LECTORES = {
     if (!Number.isInteger(v) || v < 0 || v > MAX_CUOTA_CENTAVOS) throw new ErrorEntrada("La cuota de servicio debe ser de $0 a $50");
     return { cuotaServicio: aPesos(v) };
   },
+  cargoPrioridadCentavos: (v) => {
+    if (!Number.isInteger(v) || v < 0 || v > MAX_CUOTA_CENTAVOS) throw new ErrorEntrada("La entrega prioritaria debe ser de $0 a $50");
+    return { cargoPrioridad: aPesos(v) };
+  },
 };
 
 const presentar = (p) => ({
@@ -34,6 +38,7 @@ const presentar = (p) => ({
   pedidosParaConfianza: p.pedidosParaConfianza,
   topeEfectivoNuevoCentavos: aCentavos(p.topeEfectivoNuevo),
   cuotaServicioCentavos: aCentavos(p.cuotaServicio),
+  cargoPrioridadCentavos: aCentavos(p.cargoPrioridad),
 });
 
 async function leerVigentes(cliente) {

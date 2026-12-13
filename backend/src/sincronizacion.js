@@ -21,7 +21,7 @@ const ESTADOS = Object.freeze(Object.values(EstadoPedido));
 
 const TRANSICIONES = Object.freeze({
   PENDIENTE: Object.freeze(["ASIGNADO"]), // al tomar el pedido
-  ASIGNADO: Object.freeze(["RECOGIDO", "CANCELADO"]),
+  ASIGNADO: Object.freeze(["RECOGIDO", "PENDIENTE", "CANCELADO"]), // PENDIENTE: lo suelta y regresa a la lista
   RECOGIDO: Object.freeze(["ENTREGADO", "CANCELADO"]),
 });
 
@@ -53,6 +53,7 @@ function razonRechazo(estadoActual, estadoNuevo, motivoCancelacion) {
   const permitidos = TRANSICIONES[estadoActual] || [];
   if (!permitidos.includes(estadoNuevo)) return `Transición no permitida: ${estadoActual} → ${estadoNuevo}`;
   if (estadoNuevo === "CANCELADO" && !tieneMotivo(motivoCancelacion)) return "La cancelación requiere motivo";
+  if (estadoNuevo === "PENDIENTE" && !tieneMotivo(motivoCancelacion)) return "Para soltar el pedido falta el motivo";
   return null;
 }
 
@@ -110,9 +111,10 @@ function validarCambio(cambio) {
 /**
  * Devuelve null si la clave es correcta, o { razon, pedido } si se rechaza.
  * Una clave incorrecta suma un intento (y bloquea al llegar a MAX_INTENTOS_CLAVE) y queda en Auditoría.
- * Falta de clave no cuenta como intento.
+ * Falta de clave no cuenta como intento. También la usa el negocio con los pedidos que se recogen (src/recoger.js).
+ * @param usuario quién la escribió, para Auditoría: "repartidor:5"
  */
-async function revisarClave(tx, pedido, claveRecibida, repartidorId) {
+async function revisarClave(tx, pedido, claveRecibida, usuario) {
   if (pedido.claveBloqueada) return { razon: RAZON_CLAVE_BLOQUEADA, pedido };
   if (!tieneMotivo(claveRecibida)) return { razon: RAZON_FALTA_CLAVE, pedido };
   if (claveCoincide(claveRecibida, pedido.claveEntrega)) return null;
@@ -130,7 +132,7 @@ async function revisarClave(tx, pedido, claveRecibida, repartidorId) {
       accion: claveBloqueada ? "CLAVE_INCORRECTA (bloqueada)" : "CLAVE_INCORRECTA",
       valorAnterior: { intentosClave: pedido.intentosClave, claveBloqueada: pedido.claveBloqueada },
       valorNuevo: { intentosClave, claveBloqueada },
-      usuario: `repartidor:${repartidorId}`,
+      usuario,
     },
   });
   return { razon: RAZON_CLAVE_INCORRECTA, pedido: actualizado };
@@ -159,11 +161,12 @@ async function bloquearPorImpago(tx, { id: pedidoId, clienteId }, repartidorId) 
  * @param tx cliente de transacción de Prisma
  * @param {{idCambio:string, pedidoId:number, repartidorId:number, estadoNuevo:string,
  *          motivoCancelacion?:string, causa?:"IMPAGO", claveEntrega?:string, creadoEnCliente:string|Date}} cambio
+ * @param ahora hora del servidor: la del teléfono puede estar mal o ser de hace rato
  * @returns {Promise<{resultado:"APLICADO"|"RECHAZADO", pedido:object, repetido:boolean, razon?:string}>}
  * @throws {ErrorCambioInvalido} si el cambio está mal formado
  * @throws {ErrorPedidoNoEncontrado} si el pedido no existe
  */
-async function aplicarCambio(tx, cambio) {
+async function aplicarCambio(tx, cambio, ahora = new Date()) {
   const creadoEnCliente = validarCambio(cambio);
   const { idCambio, pedidoId, repartidorId, estadoNuevo } = cambio;
   const motivo = tieneMotivo(cambio.motivoCancelacion) ? cambio.motivoCancelacion.trim() : null;
@@ -200,7 +203,7 @@ async function aplicarCambio(tx, cambio) {
   // Clave de entrega (solo al pasar a ENTREGADO). Se revisa después de la transición
   // para no contar intentos en cambios que de todos modos serían inválidos.
   if (estadoNuevo === "ENTREGADO") {
-    const rechazo = await revisarClave(tx, pedido, cambio.claveEntrega, repartidorId);
+    const rechazo = await revisarClave(tx, pedido, cambio.claveEntrega, `repartidor:${repartidorId}`);
     if (rechazo) {
       await tx.cambioSincronizado.create({ data: { ...registro, resultado: "RECHAZADO", razon: rechazo.razon } });
       return { resultado: "RECHAZADO", pedido: rechazo.pedido, repetido: false, razon: rechazo.razon };
@@ -208,7 +211,10 @@ async function aplicarCambio(tx, cambio) {
   }
 
   const datos = { estado: estadoNuevo };
+  const suelta = estadoNuevo === "PENDIENTE";
+  if (suelta) Object.assign(datos, { repartidorId: null, soltadoEn: ahora, avisoRepartidorEn: null });
   if (estadoNuevo === "ASIGNADO") datos.repartidorId = repartidorId;
+  if (estadoNuevo === "ENTREGADO") datos.entregadoEn = ahora;
   if (estadoNuevo === "CANCELADO") {
     datos.motivoCancelacion = motivo;
     // El negocio ya entregó los productos: el administrador decide quién los absorbe (rutas/admin/pedidos.js).
@@ -224,7 +230,7 @@ async function aplicarCambio(tx, cambio) {
       entidadId: String(pedidoId),
       accion: `CAMBIO_ESTADO ${pedido.estado} → ${estadoNuevo}`,
       valorAnterior: sinSecretos(pedido),
-      valorNuevo: sinSecretos(actualizado),
+      valorNuevo: { ...sinSecretos(actualizado), ...(suelta ? { motivo } : {}) },
       usuario: `repartidor:${repartidorId}`,
     },
   });
@@ -244,6 +250,7 @@ module.exports = {
   transicionValida,
   razonRechazo,
   aplicarCambio,
+  revisarClave,
   ErrorPedidoNoEncontrado,
   ErrorCambioInvalido,
 };

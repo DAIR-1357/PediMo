@@ -15,12 +15,13 @@ const MINUTO = 60_000;
 
 describe("pedidos que nadie acepta en pedimo_test", () => {
   let prisma, servidor, base, inicio, negocio, ana, beto, numero;
+  let enviados = [];
 
   before(async () => {
     prisma = crearClientePrueba();
     await verificarBase(prisma);
     await sembrar(prisma);
-    servidor = crearApp(prisma, {}).listen(0);
+    servidor = crearApp(prisma, { enviarAviso: async (a) => enviados.push(a) }).listen(0);
     await new Promise((r) => servidor.once("listening", r));
     base = `http://127.0.0.1:${servidor.address().port}/api`;
   });
@@ -32,6 +33,7 @@ describe("pedidos que nadie acepta en pedimo_test", () => {
     await limpiarTablas(prisma);
     inicio = new Date();
     numero = 0;
+    enviados = [];
     negocio = await prisma.restaurante.create({
       data: { nombre: "Fonda Atliaca", direccion: "Centro 1", contacto: "Doña Rosa", recibePedidosApp: true, abierto: true, latitud: "17.666", longitud: "-99.38" },
     });
@@ -159,13 +161,71 @@ describe("pedidos que nadie acepta en pedimo_test", () => {
     assert.equal(await abierto(), true);
   });
 
-  test("avisos: cada quien recibe el suyo, sin datos del cliente", async () => {
-    for (const [rol, id, token] of [["CLIENTE", ana.id, "tel-ana"], ["RESTAURANTE", negocio.id, "tel-negocio"], ["REPARTIDOR", beto.id, "tel-beto"]]) {
-      await autorizar(prisma, rol, id);
-      const dueno = { CLIENTE: { clienteId: id }, RESTAURANTE: { restauranteId: id }, REPARTIDOR: { repartidorId: id } }[rol];
-      const sesion = await prisma.sesion.findFirst({ where: { credencial: dueno } });
-      await prisma.sesion.update({ where: { id: sesion.id }, data: { origen: "APP", tokenPush: token, expiraEn: new Date("2100-01-01") } });
+  async function conTelefono(rol, id, tokenPush) {
+    await autorizar(prisma, rol, id);
+    const dueno = { CLIENTE: { clienteId: id }, RESTAURANTE: { restauranteId: id }, REPARTIDOR: { repartidorId: id } }[rol];
+    const sesion = await prisma.sesion.findFirst({ where: { credencial: dueno } });
+    await prisma.sesion.update({ where: { id: sesion.id }, data: { origen: "APP", tokenPush, expiraEn: new Date("2100-01-01") } });
+  }
+
+  const tomar = (repartidorId, id) => llamar("REPARTIDOR", repartidorId, `/repartidor/pedidos/${id}/tomar`, "POST");
+  const soltar = (repartidorId, pedidoId, datos = {}) =>
+    llamar("REPARTIDOR", repartidorId, "/repartidor/sincronizar", "POST", {
+      cambios: [{ idCambio: `s-${pedidoId}`, pedidoId, a: "PENDIENTE", motivo: "Se ponchó la moto", horaTelefono: inicio.toISOString(), ...datos }],
+    });
+  const crearLuis = () =>
+    prisma.repartidor.create({ data: { nombre: "Luis", telefono: "7470000010", disponibleHasta: new Date("2100-01-01"), ...leerIne("PRUEBA000000000002") } });
+
+  test("soltar: regresa a la lista, avisa a los demás y otro lo toma; el reenvío no se lo quita", async () => {
+    const luis = await crearLuis();
+    const { id } = await crearPedido();
+    assert.equal((await tomar(beto.id, id)).status, 200);
+    await conTelefono("CLIENTE", ana.id, "tel-ana");
+    await conTelefono("RESTAURANTE", negocio.id, "tel-negocio");
+    await conTelefono("REPARTIDOR", beto.id, "tel-beto");
+    await conTelefono("REPARTIDOR", luis.id, "tel-luis");
+    enviados = [];
+
+    const r = await soltar(beto.id, id);
+    const [resultado] = r.datos.resultados;
+    assert.equal(resultado.resultado, "APLICADO", JSON.stringify(r.datos));
+    assert.deepEqual(resultado.pedido, { id, estado: "PENDIENTE" }, "ya no recibe los datos del cliente");
+    const p = await leer(id);
+    assert.deepEqual([p.estado, p.repartidorId, p.motivoCancelacion], ["PENDIENTE", null, null]);
+    const registro = await prisma.auditoria.findFirst({ where: { accion: "CAMBIO_ESTADO ASIGNADO → PENDIENTE" } });
+    assert.deepEqual([registro.usuario, registro.valorNuevo.motivo], [`repartidor:${beto.id}`, "Se ponchó la moto"]);
+    for (let i = 0; enviados.length < 3 && i < 40; i++) await new Promise((ok) => setTimeout(ok, 50));
+    assert.deepEqual(enviados.map((a) => a.tokenPush).sort(), ["tel-ana", "tel-luis", "tel-negocio"], "al que lo soltó no se le ofrece");
+
+    assert.equal((await tomar(luis.id, id)).status, 200);
+    const repetido = (await soltar(beto.id, id)).datos.resultados[0];
+    assert.deepEqual([repetido.repetido, repetido.pedido], [true, { id, estado: "ASIGNADO" }]);
+    assert.equal((await leer(id)).repartidorId, luis.id);
+  });
+
+  test("soltar no se puede sin motivo, ya recogido, ni si es de otro", async () => {
+    const luis = await crearLuis();
+    const { id } = await crearPedido({ estado: "ASIGNADO", repartidorId: beto.id });
+    const recogido = await crearPedido({ estado: "RECOGIDO", repartidorId: beto.id });
+    for (const [quien, pedidoId, datos] of [[beto.id, id, { idCambio: "a", motivo: " " }], [luis.id, id, { idCambio: "b" }], [beto.id, recogido.id, { idCambio: "c" }]]) {
+      assert.equal((await soltar(quien, pedidoId, datos)).datos.resultados[0].resultado, "RECHAZADO");
     }
+    assert.deepEqual([(await leer(id)).estado, (await leer(recogido.id)).estado], ["ASIGNADO", "RECOGIDO"]);
+  });
+
+  test("al soltarlo, los 5 y los 20 minutos empiezan otra vez", async () => {
+    const { id } = await crearPedido({ soltadoEn: aLos(30) });
+    const a31 = await vencerPedidos(prisma, aLos(31));
+    assert.deepEqual([a31.porAvisar, a31.sinTomar], [[], []]);
+    assert.deepEqual(ids((await vencerPedidos(prisma, aLos(35))).porAvisar), [id]);
+    assert.deepEqual((await vencerPedidos(prisma, aLos(49))).sinTomar, []);
+    assert.deepEqual(ids((await vencerPedidos(prisma, aLos(50))).sinTomar), [id]);
+  });
+
+  test("avisos: cada quien recibe el suyo, sin datos del cliente", async () => {
+    await conTelefono("CLIENTE", ana.id, "tel-ana");
+    await conTelefono("RESTAURANTE", negocio.id, "tel-negocio");
+    await conTelefono("REPARTIDOR", beto.id, "tel-beto");
     const { id } = await crearPedido();
     const avisosA = async (minutos) => {
       const enviados = [];

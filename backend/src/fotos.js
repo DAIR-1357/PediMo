@@ -19,6 +19,7 @@ const NOMBRES = {
   NEGOCIO: "del negocio",
   ROSTRO: "de tu rostro",
   VEHICULO: "de tu vehículo",
+  REPORTE: "del problema",
 };
 
 /** Para listas: nunca traen el contenido. */

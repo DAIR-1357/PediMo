@@ -13,6 +13,7 @@ const { presentarNegocio } = require("../perfiles");
 const { registrarPromociones } = require("./promocionesRestaurante");
 const { registrarTienda } = require("./tiendaRestaurante");
 const { registrarPedidosApp } = require("./pedidosAppRestaurante");
+const { registrarRecoger } = require("./recogerRestaurante");
 const { generarClaveEntrega, generarTokenCliente, sinSecretos } = require("../claveEntrega");
 const { avisarPedidoNuevo } = require("../avisos/pedidoNuevo");
 const { encolarMensaje } = require("../mensajes/cola");
@@ -23,8 +24,11 @@ const { esLunes, lunesDelDia, razonDiaRechazado, fechaLarga } = require("../sema
 const { calcularPedido } = require("../calculos/pedido");
 const { calcularMontoComida } = require("../calculos/montoComida");
 const { descuentoDelPedido, preciosGuardados } = require("../promociones");
+const { INCLUIR_ELEGIDAS, presentarElegidas } = require("../opciones");
 const { montosPedido } = require("../calculos/montosPedido");
 const { sinRepartidor } = require("../limites");
+const { estaApartado } = require("../programados");
+const { limiteRecoger } = require("../recoger");
 const { negocioCobra } = require("../calculos/cancelacion");
 const { resumirPedidos } = require("../calculos/corte");
 const { ErrorFueraDeCobertura } = require("../calculos/tarifas");
@@ -37,7 +41,7 @@ const MONTO_MAXIMO_CENTAVOS = 9_999_999_999; // Decimal(10,2)
 const AVISO_ANTICIPADO = "la transferencia debe devolverse fuera del sistema";
 
 const INCLUIR_PRODUCTOS = {
-  productos: { include: { producto: { select: { nombre: true } } }, orderBy: { id: "asc" } },
+  productos: { include: { producto: { select: { nombre: true } }, ...INCLUIR_ELEGIDAS }, orderBy: { id: "asc" } },
 };
 
 /** Máximo 2 decimales, igual que la columna: la tarifa cobrada corresponde a la distancia guardada. */
@@ -106,7 +110,7 @@ function presentarPedido(p) {
     clienteDireccion: p.clienteDireccion,
     distanciaKm: p.distanciaKm.toFixed(2),
     pagadoAnticipado: p.pagadoAnticipado,
-    // Se pagó con tarjeta y se canceló ya recogido: Pedimo se lo paga igual.
+    // Se pagó con tarjeta y se canceló ya recogido, o nadie pasó por él: Pedimo se lo paga igual.
     canceladoCobrado: p.estado !== "ENTREGADO" && negocioCobra(p),
     motivoCancelacion: p.motivoCancelacion,
     // Pedidos de la app del cliente.
@@ -114,6 +118,12 @@ function presentarPedido(p) {
     metodoPago: p.metodoPago,
     notas: p.notas,
     listoEstimado: p.listoEstimado?.toISOString() ?? null,
+    programadoPara: p.programadoPara?.toISOString() ?? null,
+    apartado: estaApartado(p), // aceptado; se busca repartidor poco antes de su hora
+    tipoEntrega: p.tipoEntrega,
+    listoEn: p.listoEn?.toISOString() ?? null,
+    noRecogidoDesde: limiteRecoger(p)?.toISOString() ?? null, // desde cuándo puede reportar que nadie pasó por él
+    claveBloqueada: p.claveBloqueada,
     motivoRechazo: p.motivoRechazo,
     sinRepartidor: sinRepartidor(p),
     creadoEn: p.creadoEn.toISOString(),
@@ -122,6 +132,8 @@ function presentarPedido(p) {
     tarifaClienteCentavos: montos.tarifaClienteCentavos,
     cuotaServicioCentavos: montos.cuotaServicioCentavos,
     propinaCentavos: montos.propinaCentavos,
+    cargoPrioridadCentavos: montos.cargoPrioridadCentavos,
+    descuentoCuponCentavos: montos.descuentoCuponCentavos,
     totalClienteCentavos: montos.totalClienteCentavos,
     comisionRestauranteCentavos: aCentavos(p.comisionRestaurante),
     productos: p.productos.map((x) => ({
@@ -131,6 +143,7 @@ function presentarPedido(p) {
       precioUnitarioCentavos: aCentavos(x.precioUnitario),
       precioListaCentavos: preciosGuardados(x).precioListaCentavos,
       notas: x.notas,
+      opciones: presentarElegidas(x),
     })),
   };
 }
@@ -236,9 +249,10 @@ function crearRutasRestaurante(prisma, { ahora, mensajes, enviarAviso, tiempoRea
   });
 
   registrarMenu(router, prisma);
-  registrarTienda(router, prisma, { ahora });
+  registrarTienda(router, prisma, { ahora, conTarjeta: pagos !== null });
   registrarPromociones(router, prisma, { ahora });
   registrarPedidosApp(router, prisma, { ahora, tiempoReal, enviarAviso, pagos, avisarCuenta, presentar: presentarPedido, incluir: INCLUIR_PRODUCTOS });
+  registrarRecoger(router, prisma, { ahora, tiempoReal, enviarAviso, avisarCuenta, presentar: presentarPedido, incluir: INCLUIR_PRODUCTOS });
   registrarAvisos(router, prisma);
   registrarSoporte(router, prisma, { ahora, leerDueno: (req) => ({ restauranteId: req.restaurante.id }) });
 

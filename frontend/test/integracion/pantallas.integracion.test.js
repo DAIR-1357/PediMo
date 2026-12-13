@@ -262,6 +262,21 @@ test('pantallas del repartidor en el navegador', (t) =>
         assert.doesNotMatch(await nav.evaluar('() => document.body.innerText'), /Marcar entregado/)
       },
 
+      'soltar: el pedido regresa a la lista y se borra del teléfono': async () => {
+        await empezar(['ASIGNADO'])
+        await nav.clic('Pedido 1')
+        await nav.esperarTexto(/No puedo llevarlo/)
+        await nav.clic('No puedo llevarlo')
+        await nav.esperarTexto(/regresa a la lista/)
+        await captura('soltar')
+        await nav.escribir('textarea', 'Se ponchó la moto')
+        await nav.clic('Soltar pedido')
+        await nav.esperarTexto(/No tienes pedidos asignados/)
+        const enServidor = await prisma.pedido.findUnique({ where: { id: 1 } })
+        assert.deepEqual([enServidor.estado, enServidor.repartidorId, enServidor.motivoCancelacion], ['PENDIENTE', null, null])
+        assert.equal((await leerLocal()).cola.length, 0)
+      },
+
       'cancelar exige motivo': async () => {
         await empezar(['ASIGNADO'])
         await nav.clic('Pedido 1')

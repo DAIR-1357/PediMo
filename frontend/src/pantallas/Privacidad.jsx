@@ -18,7 +18,10 @@ export default function Privacidad() {
         A negocios: nombre, giro, dirección, ubicación en el mapa, fotos del negocio, teléfono, y nombre e INE de la persona responsable.
       </p>
       <p>A clientes: nombre, teléfono y dirección de entrega, que nos da el negocio al registrar el pedido.</p>
-      <p>Si un repartidor o un negocio reporta un problema a soporte, guardamos lo que escribió y la respuesta.</p>
+      <p>Si un cliente pide que otra persona reciba su pedido, guardamos el nombre y el teléfono de esa persona. Solo los ven quien lo pidió, el repartidor que lo lleva y el administrador.</p>
+      <p>Si un repartidor, un negocio o un cliente reporta un problema a soporte, guardamos lo que escribió y la respuesta. El cliente puede agregar fotos.</p>
+      <p>Si un cliente califica un pedido, guardamos las estrellas y su comentario. Del negocio se publica solo el promedio, sin nombres; lo demás lo ve el administrador.</p>
+      <p>Si un cliente y su repartidor se escriben en el chat de un pedido, guardamos sus mensajes.</p>
       <h3>Para qué los usamos</h3>
       <p>
         Para comprobar tu identidad, tu mayoría de edad y que puedes conducir; crear tu cuenta; coordinar los pedidos y avisar de ellos al cliente, y aclarar pagos o
@@ -30,14 +33,17 @@ export default function Privacidad() {
         Si tu solicitud se rechaza, guardamos tus fotos 30 días para que puedas corregirla sin tomarlas otra vez, y después las borramos.
         Si se aprueba, conservamos tus documentos mientras tengas cuenta y los borramos al darte de baja. Las copias de respaldo pueden tardar más en eliminarse.
       </p>
+      <p>Las fotos de un reporte solo las ve el administrador y las borramos 30 días después de resolverlo.</p>
+      <p>Los mensajes del chat solo los ven el cliente y el repartidor que llevaba el pedido. El administrador puede leerlos si alguien reporta ese pedido, y cada consulta queda registrada. Los borramos a los 30 días.</p>
       <p>Para comprobar que el teléfono es tuyo, al crear tu cuenta te enviamos un código por WhatsApp, de Meta, que recibe tu número.</p>
       <p>
         Los avisos al cliente se envían por WhatsApp, de Meta, que recibe su teléfono, su nombre y el resumen del pedido. La clave de
         entrega no va en el mensaje: se ve en la página que abre su botón.
       </p>
       <p>
-        Los avisos de pedido nuevo en la app de repartidores se envían con Firebase, de Google, que recibe un identificador del
-        teléfono, el nombre del negocio y la ganancia. No llevan datos del cliente.
+        Los avisos en la app se envían con Firebase, de Google, que recibe un identificador del teléfono y el texto del aviso: el
+        nombre del negocio, cómo va el pedido o que tienes un mensaje. A los repartidores, también la ganancia. No llevan datos del
+        cliente ni lo que se escribe en el chat.
       </p>
       <p>
         Mientras un repartidor lleva un pedido, su teléfono envía su ubicación cada 15 segundos. Solo la ve en el mapa el cliente

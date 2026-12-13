@@ -58,7 +58,9 @@ export default function Pedidos({ vista, estado, acciones }) {
           destino={`${p.clienteNombre}, ${p.clienteDireccion}`}
           etiquetaMonto="Cobrar al cliente"
           monto={formatoPesos(p.totalCobrarCentavos)}
-        />
+        >
+          {p.mensajesSinLeer > 0 && <p><strong>{p.mensajesSinLeer === 1 ? '1 mensaje nuevo' : `${p.mensajesSinLeer} mensajes nuevos`} del cliente</strong></p>}
+        </TarjetaPedido>
       ))}
     </>
   )

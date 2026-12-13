@@ -18,6 +18,7 @@ const { crearTiempoReal } = require("./tiempoReal");
 const { crearUbicaciones } = require("./ubicaciones");
 const { crearRutas } = require("./rutasMapa");
 const { avisarCuenta } = require("./avisos/avisarCuenta");
+const { pedidoNegocio } = require("./avisos/destinos");
 const { registrarPedidosCliente } = require("./rutas/pedidosCliente");
 const { crearRutasPagos } = require("./rutas/pagos");
 
@@ -52,7 +53,7 @@ function crearApp(
   app.use(cors());
   if (mensajes.modo === "meta") app.use("/api/whatsapp/webhook", crearWebhookWhatsapp(prisma, mensajes));
   // Estas rutas reciben fotos: hasta 5 de 500 KB en base64. Las demás conservan el límite normal.
-  app.use(["/api/solicitudes", "/api/repartidor/perfil"], express.json({ limit: "4mb" }));
+  app.use(["/api/solicitudes", "/api/repartidor/perfil", "/api/cliente/cuenta/soporte"], express.json({ limit: "4mb" }));
   // Imágenes del catálogo: una de 500 KB por petición.
   app.use(["/api/restaurante/imagenes", "/api/restaurante/productos"], express.json({ limit: "1mb" }));
   app.use(express.json());
@@ -79,13 +80,13 @@ function crearApp(
   app.use("/api/restaurante", crearRutasRestaurante(prisma, { ahora, mensajes, enviarAviso, tiempoReal, pagos, avisarCuenta }));
   const registrarPedidos = (router) =>
     registrarPedidosCliente(router, prisma, { ahora, rutas, pagos, tiempoReal, ubicaciones, enviarAviso, avisarCuenta });
-  app.use("/api/cliente/cuenta", crearRutasClienteCuenta(prisma, { ahora, registrarPedidos }));
+  app.use("/api/cliente/cuenta", crearRutasClienteCuenta(prisma, { ahora, registrarPedidos, tiempoReal, enviarAviso, avisarCuenta }));
   app.use("/api/cliente", crearRutasCliente(prisma, { ahora, tiempoReal, ubicaciones }));
-  app.use("/api/catalogo", crearRutasCatalogo(prisma, { ahora }));
+  app.use("/api/catalogo", crearRutasCatalogo(prisma, { ahora, conTarjeta: pagos !== null }));
   if (pagos) {
     const alAprobar = (pedido) => {
       tiempoReal.avisarPedido(pedido);
-      avisarCuenta(prisma, enviarAviso, { restauranteId: pedido.restauranteId }, { titulo: "Pedido por aceptar", texto: `Pedido ${pedido.id} pagado con tarjeta` }, { ahora: ahora() });
+      avisarCuenta(prisma, enviarAviso, { restauranteId: pedido.restauranteId }, { titulo: "Pedido por aceptar", texto: `Pedido ${pedido.id} pagado con tarjeta`, ...pedidoNegocio(pedido.id) }, { ahora: ahora() });
     };
     app.use("/api/pagos", crearRutasPagos(pagos, { alAprobar }));
   }

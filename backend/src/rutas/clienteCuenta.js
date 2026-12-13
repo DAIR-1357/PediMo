@@ -6,6 +6,9 @@ const express = require("express");
 const { ErrorEntrada, leerId, leerTexto } = require("../entrada");
 const { leerUbicacion } = require("../perfiles");
 const { identificarCliente } = require("../middleware/identificarCliente");
+const { registrarCalificacion } = require("./calificacionCliente");
+const { registrarChat } = require("./chat");
+const { registrarSoporte } = require("./soporte");
 
 const MAX_DIRECCIONES = 10;
 
@@ -54,7 +57,7 @@ async function bloquearCliente(tx, id) {
   await tx.$queryRaw`SELECT id FROM clientes WHERE id = ${id} FOR UPDATE`;
 }
 
-function crearRutasClienteCuenta(prisma, { ahora, registrarPedidos = () => {} }) {
+function crearRutasClienteCuenta(prisma, { ahora, registrarPedidos = () => {}, tiempoReal, enviarAviso, avisarCuenta }) {
   const router = express.Router();
   router.use((req, res, next) => {
     res.set("Cache-Control", "no-store");
@@ -126,6 +129,9 @@ function crearRutasClienteCuenta(prisma, { ahora, registrarPedidos = () => {} })
   });
 
   registrarPedidos(router);
+  registrarCalificacion(router, prisma, { ahora });
+  registrarChat(router, prisma, { ahora, tiempoReal, enviarAviso, avisarCuenta, autor: "CLIENTE", leerDueno: (req) => ({ clienteId: req.cliente.id }) });
+  registrarSoporte(router, prisma, { ahora, leerDueno: (req) => ({ clienteId: req.cliente.id }), deCliente: true });
 
   router.use((error, req, res, next) => {
     if (error instanceof ErrorEntrada) return res.status(error.status).json({ ok: false, error: error.message, ...error.datos });

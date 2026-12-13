@@ -72,6 +72,7 @@ export function prepararParametros(v) {
     topeEfectivoNuevoCentavos: pesosACentavos(v.tope, 'el tope en efectivo'),
     pedidosParaConfianza: entero(v.pedidos, 'Escribe cuántos pedidos, por ejemplo 2'),
     cuotaServicioCentavos: pesosACentavos(v.cuota, 'la cuota de servicio'),
+    cargoPrioridadCentavos: pesosACentavos(v.prioridad, 'la entrega prioritaria'),
     minutosRespuestaNegocio: entero(v.minutos, 'Escribe los minutos, por ejemplo 10'),
     minutosSinRepartidor: entero(v.repartidor, 'Escribe los minutos para encontrar repartidor, por ejemplo 20'),
   }
@@ -81,6 +82,10 @@ export const camposParametros = (p) => [
   {
     nombre: 'cuota', etiqueta: 'Cuota de servicio ($)', inicial: centavosAPesos(p.cuotaServicioCentavos), modo: 'decimal',
     ayuda: 'De 0 a 50. La paga el cliente en cada pedido, en efectivo o con tarjeta',
+  },
+  {
+    nombre: 'prioridad', etiqueta: 'Entrega prioritaria ($)', inicial: centavosAPesos(p.cargoPrioridadCentavos), modo: 'decimal',
+    ayuda: 'De 0 a 50. Es completa para el repartidor. Con 0 no se ofrece',
   },
   {
     nombre: 'tope', etiqueta: 'Tope en efectivo para clientes nuevos ($)', inicial: centavosAPesos(p.topeEfectivoNuevoCentavos), modo: 'decimal',
@@ -174,7 +179,7 @@ export const camposProducto = (p) => [
   { nombre: 'nombre', etiqueta: 'Producto', inicial: p?.nombre },
   { nombre: 'precio', etiqueta: 'Precio ($)', inicial: p && centavosAPesos(p.precioCentavos), modo: 'decimal' },
   { nombre: 'descripcion', etiqueta: 'Descripción (opcional)', inicial: p?.descripcion ?? '', ayuda: 'La ven los clientes en la app' },
-  { nombre: 'seccion', etiqueta: 'Sección del menú (opcional)', inicial: p?.seccion ?? '', ayuda: 'Agrupa productos. Por ejemplo: Tacos, Bebidas' },
+  { nombre: 'seccion', etiqueta: 'Sección del menú (opcional)', inicial: p?.seccion ?? '', ayuda: 'Agrupa productos. Por ejemplo: Tacos, Bebidas o Combos' },
 ]
 
 export const CAMPOS_RECLAMO = [

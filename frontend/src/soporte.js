@@ -11,7 +11,18 @@ export const CATEGORIAS = [
   ['OTRO', 'Otro'],
 ]
 
-export const textoCategoria = (categoria) => CATEGORIAS.find(([valor]) => valor === categoria)?.[1] ?? categoria
+/** Las del cliente de la app, que siempre reporta desde un pedido. */
+export const CATEGORIAS_CLIENTE = [
+  ['FALTA_PRODUCTO', 'Faltó algo'],
+  ['LLEGO_MAL', 'Llegó mal o equivocado'],
+  ['NO_LLEGO', 'No llegó'],
+  ['COBRO', 'Problema con el cobro'],
+  ['OTRO', 'Otro'],
+]
+export const MAX_FOTOS_REPORTE = 3 // el mismo límite del servidor
+
+export const textoCategoria = (categoria, categorias = [...CATEGORIAS, ...CATEGORIAS_CLIENTE]) =>
+  categorias.find(([valor]) => valor === categoria)?.[1] ?? categoria
 
 const ESTADOS = { ABIERTO: 'En revisión', RESUELTO: 'Resuelto' }
 export const textoEstadoReporte = (estado) => ESTADOS[estado] ?? estado

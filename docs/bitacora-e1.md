@@ -471,13 +471,95 @@ Pedido por David el 12 de diciembre de 2026, después de comparar con Rappi, Ube
 - Ningún repartidor lo toma: a los 5 minutos se avisa una sola vez a los repartidores disponibles, al negocio (que espere para prepararlo) y al cliente. El administrador lo ve en "Necesitan tu atención".
 - A los 20 minutos desde que el negocio aceptó, el de la app se cancela. Nadie cobra nada y, con tarjeta, se devuelve todo. Si el negocio ya lo preparó, él absorbe los productos.
 - El que registra el negocio se avisa igual, pero no se cancela solo: el negocio trata con su cliente y puede cancelarlo.
-- Se descartó asignarlo a la fuerza al repartidor con menos pedidos, como pedía el documento. En DiDi Food el repartidor puede rechazar, y en Pedimo, si un repartidor cancela, el pedido se pierde: no regresa a la lista.
+- Se descartó asignarlo a la fuerza al repartidor con menos pedidos, como pedía el documento. En DiDi Food el repartidor puede rechazar.
 - Todo corre cada minuto en backend/src/vencimientos.js.
+- Soltar (migración `pedido_soltado`): antes de recoger, el repartidor toca "No puedo llevarlo" y escribe por qué. El pedido vuelve a PENDIENTE, se avisa a los demás repartidores, al negocio y al cliente, y los plazos cuentan desde `pedidos.soltadoEn`. El motivo queda en Auditoría. Viaja en la cola sin conexión: sin señal, los demás lo ven hasta que el teléfono se conecta.
+- "Cancelar pedido" sigue igual y es para cuando el negocio está cerrado o no tiene el pedido.
+
+## Opciones por producto y combos
+
+Fase 1 de las funciones del cliente (docs/comparacion-funciones.md), 12 de diciembre de 2026.
+
+- Migración `opciones_producto`: `grupos_opciones`, `opciones_producto` y `pedido_producto_opciones`. No se borran: se desactivan. El pedido guarda copia de nombre y precio.
+- `PUT /api/restaurante/productos/:id/opciones` recibe la lista completa; lo que falte se desactiva.
+- El precio del renglón ya incluye los extras, así que comisión, corte, capital y pedido mínimo no cambiaron. La promoción descuenta solo el precio base.
+- El mismo producto con otras opciones es otro renglón, en el carrito y en el pedido.
+- Combos: un producto normal en la sección Combos, con un grupo para lo que se elige. Sin código propio.
+- Límite: los pedidos por teléfono que registra el negocio siguen sin opciones.
+
+## Volver a pedir, ordenar e iPhone
+
+Fase 2 de las funciones del cliente, 12 de diciembre de 2026. Solo frontend: sin migración ni rutas nuevas.
+
+- Volver a pedir (`cliente/volverAPedir.js`): en los pedidos terminados. Cruza el pedido con el menú de hoy y llena el carrito con cantidades, notas y opciones, a los precios de hoy. Si ya había un carrito, pide confirmar. Avisa qué no se agregó, si cambió un precio y si el negocio está cerrado.
+- Ordenar (`cliente/orden.js`): por nombre o más rápidos, con los abiertos siempre primero. Se recuerda mientras la pestaña siga abierta. "Mejor calificados" llega con las calificaciones.
+- iPhone (`instalar.js`): guía para agregar la web a la pantalla de inicio. Sale solo en iPhone y iPad, hasta que se cierra. Falta probarla en un iPhone real.
+
+## Reportes del cliente y calificaciones
+
+Fase 3 de las funciones del cliente, 12 de diciembre de 2026.
+
+- Migración `reportes_cliente_calificaciones`: tabla `calificaciones`, `reportes_soporte.clienteId`, `fotos.reporteId`, `pedidos.entregadoEn` y categorías nuevas. Los CHECK de dueño único aceptan al cliente y al reporte.
+- Reportes: `GET` y `POST /api/cliente/cuenta/soporte`, siempre desde un pedido propio y con hasta 3 fotos, cifradas como las demás. Los ve el administrador en Soporte; al resolver, avisa al teléfono del cliente sin decir el contenido. No mueve dinero.
+- Las fotos se borran 30 días después de resolver el reporte (backend/src/limpieza.js). El texto se conserva.
+- Calificaciones: `POST /api/cliente/cuenta/pedidos/:id/calificacion`, de 1 a 5 para el negocio y la entrega, con comentario opcional. Una por pedido, hasta 7 días después y sin editar.
+- El catálogo muestra el promedio del negocio desde 5 calificaciones y se puede ordenar por "Mejor calificados". El administrador ve todo en el detalle del negocio y del repartidor. Ellos no ven sus calificaciones.
+
+## Chat del cliente con su repartidor
+
+Fase 4 de las funciones del cliente, 13 de diciembre de 2026.
+
+- Migración `chat_repartidor`: tabla `mensajes_chat`. Cada mensaje guarda quién llevaba el pedido, y siempre se filtra por ese repartidor: si lo suelta, el siguiente empieza con el chat vacío, también para el cliente.
+- `GET` y `POST …/pedidos/:id/chat` y `POST …/chat/leido`, en las rutas del cliente y del repartidor (backend/src/rutas/chat.js). Solo pedidos de la app en ASIGNADO o RECOGIDO. Hasta 500 caracteres por mensaje y 200 mensajes por pedido.
+- Si el cliente escribe su clave de entrega, el mensaje no se envía: con ella el repartidor podría marcar la entrega antes de llegar. Al repartidor no se le revisa, para que no pueda probar claves.
+- Sin señal, lo escrito se queda en la pantalla y se reintenta a mano sin duplicarse. No entra a la cola sin conexión: un mensaje que llega una hora después confunde.
+- El administrador lo lee en Soporte solo si alguien reportó el pedido, y cada consulta queda en Auditoría. Se borra a los 30 días de escrito.
+- El aviso push dice "Tienes un mensaje", sin el texto. El repartidor ve en su lista cuántos le faltan por leer, porque con la app abierta el aviso no suena.
+- Avisos corregidos: cada uno lleva su etiqueta y la pantalla que abre. Antes todos se tapaban entre sí y abrían Disponibles, también los del cliente.
+- Además, la app nunca registraba el teléfono del cliente, así que ninguno de sus avisos le llegaba. Ahora se registra al abrir un pedido en curso.
+
+## Entrega prioritaria y cupones
+
+Fase 5 de las funciones del cliente, 13 de diciembre de 2026.
+
+- Migración `prioridad_cupones`: tabla `cupones`, `pedidos.cargoPrioridad`, `pedidos.descuentoCupon`, `pedidos.cuponId` y `parametros.cargoPrioridad` ($10). Un CHECK los limita a pedidos de la app.
+- Ejemplo: $240 en productos a 2 km, cuota de $5, propina de $10, prioridad de $10 y cupón de $50. El cliente paga $245, el repartidor gana $47 y el negocio recibe $216. Pedimo pierde $18: ganaba $32 y pagó $50.
+- En efectivo el repartidor cobra $50 menos, y Pedimo le abona $42 en su cuenta (comisión de $3 y cuota de $5, menos el cupón). Con tarjeta le debe sus $47 y el cupón no lo toca. Su capital se calcula igual que antes.
+- El cupón cubre como máximo productos y envío (backend/src/calculos/cupon.js). Su mínimo cuenta los productos sin el descuento de la promoción, y se puede usar junto con ella.
+- Los usos se cuentan con la fila del cupón bloqueada: dos clientes a la vez no comparten el último. El cancelado o rechazado lo devuelve, salvo el de tarjeta que se cobró por causa del cliente o que falta resolver.
+- El administrador los crea en Cupones, con usos en total obligatorios, y ve lo más que pueden costar. Después solo cambia fecha final, mínimo y usos, o lo pausa.
+- Si el cupón cubre todo, se pide en efectivo: no se puede cobrar $0 con tarjeta.
+- Avisos corregidos: la app del negocio nunca registraba su teléfono, así que "Pedido por aceptar" no le llegaba. Ahora se registra al entrar. Falta probarlo en un teléfono real.
+
+## Pedidos programados para el mismo día
+
+Fase 6 de las funciones del cliente, 13 de diciembre de 2026. David decidió que sea solo para hoy: no se puede programar para el día siguiente.
+
+- Migración `pedidos_programados`: `pedidos.programadoPara` y `pedidos.ofrecidoEn`. Un CHECK los limita a pedidos de la app. El día del pedido es el mismo, así que ventas y cortes no cambian.
+- Horas cada 30 minutos, desde una hora después de pedir y de que el negocio abre, hasta que cierra. Si el negocio tarda más de 45 minutos en preparar, la anticipación es su preparación más 15 minutos. Las calcula el servidor (`horasParaProgramar` en backend/src/horario.js).
+- No se puede si el negocio apagó su tienda, no tiene horario o hoy ya no alcanza. Uno que cierra pasada la medianoche solo ofrece horas hasta las 23:30.
+- El negocio responde en cuanto llega, sin elegir minutos: debe tenerlo listo 15 minutos antes de la entrega. Si estaba cerrado, su plazo cuenta desde que abre.
+- Se ofrece a los repartidores 45 minutos antes (backend/src/programados.js); lo hace el ciclo de cada minuto. Hasta entonces no lo ven ni lo pueden tomar, y los plazos de 5 y 20 minutos no corren.
+- El cliente lo cancela gratis hasta que se ofrece, aunque el negocio ya lo haya aceptado. Al negocio se le avisa.
+- El precio, la promoción y el cupón son los del momento de pedir.
+
+## Recoger en el local y lo recibe otra persona
+
+Fase 7 y última de las funciones del cliente, 13 de diciembre de 2026. Las dos exigen tarjeta: no se ven mientras Mercado Pago esté apagado. Se prueban con `PEDIMO_PAGOS=simulado`.
+
+- Migración `recoger_y_receptor`: `pedidos.tipoEntrega` (ENVIO o RECOGER), `pedidos.listoEn`, `pedidos.receptorNombre`, `pedidos.receptorTelefono` y `restaurantes.aceptaRecoger`, apagado por defecto. Los CHECK impiden uno de recoger en efectivo, con repartidor o con cargos de envío.
+- Recoger: el pedido va de PENDIENTE a ENTREGADO (backend/src/recoger.js). No sale en Disponibles, no se avisa a los repartidores ni se cancela por falta de uno.
+- Ejemplo: $300 en productos. El cliente paga $305, el negocio recibe $270 en su corte y Pedimo gana $35, menos la comisión de la tarjeta.
+- El negocio avisa que está listo y lo entrega con la clave del cliente. Comparte los 3 intentos del repartidor y el desbloqueo del administrador.
+- Si nadie pasa en 60 minutos desde que está listo, el negocio lo reporta. El administrador elige: causa del cliente (no se le devuelve y Pedimo conserva $35) o causa sin aclarar (se devuelven $305 y Pedimo absorbe $270). El negocio cobra en los dos casos; si la culpa fue suya, se le registra un reclamo.
+- No se puede programar la hora de recoger: es lo antes posible, con el negocio abierto.
+- Otra persona: el repartidor ve el nombre y el teléfono de quien recibe después de tomar el pedido. El negocio no los ve. El cliente conserva la clave, y la pantalla le recuerda compartirla.
 
 ## Pendientes antes del piloto
 
 - **Antes de encender Mercado Pago:** que los repartidores acepten por escrito el descuento de productos por una falla suya, y que un abogado revise ese texto y el aviso de no devolución que ve el cliente al pagar con tarjeta. Mientras no esté, usar "Accidente o causa sin aclarar" en lugar de "Falla del repartidor".
 - Probar con una cuenta de prueba de Mercado Pago: pago, rechazo, otra tarjeta y devolución. Hasta ahora solo se ha probado simulado.
+- Al encender Mercado Pago se puede recoger en el local y pedir para otra persona: que el abogado revise también el aviso de no devolución a quien no pasa por su pedido, y el uso de los datos de quien recibe.
 
 - Tiempo real: en el hosting, usar un solo proceso de Node y comprobar que el proxy no retiene la respuesta ni corta conexiones con menos de 25 s de inactividad. Probarlo también en la app de Android.
 - Avisos: copiar la clave de Firebase al servidor publicado y probarlos en los teléfonos de los repartidores, sobre todo Xiaomi, Huawei y Oppo.

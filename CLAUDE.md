@@ -17,12 +17,21 @@ Fuente de verdad: docs/Pedimo_Requerimientos.docx. Consulta solo la sección nec
 - Comisión del negocio, de cualquier giro: 10% del monto de los productos, se paga en corte semanal (domingo, plazo martes).
 - Comisión de envío de la plataforma: 10% de la tarifa. Repartidor recibe 90%, mínimo $15.
 - Pedido de la app: suma una cuota de servicio fija para Pedimo ($5, se cambia en Reglas) y una propina opcional, completa para el repartidor. Los que registra el negocio no llevan ninguna.
+- Entrega prioritaria: opcional, solo en la app. $10 que se cambian en Reglas (en 0 no se ofrece), completos para el repartidor. El pedido sale primero en la lista.
+- Cupones: los crea el administrador y los paga Pedimo, solo en la app y uno por pedido. Descuentan productos y envío, o solo el envío; nunca cuota, propina ni prioridad. El negocio y el repartidor cobran completo: en efectivo, Pedimo se lo abona al repartidor en su cuenta. Cancelado o rechazado, el uso se devuelve.
+- Pedido programado: solo en la app y solo para el mismo día, cada media hora, con una hora de anticipación y dentro del horario del negocio. Se puede pedir con el negocio cerrado: sus 10 minutos para responder cuentan desde que abre. Se ofrece a los repartidores 45 minutos antes; ahí empiezan sus plazos. El cliente lo cancela gratis hasta ese momento.
+- Recoger en el local: solo en la app, con tarjeta y si el negocio lo activa en Tienda. Sin envío, propina, prioridad ni hora programada; lleva cuota de servicio y la misma comisión del negocio. El negocio avisa que está listo y lo entrega con la clave. Si nadie llega en 60 minutos, lo reporta y el administrador decide la causa; el negocio cobra igual.
+- Lo recibe otra persona: solo a domicilio y con tarjeta. El repartidor ve su nombre y teléfono; la clave y el chat son de quien lo pidió.
 - Pedido mínimo: lo fija cada negocio en Tienda. Solo cuenta productos, a su precio sin descuento, y solo aplica en la app.
 - Promociones: las crea y las paga el negocio, de 5 a 70%, solo en la app. No se acumulan: gana la mayor. La comisión se calcula sobre el precio con descuento.
+- Opciones por producto: las define el negocio en Menú, solo para la app. Su cargo extra es parte del precio del producto (comisión, mínimo y capital), pero la promoción no lo descuenta.
 - Máximo 2 pedidos simultáneos por repartidor, sin rebasar su capital ($500 por defecto). Tarjeta y pago anticipado no usan capital.
-- Pedido que nadie acepta: si el negocio no responde en 10 minutos se rechaza, y con 2 seguidos se cierra su tienda en la app. Si ningún repartidor lo toma, se avisa a los 5 minutos y, si es de la app, se cancela sin costo a los 20. No se asigna a la fuerza. Los 10 y los 20 se cambian en Reglas.
+- Pedido que nadie acepta: si el negocio no responde en 10 minutos se rechaza, y con 2 seguidos se cierra su tienda en la app. Si ningún repartidor lo toma, se avisa a los 5 minutos y, si es de la app, se cancela sin costo a los 20. No se asigna a la fuerza. Si un repartidor lo suelta antes de recogerlo, regresa a la lista y los plazos empiezan otra vez. Los 10 y los 20 se cambian en Reglas.
 - Cliente nuevo de la app (menos de 2 pedidos entregados): máximo $300 en productos en efectivo y un pedido en efectivo a la vez. Se configura en el panel, en Reglas.
 - Cliente de la app que no paga en efectivo: queda bloqueado hasta que el administrador lo desbloquea.
+- Reporte del cliente: desde un pedido suyo, con hasta 3 fotos. El administrador responde y el dinero se resuelve aparte. Las fotos se borran 30 días después de resolverlo.
+- Calificaciones: el cliente califica negocio y repartidor una vez, hasta 7 días después de la entrega. Solo es público el promedio del negocio, desde 5; lo demás lo ve el administrador.
+- Chat del cliente con su repartidor: solo pedidos de la app, desde que lo toma hasta que termina. Si otro repartidor toma el pedido, no lee lo anterior. El administrador lo lee solo si hay un reporte. Se borra a los 30 días.
 - Repartidor: 18 años cumplidos. En motocicleta, licencia y seguro vigentes; en bicicleta no se piden.
 
 ## Reglas técnicas

@@ -10,19 +10,25 @@ const { calcularCierreDia } = require("../calculos/cierre");
 const { validarPunto } = require("../calculos/distancia");
 const { estadoLlegada } = require("../calculos/llegada");
 const { avisarCliente } = require("../avisos/avisarCliente");
+const { pedidoNegocio } = require("../avisos/destinos");
+const { avisarPedidoNuevo } = require("../avisos/pedidoNuevo");
 const { aCentavos, aPesos } = require("../calculos/dinero");
 const { montosPedido } = require("../calculos/montosPedido");
+const { contarSinLeer } = require("../chat");
 const { sinSecretos } = require("../claveEntrega");
 const { capitalRequerido, leerCapital } = require("../capitalRepartidor");
 const { leerCuenta } = require("../cuentaRepartidor");
 const { ErrorEntrada } = require("../entrada");
+const { YA_OFRECIDO } = require("../programados");
 const { encolarMensaje } = require("../mensajes/cola");
 const { ERROR_NO_DISPONIBLE, estaDisponible, exigirDisponible, registrarDisponibilidad } = require("./disponibilidadRepartidor");
 const { exigirPerfil, registrarPerfil } = require("./perfilRepartidor");
+const { registrarChat } = require("./chat");
 const { registrarSoporte } = require("./soporte");
 
 // Regla de negocio: máximo 2 pedidos simultáneos por repartidor.
-const ESTADOS_SINCRONIZABLES = ["RECOGIDO", "ENTREGADO", "CANCELADO"];
+// PENDIENTE: suelta el pedido antes de recogerlo.
+const ESTADOS_SINCRONIZABLES = ["RECOGIDO", "ENTREGADO", "CANCELADO", "PENDIENTE"];
 const MAX_CAMBIOS_POR_LOTE = 100;
 
 const INCLUIR_RESTAURANTE = { restaurante: { select: { id: true, nombre: true, direccion: true, contacto: true } } };
@@ -36,12 +42,14 @@ function fechaISO(fecha) {
  * Pedido asignado, para el repartidor dueño. Lista blanca de campos:
  * nunca incluye claveEntrega, tokenCliente, intentosClave ni la comisión del restaurante.
  */
-/** De los pedidos de la app: cómo pagó, notas y el punto exacto de entrega. */
+/** De los pedidos de la app: cómo pagó, notas, el punto exacto de entrega y quién lo recibe si no es quien lo pidió. */
 function datosApp(p) {
   return {
     origen: p.origen,
     metodoPago: p.metodoPago,
     notas: p.notas ?? null,
+    receptor: p.receptorNombre == null ? null : { nombre: p.receptorNombre, telefono: p.receptorTelefono },
+    programadoPara: p.programadoPara?.toISOString() ?? null,
     destino: p.destinoLatitud == null ? null : { latitud: Number(p.destinoLatitud), longitud: Number(p.destinoLongitud) },
   };
 }
@@ -77,12 +85,13 @@ function presentarDisponible(p, capitalCentavos) {
     distanciaKm: p.distanciaKm.toFixed(2),
     pagadoAnticipado: p.pagadoAnticipado,
     metodoPago: p.metodoPago,
+    programadoPara: p.programadoPara?.toISOString() ?? null,
     alcanzaCapital: capitalRequerido(p) <= capitalCentavos,
     ...montosPedido(p),
   };
 }
 
-/** Versión del servidor para un cambio rechazado. Si el pedido no es de este repartidor, solo id y estado. */
+/** Cómo quedó el pedido después de un cambio. Si no es de este repartidor, solo id y estado. */
 function versionServidor(pedido, repartidorId) {
   return pedido.repartidorId === repartidorId ? presentarPedido(pedido) : { id: pedido.id, estado: pedido.estado };
 }
@@ -145,11 +154,20 @@ function crearRutasRepartidor(prisma, { ahora, mensajes, soloApp, tiempoReal, ub
   const router = express.Router();
   /** Push al cliente de la app. Después de responder: nunca detiene la ruta. */
   const avisar = (pedido, momento) => avisarCliente(prisma, enviarAviso, pedido, momento, { ahora: ahora(), avisarCuenta });
+  /** Un repartidor lo soltó: se ofrece a los demás, y el negocio y el cliente saben que se busca otro. */
+  async function avisarSoltado(pedido, repartidorId) {
+    avisar(pedido, "SOLTADO");
+    if (!enviarAviso) return;
+    const { nombre } = await prisma.restaurante.findUnique({ where: { id: pedido.restauranteId }, select: { nombre: true } });
+    avisarPedidoNuevo(prisma, enviarAviso, { pedido, negocio: nombre, ahora: ahora(), titulo: "Pedido sin repartidor", excepto: repartidorId });
+    avisarCuenta(prisma, enviarAviso, { restauranteId: pedido.restauranteId }, { titulo: `El pedido ${pedido.id} busca otro repartidor`, texto: "El que lo tomó no pudo ir. Ya les avisamos a los demás", ...pedidoNegocio(pedido.id) }, { ahora: ahora() });
+  }
   router.use(identificarRepartidor(prisma, { ahora }));
   registrarPerfil(router, prisma);
   registrarAvisos(router, prisma);
   registrarDisponibilidad(router, prisma, { ahora, soloApp });
   registrarSoporte(router, prisma, { ahora, leerDueno: (req) => ({ repartidorId: req.repartidor.id }) });
+  registrarChat(router, prisma, { ahora, tiempoReal, enviarAviso, avisarCuenta, autor: "REPARTIDOR", leerDueno: (req) => ({ repartidorId: req.repartidor.id }) });
 
   router.get("/eventos", (req, res) => tiempoReal.conectar(res, [`repartidor:${req.repartidor.id}`, "disponibles"]));
 
@@ -185,25 +203,27 @@ function crearRutasRepartidor(prisma, { ahora, mensajes, soloApp, tiempoReal, ub
     try {
       const pedidos = await prisma.pedido.findMany({
         where: { repartidorId: req.repartidor.id, estado: { in: ESTADOS_ACTIVOS } },
-        include: INCLUIR_RESTAURANTE,
+        include: { ...INCLUIR_RESTAURANTE, ...contarSinLeer(req.repartidor.id) },
         orderBy: { id: "asc" },
       });
-      res.json({ ok: true, pedidos: pedidos.map(presentarPedido), sincronizadoEn: new Date().toISOString() });
+      res.json({ ok: true, pedidos: pedidos.map((p) => ({ ...presentarPedido(p), mensajesSinLeer: p._count.chat })), sincronizadoEn: new Date().toISOString() });
     } catch (error) {
       next(error);
     }
   });
 
-  // Pedidos que nadie ha tomado.
+  // Pedidos que nadie ha tomado. Los prioritarios van primero; entre iguales, el más antiguo.
   router.get("/pedidos/disponibles", exigirApp(soloApp), exigirPerfil, exigirDisponible(ahora), async (req, res, next) => {
     try {
       const pedidos = await prisma.pedido.findMany({
-        where: { estado: "PENDIENTE", repartidorId: null },
+        where: { estado: "PENDIENTE", repartidorId: null, tipoEntrega: "ENVIO", ...YA_OFRECIDO },
         include: INCLUIR_RESTAURANTE,
         orderBy: { id: "asc" },
       });
       const { capitalCentavos } = await leerCapital(prisma, req.repartidor.id);
-      res.json({ ok: true, pedidos: pedidos.map((p) => presentarDisponible(p, capitalCentavos)) });
+      const lista = pedidos.map((p) => presentarDisponible(p, capitalCentavos));
+      const esPrioritario = (p) => p.cargoPrioridadCentavos > 0;
+      res.json({ ok: true, pedidos: [...lista.filter(esPrioritario), ...lista.filter((p) => !esPrioritario(p))] });
     } catch (error) {
       next(error);
     }
@@ -233,7 +253,7 @@ function crearRutasRepartidor(prisma, { ahora, mensajes, soloApp, tiempoReal, ub
         }
 
         const { count } = await tx.pedido.updateMany({
-          where: { id: pedidoId, estado: "PENDIENTE", repartidorId: null },
+          where: { id: pedidoId, estado: "PENDIENTE", repartidorId: null, tipoEntrega: "ENVIO", ...YA_OFRECIDO },
           data: { estado: "ASIGNADO", repartidorId },
         });
         if (count === 0) return { status: 409, cuerpo: { ok: false, error: "El pedido ya no está disponible" } };
@@ -270,6 +290,7 @@ function crearRutasRepartidor(prisma, { ahora, mensajes, soloApp, tiempoReal, ub
       const cambios = leerLote(req.body);
       const repartidorId = req.repartidor.id;
       const resultados = [];
+      const soltados = [];
       const porReembolsar = new Set(); // Pagados con tarjeta que se cancelaron en este lote
 
       for (const c of cambios) {
@@ -290,10 +311,12 @@ function crearRutasRepartidor(prisma, { ahora, mensajes, soloApp, tiempoReal, ub
               causa: c.causa,
               claveEntrega: c.claveEntrega, // se compara en el servidor; nunca se devuelve
               creadoEnCliente: c.horaTelefono,
-            })
+            }, ahora())
           );
+          const soltado = !r.repetido && r.resultado === "APLICADO" && c.a === "PENDIENTE";
+          if (soltado) soltados.push(r.pedido);
           // Una clave incorrecta se rechaza, pero cambia los intentos del pedido.
-          if (!r.repetido && (r.resultado === "APLICADO" || r.razon === RAZON_CLAVE_INCORRECTA)) tiempoReal.avisarPedido(r.pedido);
+          if (!r.repetido && (r.resultado === "APLICADO" || r.razon === RAZON_CLAVE_INCORRECTA)) tiempoReal.avisarPedido(r.pedido, { disponibles: soltado });
           if (r.resultado === "APLICADO" && r.pedido.estado === "CANCELADO" && r.pedido.metodoPago === "TARJETA") porReembolsar.add(r.pedido.id);
           if (!r.repetido && r.resultado === "APLICADO") avisar(r.pedido, r.pedido.estado);
           resultados.push({
@@ -301,7 +324,7 @@ function crearRutasRepartidor(prisma, { ahora, mensajes, soloApp, tiempoReal, ub
             resultado: r.resultado,
             repetido: r.repetido,
             ...(r.razon ? { razon: r.razon } : {}),
-            pedido: r.resultado === "APLICADO" ? presentarPedido(r.pedido) : versionServidor(r.pedido, repartidorId),
+            pedido: versionServidor(r.pedido, repartidorId), // si lo soltó, ya no ve los datos del cliente
           });
         } catch (e) {
           if (e instanceof ErrorCambioInvalido) resultados.push({ idCambio, resultado: "ERROR", error: e.message });
@@ -316,6 +339,7 @@ function crearRutasRepartidor(prisma, { ahora, mensajes, soloApp, tiempoReal, ub
         if (llevando === 0) ubicaciones.borrar(repartidorId);
       }
       res.json({ ok: true, resultados });
+      for (const p of soltados) avisarSoltado(p, repartidorId).catch((e) => console.error(`Aviso del pedido ${p.id}: ${e.name}`));
       // Los que ya había recogido esperan a que el administrador los resuelva: reembolsarPedido() no los toca.
       // Después de responder, para no detener la cola del teléfono. Si falla, lo repite reintentarReembolsos().
       if (pagos) for (const id of porReembolsar) await pagos.reembolsarPedido(id);
@@ -349,6 +373,8 @@ function crearRutasRepartidor(prisma, { ahora, mensajes, soloApp, tiempoReal, ub
             pagoRepartidorCentavos: m.pagoRepartidorCentavos,
             cuotaServicioCentavos: m.cuotaServicioCentavos,
             propinaCentavos: m.propinaCentavos,
+            cargoPrioridadCentavos: m.cargoPrioridadCentavos,
+            descuentoCuponCentavos: m.descuentoCuponCentavos,
             totalCobradoCentavos: m.totalCobrarCentavos,
             pagadoConTarjeta: p.metodoPago === "TARJETA",
           };
@@ -361,6 +387,9 @@ function crearRutasRepartidor(prisma, { ahora, mensajes, soloApp, tiempoReal, ub
         efectivoAEntregar: formatoMonto(cierre.efectivoAEntregarCentavos),
         ganancias: formatoMonto(cierre.gananciasCentavos),
         propinas: formatoMonto(pedidos.reduce((total, p) => total + aCentavos(p.propina), 0)), // ya incluidas en ganancias
+        prioridad: formatoMonto(pedidos.reduce((total, p) => total + aCentavos(p.cargoPrioridad), 0)), // también
+        // Lo que cobró de menos y Pedimo le abona: ya está restado de efectivoAEntregar.
+        cupones: formatoMonto(pedidos.reduce((total, p) => total + (p.metodoPago === "EFECTIVO" ? aCentavos(p.descuentoCupon) : 0), 0)),
         totalCobrado: formatoMonto(cierre.totalCobradoCentavos),
       });
     } catch (error) {

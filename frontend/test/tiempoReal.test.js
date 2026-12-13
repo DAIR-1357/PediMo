@@ -66,7 +66,7 @@ test('envía el token en el encabezado y avisa al conectar', async (t) => {
   assert.equal(p.conexiones[0].url, '/api/x/eventos')
   assert.deepEqual(p.conexiones[0].opciones.headers, { Authorization: 'Bearer abc' })
   await p.cumplir(300)
-  assert.deepEqual(p.avisos, ['pedidos', 'disponibles'])
+  assert.deepEqual(p.avisos, ['pedidos', 'disponibles', 'chat'])
 })
 
 test('el enlace del cliente no lleva token', async (t) => {
@@ -96,7 +96,7 @@ test('sin latidos corta, reconecta y vuelve a avisar', async (t) => {
   await p.cumplir(1000)
   assert.equal(p.conexiones.length, 2)
   await p.cumplir(300)
-  assert.equal(p.avisos.length, 4)
+  assert.equal(p.avisos.length, 6)
 })
 
 test('espera más tras cada falla, también si la conexión se corta apenas abre', async (t) => {

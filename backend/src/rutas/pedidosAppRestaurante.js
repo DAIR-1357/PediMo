@@ -1,8 +1,12 @@
 // Pedidos de la app del cliente vistos por el negocio: aceptar (con tiempo de preparación) o rechazar.
-// Al aceptar, el pedido pasa a PENDIENTE y desde ahí es igual a uno registrado por el negocio.
+// Al aceptar, el pedido pasa a PENDIENTE y desde ahí es igual a uno registrado por el negocio,
+// salvo el que el cliente recoge en el negocio (rutas/recogerRestaurante.js).
 
 const { ErrorEntrada, leerId, leerTexto } = require("../entrada");
+const { pedidoCliente } = require("../avisos/destinos");
 const { avisarPedidoNuevo } = require("../avisos/pedidoNuevo");
+const { esRecoger } = require("../recoger");
+const { datosAlAceptar, estaApartado, textoHora } = require("../programados");
 
 const MINUTOS_PERMITIDOS = [5, 10, 15, 20, 30, 45, 60];
 
@@ -23,18 +27,21 @@ async function rechazarPedidoApp(tx, { pedidoId, restauranteId, motivo, usuario 
 /** El router ya debe tener identificarRestaurante. */
 function registrarPedidosApp(router, prisma, { ahora, tiempoReal, enviarAviso, pagos, avisarCuenta, presentar, incluir }) {
   const avisarCliente = (pedido, texto) =>
-    avisarCuenta(prisma, enviarAviso, { clienteId: pedido.clienteId }, { titulo: `Tu pedido de ${pedido.restaurante?.nombre ?? "Pedimo"}`, texto }, { ahora: ahora() });
+    avisarCuenta(prisma, enviarAviso, { clienteId: pedido.clienteId }, { titulo: `Tu pedido de ${pedido.restaurante?.nombre ?? "Pedimo"}`, texto, ...pedidoCliente(pedido.id) }, { ahora: ahora() });
 
+  // minutos: en cuánto estará listo. Uno programado no los usa: debe estar listo para su hora.
   router.post("/pedidos/:id/aceptar", async (req, res) => {
     const pedidoId = leerId(req.params.id, "del pedido");
     const minutos = req.body?.minutos;
-    if (!MINUTOS_PERMITIDOS.includes(minutos)) throw new ErrorEntrada(`minutos debe ser uno de ${MINUTOS_PERMITIDOS.join(", ")}`);
     const restauranteId = req.restaurante.id;
     const instante = ahora();
+    const previo = await prisma.pedido.findFirst({ where: { id: pedidoId, restauranteId }, select: { programadoPara: true } });
+    const programadoPara = previo?.programadoPara ?? null;
+    if (programadoPara === null && !MINUTOS_PERMITIDOS.includes(minutos)) throw new ErrorEntrada(`minutos debe ser uno de ${MINUTOS_PERMITIDOS.join(", ")}`);
     const pedido = await prisma.$transaction(async (tx) => {
       const { count } = await tx.pedido.updateMany({
         where: { id: pedidoId, restauranteId, estado: "POR_CONFIRMAR" },
-        data: { estado: "PENDIENTE", aceptadoEn: instante, listoEstimado: new Date(instante.getTime() + minutos * 60_000) },
+        data: { estado: "PENDIENTE", aceptadoEn: instante, ...(programadoPara ? datosAlAceptar(programadoPara, instante) : { listoEstimado: new Date(instante.getTime() + minutos * 60_000) }) },
       });
       if (count === 0) {
         const existe = await tx.pedido.findFirst({ where: { id: pedidoId, restauranteId }, select: { estado: true } });
@@ -42,14 +49,16 @@ function registrarPedidosApp(router, prisma, { ahora, tiempoReal, enviarAviso, p
         throw new ErrorEntrada("Este pedido ya no está por aceptar", 409);
       }
       await tx.auditoria.create({
-        data: { entidad: "Pedido", entidadId: String(pedidoId), accion: "ACEPTADO", valorNuevo: { minutos }, usuario: `restaurante:${restauranteId}` },
+        data: { entidad: "Pedido", entidadId: String(pedidoId), accion: "ACEPTADO", valorNuevo: programadoPara ? { programadoPara } : { minutos }, usuario: `restaurante:${restauranteId}` },
       });
       return tx.pedido.findUnique({ where: { id: pedidoId }, include: { ...incluir, restaurante: { select: { nombre: true } } } });
     });
     res.json({ ok: true, pedido: presentar(pedido) });
-    tiempoReal.avisarPedido(pedido, { disponibles: true });
-    if (enviarAviso) avisarPedidoNuevo(prisma, enviarAviso, { pedido, negocio: req.restaurante.nombre, ahora: instante });
-    avisarCliente(pedido, `El negocio aceptó tu pedido. Estará listo en unos ${minutos} minutos`);
+    // El apartado se ofrece después (src/vencimientos.js). El que recoge el cliente, nunca.
+    const ofrecido = !estaApartado(pedido) && !esRecoger(pedido);
+    tiempoReal.avisarPedido(pedido, { disponibles: ofrecido });
+    if (enviarAviso && ofrecido) avisarPedidoNuevo(prisma, enviarAviso, { pedido, negocio: req.restaurante.nombre, ahora: instante });
+    avisarCliente(pedido, programadoPara ? `El negocio aceptó tu pedido para las ${textoHora(programadoPara)}` : `El negocio aceptó tu pedido. Estará listo en unos ${minutos} minutos`);
   });
 
   router.post("/pedidos/:id/rechazar", async (req, res) => {

@@ -2,13 +2,16 @@ import { useCallback } from 'react'
 import Aviso from '../../componentes/Aviso.jsx'
 import CargosApp from '../../componentes/CargosApp.jsx'
 import MontoProductos from '../../componentes/MontoProductos.jsx'
+import Opciones from '../../componentes/Opciones.jsx'
 import Precio from '../../componentes/Precio.jsx'
 import Estado from '../../componentes/Estado.jsx'
 import Icono from '../../componentes/Icono.jsx'
+import { esRecoger } from '../../etapas.js'
 import { formatoHora, formatoPesos } from '../../formato.js'
-import { formatoDia, textoEstadoPedido, textoMetodoPago } from '../../restaurante/textos.js'
+import { formatoDia, textoEstadoDe, textoMetodoPago } from '../../restaurante/textos.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
 import FormularioMotivo from '../FormularioMotivo.jsx'
+import EntregarEnLocal from './EntregarEnLocal.jsx'
 import EstadoConsulta from './EstadoConsulta.jsx'
 import MensajeCliente from './MensajeCliente.jsx'
 import ResponderPedido from './ResponderPedido.jsx'
@@ -16,7 +19,8 @@ import ResponderPedido from './ResponderPedido.jsx'
 const EN_CURSO = ['PENDIENTE', 'ASIGNADO', 'RECOGIDO']
 const CANCELABLES = ['PENDIENTE', 'ASIGNADO'] // el servidor lo vuelve a validar
 
-function Pedido({ pedido, alCancelar, mensaje, responder }) {
+function Pedido({ pedido, alCancelar, mensaje, responder, enLocal }) {
+  const recoge = esRecoger(pedido)
   const enCurso = EN_CURSO.includes(pedido.estado)
   const entregado = pedido.estado === 'ENTREGADO'
   const cancelable = CANCELABLES.includes(pedido.estado)
@@ -33,20 +37,25 @@ function Pedido({ pedido, alCancelar, mensaje, responder }) {
           <p className="nota">Díctasela solo al cliente. El repartidor se la pide al entregar.</p>
         </section>
       )}
+      {recoge && pedido.estado === 'PENDIENTE' && <EntregarEnLocal pedido={pedido} {...enLocal} />}
       <article className="tarjeta">
         <div className="fila">
           <h2>Pedido {pedido.id}</h2>
-          <Estado valor={pedido.estado}>{textoEstadoPedido(pedido.estado)}</Estado>
+          <Estado valor={pedido.estado}>{textoEstadoDe(pedido)}</Estado>
         </div>
         {(pedido.motivoRechazo ?? pedido.motivoCancelacion) && <p>Motivo: {pedido.motivoRechazo ?? pedido.motivoCancelacion}</p>}
         <p>{formatoDia(pedido.dia)}</p>
         {deApp && <p>Pedido desde la app. Pago: {textoMetodoPago(pedido.metodoPago)}</p>}
-        {enCurso && pedido.listoEstimado && <p>Dijiste que estaría listo a las {formatoHora(pedido.listoEstimado)}</p>}
+        {pedido.programadoPara && <p><strong>Programado para entregarse a las {formatoHora(pedido.programadoPara)}</strong></p>}
+        {enCurso && pedido.listoEstimado && (
+          <p>{pedido.programadoPara ? 'Tenlo listo a las' : 'Dijiste que estaría listo a las'} {formatoHora(pedido.listoEstimado)}</p>
+        )}
+        {pedido.apartado && <p className="nota">Buscaremos repartidor 45 minutos antes de la entrega. Hasta entonces el cliente puede cancelarlo: no lo prepares todavía.</p>}
         <ul className="lista">
-          {pedido.productos.map((p) => (
-            <li key={p.productoId} className="fila">
+          {pedido.productos.map((p, i) => (
+            <li key={i} className="fila">
               <span>
-                {p.cantidad} × {p.nombre}
+                {p.cantidad} × {p.nombre} <Opciones opciones={p.opciones} />
                 {p.notas && <span className="nota nota-producto">{p.notas}</span>}
               </span>
               <span><Precio precioCentavos={p.precioUnitarioCentavos} precioListaCentavos={p.precioListaCentavos} /> c/u</span>
@@ -57,13 +66,17 @@ function Pedido({ pedido, alCancelar, mensaje, responder }) {
         <div>
           <h3>Cliente</h3>
           <p>{pedido.clienteNombre}</p>
-          <p>{pedido.clienteDireccion} ({pedido.distanciaKm} km)</p>
+          <p>{pedido.clienteDireccion}{!recoge && ` (${pedido.distanciaKm} km)`}</p>
           <p><a href={`tel:${pedido.clienteTelefono}`}>{pedido.clienteTelefono}</a></p>
         </div>
         <dl className="montos">
           <MontoProductos {...pedido} />
-          <dt>Envío</dt>
-          <dd>{formatoPesos(pedido.tarifaClienteCentavos)}</dd>
+          {!recoge && (
+            <>
+              <dt>Envío</dt>
+              <dd>{formatoPesos(pedido.tarifaClienteCentavos)}</dd>
+            </>
+          )}
           <CargosApp {...pedido} />
           <dt className="monto-principal">Total del cliente</dt>
           <dd className="monto-principal">{formatoPesos(pedido.totalClienteCentavos)}</dd>
@@ -81,14 +94,14 @@ function Pedido({ pedido, alCancelar, mensaje, responder }) {
           {cancelable ? 'Si cancelas, la' : 'La'} transferencia debe devolverse fuera del sistema.
         </Aviso>
       )}
-      {pedido.canceladoCobrado && <Aviso tipo="exito" role="status">El repartidor ya lo había recogido: Pedimo te lo paga en tu corte, menos tu comisión.</Aviso>}
+      {pedido.canceladoCobrado && <Aviso tipo="exito" role="status">{recoge ? 'Nadie pasó por él' : 'El repartidor ya lo había recogido'}: Pedimo te lo paga en tu corte, menos tu comisión.</Aviso>}
       {pedido.sinRepartidor && (
         <Aviso role="status">
           Ningún repartidor lo ha tomado. Seguimos buscando: si puedes, espera para prepararlo.
           {deApp ? ' Si nadie lo toma, se cancela solo.' : ' Si ya no quieres esperar, cancélalo y avísale a tu cliente.'}
         </Aviso>
       )}
-      {pedido.estado === 'POR_CONFIRMAR' && <ResponderPedido {...responder} />}
+      {pedido.estado === 'POR_CONFIRMAR' && <ResponderPedido {...responder} programadoPara={pedido.programadoPara} />}
       {conTarjeta && cancelable && <Aviso role="status">Si cancelas, se devuelve el pago al cliente.</Aviso>}
       <a className="volver" href={`#/restaurante/soporte/${pedido.id}`}><Icono nombre="soporte" />Reportar un problema</a>
       {cancelable && (
@@ -124,6 +137,24 @@ export default function DetallePedido({ api, pedidoId }) {
     },
   }
 
+  const enLocal = {
+    avisarListo: async () => {
+      await api.avisarListo(pedidoId)
+      consulta.recargar()
+    },
+    entregar: async (clave) => {
+      try {
+        await api.entregarPedido(pedidoId, clave)
+      } finally {
+        consulta.recargar() // con 3 intentos fallidos se ve que quedó bloqueada
+      }
+    },
+    noRecogido: async () => {
+      await api.reportarNoRecogido(pedidoId)
+      consulta.recargar()
+    },
+  }
+
   const mensaje = {
     recargar: consulta.recargar,
     reenviar: async () => {
@@ -140,7 +171,7 @@ export default function DetallePedido({ api, pedidoId }) {
     <>
       <a className="volver" href="#/restaurante/pedidos"><Icono nombre="volver" />Volver a los pedidos</a>
       <EstadoConsulta consulta={consulta} />
-      {consulta.datos && <Pedido pedido={consulta.datos} alCancelar={cancelar} mensaje={mensaje} responder={responder} />}
+      {consulta.datos && <Pedido pedido={consulta.datos} alCancelar={cancelar} mensaje={mensaje} responder={responder} enLocal={enLocal} />}
     </>
   )
 }

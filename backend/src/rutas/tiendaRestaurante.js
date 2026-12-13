@@ -20,6 +20,7 @@ const LECTORES = {
   // Lo decidió el negocio: deja de contar como cerrado por no responder.
   abierto: (v) => ({ ...booleano("abierto")(v), cerradoSinRespuestaEn: null }),
   recibePedidosApp: booleano("recibePedidosApp"),
+  aceptaRecoger: booleano("aceptaRecoger"),
   horario: (v) => ({ horario: leerHorario(v) }),
   tiempoPreparacionMin: (v) => {
     if (!Number.isInteger(v) || v < 5 || v > 120) throw new ErrorEntrada("El tiempo de preparación debe ser de 5 a 120 minutos");
@@ -35,7 +36,8 @@ const LECTORES = {
   },
 };
 
-function presentarTienda(r, instante) {
+/** @param conTarjeta si Pedimo cobra con tarjeta: sin ella no se ofrece recoger en el local */
+function presentarTienda(r, instante, conTarjeta) {
   return {
     abierto: r.abierto,
     cerradoSinRespuesta: !r.abierto && r.cerradoSinRespuestaEn !== null,
@@ -43,6 +45,8 @@ function presentarTienda(r, instante) {
     abre: proximaApertura(r.horario, instante),
     horario: r.horario,
     recibePedidosApp: r.recibePedidosApp,
+    aceptaRecoger: r.aceptaRecoger,
+    puedeRecoger: conTarjeta,
     tiempoPreparacionMin: r.tiempoPreparacionMin,
     pedidoMinimoCentavos: aCentavos(r.pedidoMinimo),
     categoriaId: r.categoriaId,
@@ -53,18 +57,19 @@ function presentarTienda(r, instante) {
 }
 
 /** El router ya debe tener identificarRestaurante. */
-function registrarTienda(router, prisma, { ahora }) {
+function registrarTienda(router, prisma, { ahora, conTarjeta }) {
   router.get("/tienda", async (req, res) => {
     const [r, categorias] = await Promise.all([
       prisma.restaurante.findUnique({ where: { id: req.restaurante.id } }),
       prisma.categoria.findMany({ where: { activa: true }, orderBy: [{ orden: "asc" }, { nombre: "asc" }], select: { id: true, nombre: true } }),
     ]);
-    res.json({ ok: true, tienda: presentarTienda(r, ahora()), categorias });
+    res.json({ ok: true, tienda: presentarTienda(r, ahora(), conTarjeta), categorias });
   });
 
   router.patch("/tienda", async (req, res) => {
     const restauranteId = req.restaurante.id;
     const cambios = leerCambios(req.body, LECTORES);
+    if (cambios.aceptaRecoger && !conTarjeta) throw new ErrorEntrada("Todavía no se puede: recoger en el local se paga con tarjeta, y Pedimo aún no la acepta", 409);
     const tienda = await prisma.$transaction(async (tx) => {
       await bloquearRestaurante(tx, restauranteId);
       const anterior = await tx.restaurante.findUnique({ where: { id: restauranteId } });
@@ -89,7 +94,7 @@ function registrarTienda(router, prisma, { ahora }) {
           usuario: `restaurante:${restauranteId}`,
         });
       }
-      return presentarTienda(editado, ahora());
+      return presentarTienda(editado, ahora(), conTarjeta);
     });
     res.json({ ok: true, tienda });
   });
@@ -107,7 +112,7 @@ function registrarTienda(router, prisma, { ahora }) {
       const id = base64 === null ? null : await guardarImagen(tx, base64, req.params.tipo === "logo" ? "del logo" : "de la portada");
       const editado = await tx.restaurante.update({ where: { id: restauranteId }, data: { [campo]: id } });
       await borrarSiHuerfana(tx, anterior[campo]);
-      return presentarTienda(editado, ahora());
+      return presentarTienda(editado, ahora(), conTarjeta);
     });
     res.json({ ok: true, tienda });
   });

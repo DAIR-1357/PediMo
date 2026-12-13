@@ -5,8 +5,9 @@ import Aviso from '../../componentes/Aviso.jsx'
 import CargosApp from '../../componentes/CargosApp.jsx'
 import Estado from '../../componentes/Estado.jsx'
 import Vacio from '../../componentes/Vacio.jsx'
-import { formatoPesos } from '../../formato.js'
-import { contarPedidos, textoEstadoPago, textoEstadoPedido, textoMensaje } from '../../restaurante/textos.js'
+import { esRecoger } from '../../etapas.js'
+import { formatoHora, formatoPesos } from '../../formato.js'
+import { contarPedidos, textoEstadoDe, textoEstadoPago, textoEstadoPedido, textoMensaje } from '../../restaurante/textos.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
 import ConConsulta from './ConConsulta.jsx'
 import Confirmacion from './Confirmacion.jsx'
@@ -17,18 +18,27 @@ import VerClave from './VerClave.jsx'
 const EN_CURSO = ['PENDIENTE', 'ASIGNADO', 'RECOGIDO']
 const ESTADOS_RECLAMABLES = ['ENTREGADO', 'CANCELADO', 'DEVUELTO']
 
+/** Quién lo lleva, o por qué nadie. */
+function textoReparto(p) {
+  if (esRecoger(p)) return 'El cliente pasa por él al negocio'
+  if (p.repartidor) return `Repartidor: ${p.repartidor.nombre}`
+  return p.apartado ? 'Se ofrece a los repartidores 45 minutos antes' : 'Sin repartidor'
+}
+
 function Pedido({ api, pedido: p, desbloquear, resolver }) {
   return (
     <li className="tarjeta">
       <div className="fila">
         <h2>Pedido {p.id}</h2>
-        <Estado valor={p.estado}>{textoEstadoPedido(p.estado)}</Estado>
+        <Estado valor={p.estado}>{textoEstadoDe(p)}</Estado>
       </div>
       <div>
         <p><strong>{p.restaurante.nombre}</strong></p>
-        <p>{p.repartidor ? `Repartidor: ${p.repartidor.nombre}` : 'Sin repartidor'}</p>
+        {p.programadoPara && <p>Programado para las {formatoHora(p.programadoPara)}</p>}
+        <p>{textoReparto(p)}</p>
         <p>{p.clienteNombre}, {p.clienteTelefono}</p>
-        <p>{p.clienteDireccion} ({p.distanciaKm} km)</p>
+        {p.receptor && <p>Lo recibe {p.receptor.nombre}, {p.receptor.telefono}</p>}
+        {!esRecoger(p) && <p>{p.clienteDireccion} ({p.distanciaKm} km)</p>}
       </div>
       {(p.motivoRechazo ?? p.motivoCancelacion) && <p className="nota">Motivo: {p.motivoRechazo ?? p.motivoCancelacion}</p>}
       {p.impago && <p><strong>El cliente no pagó</strong></p>}
@@ -53,10 +63,10 @@ function Pedido({ api, pedido: p, desbloquear, resolver }) {
       {p.claveBloqueada && (
         <>
           <Aviso tipo="error">Clave bloqueada tras {p.intentosClave} intentos incorrectos.</Aviso>
-          {p.estado === 'RECOGIDO' && (
+          {p.estado === (esRecoger(p) ? 'PENDIENTE' : 'RECOGIDO') && (
             <Confirmacion
               textoAbrir="Desbloquear clave"
-              pregunta="El repartidor podrá intentar de nuevo. La clave del cliente no cambia."
+              pregunta={`${esRecoger(p) ? 'El negocio' : 'El repartidor'} podrá intentar de nuevo. La clave del cliente no cambia.`}
               textoConfirmar="Confirmar desbloqueo"
               alConfirmar={() => desbloquear(p.id)}
             />

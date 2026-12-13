@@ -1,6 +1,8 @@
 // Reportes a soporte: ver y resolver. Un descuento al negocio se registra aparte, como reclamo.
 
+const { SOPORTE_CLIENTE } = require("../../avisos/destinos");
 const { ErrorEntrada, fechaISO, leerId, leerTexto } = require("../../entrada");
+const { INCLUIR_FOTOS } = require("../../fotos");
 const { presentarReporte } = require("../soporte");
 const { auditar } = require("./comun");
 
@@ -8,19 +10,31 @@ const ESTADOS = ["ABIERTO", "RESUELTO"];
 const MAX_LISTA = 200;
 
 const DUENO = { select: { id: true, nombre: true, credencial: { select: { telefonoAcceso: true } } } };
-const INCLUIR = { repartidor: DUENO, restaurante: DUENO, pedido: { select: { dia: true } } };
+const INCLUIR = {
+  repartidor: DUENO,
+  restaurante: DUENO,
+  cliente: { select: { id: true, nombre: true, telefono: true } },
+  pedido: { select: { dia: true, _count: { select: { chat: true } } } },
+  ...INCLUIR_FOTOS,
+};
+
+function presentarAutor(r) {
+  if (r.cliente) return { rol: "CLIENTE", ...r.cliente };
+  const { id, nombre, credencial } = r.repartidor ?? r.restaurante;
+  // telefono: con el que entra, siempre de 10 dígitos. Null si no tiene.
+  return { rol: r.repartidor ? "REPARTIDOR" : "RESTAURANTE", id, nombre, telefono: credencial?.telefonoAcceso ?? null };
+}
 
 function presentarParaAdmin(r) {
-  const { id, nombre, credencial } = r.repartidor ?? r.restaurante;
   return {
     ...presentarReporte(r),
     diaPedido: r.pedido ? fechaISO(r.pedido.dia) : null,
-    // telefono: con el que entra, siempre de 10 dígitos. Null si no tiene.
-    autor: { rol: r.repartidor ? "REPARTIDOR" : "RESTAURANTE", id, nombre, telefono: credencial?.telefonoAcceso ?? null },
+    autor: presentarAutor(r),
+    tieneChat: r.pedido !== null && r.pedido._count.chat > 0, // rutas/admin/chat.js
   };
 }
 
-function registrarSoporteAdmin(router, prisma, { ahora }) {
+function registrarSoporteAdmin(router, prisma, { ahora, enviarAviso, avisarCuenta }) {
   // Los abiertos, del más antiguo al más nuevo: así se atienden. Los demás, al revés.
   router.get("/soporte", async (req, res) => {
     const { estado } = req.query;
@@ -56,6 +70,10 @@ function registrarSoporteAdmin(router, prisma, { ahora }) {
       return actual;
     });
     res.json({ ok: true, reporte: presentarParaAdmin(reporte) });
+    if (reporte.clienteId !== null) {
+      const aviso = { titulo: "Respondimos tu reporte", texto: "Abre Pedimo, en Perfil, para ver la respuesta", ...SOPORTE_CLIENTE };
+      avisarCuenta(prisma, enviarAviso, { clienteId: reporte.clienteId }, aviso, { ahora: ahora() });
+    }
   });
 }
 

@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import Aviso from '../../componentes/Aviso.jsx'
 import Campo from '../../componentes/Campo.jsx'
-import ContactoSoporte from '../../componentes/ContactoSoporte.jsx'
 import Datos from '../../componentes/Datos.jsx'
 import { enlacePrivacidad } from '../../plataforma.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
@@ -60,7 +59,7 @@ export default function PerfilCliente({ api, salir }) {
         </section>
       )}
       <a className="boton boton-secundario" href="#/c/direcciones">Mis direcciones</a>
-      <ContactoSoporte />
+      <a className="boton boton-secundario" href="#/c/soporte">Ayuda y mis reportes</a>
       <a className="volver" href={enlacePrivacidad()}>Aviso de privacidad</a>
       <button type="button" className="boton boton-secundario" onClick={salir}>Cerrar sesión</button>
     </>

@@ -60,12 +60,16 @@ export function crearApiRestaurante(
   }
 
   return {
+    /** Teléfono que recibe los avisos de pedidos de la app. */
+    guardarTokenPush: async (token) => void (await pedir('/push', { token })),
     obtenerPerfil: async () => (await pedir('/perfil')).perfil,
     obtenerFoto: async ({ id }) => (await pedir(`/perfil/fotos/${id}`)).imagen,
     obtenerMenu: async () => (await pedir('/menu')).productos,
     obtenerProductos: async () => (await pedir('/productos')).productos,
     crearProducto: (datos) => pedir('/productos', datos),
     editarProducto: (id, cambios) => pedir(`/productos/${id}`, cambios, 'PATCH'),
+    /** La lista completa de grupos: lo que falte se quita. */
+    cambiarOpciones: (id, grupos) => pedir(`/productos/${id}/opciones`, { grupos }, 'PUT'),
     /** imagen: JPEG en base64; null la quita. */
     cambiarFotoProducto: async (id, imagen) => (await pedir(`/productos/${id}/imagen`, { imagen }, 'PUT', ESPERA_FOTO_MS)).producto,
     obtenerPromociones: async () => (await pedir('/promociones')).promociones,
@@ -79,6 +83,7 @@ export function crearApiRestaurante(
     editarTienda: (cambios) => pedir('/tienda', cambios, 'PATCH'),
     /** tipo: 'portada' o 'logo'. imagen: JPEG en base64; null la quita. */
     cambiarImagen: (tipo, imagen) => pedir(`/imagenes/${tipo}`, { imagen }, 'PUT', ESPERA_FOTO_MS),
+    /** Uno programado no lleva minutos. */
     aceptarPedido: (id, minutos) => pedir(`/pedidos/${id}/aceptar`, { minutos }),
     rechazarPedido: (id, motivo) => pedir(`/pedidos/${id}/rechazar`, { motivo }),
     cotizar: ({ dia, distanciaKm, productos }) => pedir('/pedidos/cotizar', { dia, distanciaKm, productos }),
@@ -87,6 +92,10 @@ export function crearApiRestaurante(
     obtenerPedido: async (id) => (await pedir(`/pedidos/${id}`)).pedido,
     reenviarMensaje: (id) => pedir(`/pedidos/${id}/reenviar`, {}),
     corregirTelefono: (id, telefono) => pedir(`/pedidos/${id}/telefono`, { telefono }),
+    // De los pedidos que el cliente recoge en el negocio.
+    avisarListo: (id) => pedir(`/pedidos/${id}/listo`, {}),
+    entregarPedido: (id, claveEntrega) => pedir(`/pedidos/${id}/entregar`, { claveEntrega }),
+    reportarNoRecogido: (id) => pedir(`/pedidos/${id}/no-recogido`, {}),
     cancelarPedido: (id, motivo) => pedir(`/pedidos/${id}/cancelar`, { motivo }),
     obtenerVentas: (dia) => pedir(`/ventas?dia=${encodeURIComponent(dia)}`),
     obtenerCorte: (semana) => pedir(`/corte?semana=${encodeURIComponent(semana)}`),

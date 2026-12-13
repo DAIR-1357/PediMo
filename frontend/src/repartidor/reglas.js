@@ -1,8 +1,10 @@
 // Reglas puras de la cola del repartidor: sin red, sin base de datos y sin fecha actual.
 // El servidor siempre decide; aquí solo se evita encolar cambios que sin duda rechazaría.
 
+import { formatoPesos } from '../formato.js'
+
 const TRANSICIONES = {
-  ASIGNADO: ['RECOGIDO', 'CANCELADO'],
+  ASIGNADO: ['RECOGIDO', 'PENDIENTE', 'CANCELADO'], // PENDIENTE: lo suelta y regresa a la lista
   RECOGIDO: ['ENTREGADO', 'CANCELADO'],
 }
 const MAX_MOTIVO = 500
@@ -45,6 +47,7 @@ export function prepararCambio(pedido, cola, { a, motivo, causa, claveEntrega })
     if (!puedeMarcarImpago({ ...pedido, estado: actual })) throw new ErrorCambio('Solo se marca que no pagó en un pedido en efectivo ya recogido')
     return { ...cancelacion, causa }
   }
+  if (a === 'PENDIENTE') return { pedidoId: pedido.id, a, motivo: validarMotivo(motivo, 'Escribe por qué no puedes llevarlo') }
   if (a === 'ENTREGADO') {
     if (pedido.claveBloqueada) throw new ErrorCambio('Clave bloqueada: avisa a la plataforma')
     const clave = String(claveEntrega ?? '').trim()
@@ -52,6 +55,18 @@ export function prepararCambio(pedido, cola, { a, motivo, causa, claveEntrega })
     return { pedidoId: pedido.id, a, claveEntrega: clave }
   }
   return { pedidoId: pedido.id, a }
+}
+
+/** De qué se compone su ganancia, además del envío. null si es solo el envío. */
+export function notaGanancia({ propinaCentavos: propina = 0, cargoPrioridadCentavos: prioridad = 0 }) {
+  const partes = [propina > 0 && `${formatoPesos(propina)} de propina`, prioridad > 0 && `${formatoPesos(prioridad)} por ser prioritario`].filter(Boolean)
+  return partes.length > 0 ? `Tu ganancia incluye ${partes.join(' y ')}.` : null
+}
+
+/** El cupón lo paga Pedimo. Con tarjeta el repartidor no cobra, así que no le afecta. */
+export function notaCupon({ descuentoCuponCentavos: cupon = 0, metodoPago }) {
+  if (cupon === 0 || metodoPago === 'TARJETA') return null
+  return `El cliente usó un cupón y te paga ${formatoPesos(cupon)} menos. Pedimo te los abona en tu cuenta.`
 }
 
 /** El cliente no pagó: solo si el repartidor iba a cobrarle, con el pedido ya recogido. */
@@ -64,6 +79,7 @@ export function accionesPermitidas(pedido) {
   return {
     recoger: siguientes.includes('RECOGIDO'),
     entregar: siguientes.includes('ENTREGADO') && !pedido.claveBloqueada,
+    soltar: siguientes.includes('PENDIENTE'),
     cancelar: siguientes.includes('CANCELADO'),
     avisarPlataforma: siguientes.length > 0 && pedido.claveBloqueada === true,
   }
@@ -88,6 +104,7 @@ export function notaPago(pedido) {
 
 /** Qué pasa si cancela, o null si no hay nada que advertir. El servidor deja por resolver los de tarjeta ya recogidos. */
 export function notaCancelar(pedido) {
+  if (pedido.estado === 'ASIGNADO') return 'Solo si el negocio está cerrado o no tiene el pedido: nadie más podrá llevarlo. Si tú no puedes ir, usa "No puedo llevarlo".'
   return pedido.metodoPago === 'TARJETA' && pedido.estado === 'RECOGIDO'
     ? 'Ya lo recogiste. Pedimo revisará qué pasó: si el cliente no lo recibió, te pagamos tu envío. Si fue por una falla tuya, se te descuentan los productos.'
     : null

@@ -7,11 +7,13 @@ const { ErrorEntrada, leerId, leerUuid } = require("../entrada");
 const { aCentavos } = require("../calculos/dinero");
 const { precioVigente, resumirPromociones } = require("../calculos/promocion");
 const { promocionesVigentes } = require("../promociones");
+const { promediosPublicos } = require("../calificaciones");
+const { INCLUIR_GRUPOS, presentarGrupos } = require("../opciones");
 const { cargarParametros } = require("../configuracion");
-const { estaAbierto, proximaApertura } = require("../horario");
+const { estaAbierto, horasParaProgramar, proximaApertura } = require("../horario");
+const { MINUTOS_TRASLADO } = require("../limites");
 const { urlImagen } = require("../imagenes");
 
-const MINUTOS_TRASLADO = 15; // Estimado fijo para el rango "25–35 min" hasta tener la distancia real
 const MAX_BUSQUEDA = 60;
 const MAX_RESULTADOS = 30;
 const SECCION_SIN_NOMBRE = "Menú";
@@ -25,8 +27,12 @@ function leerBusqueda(valor) {
   return texto === "" ? null : texto;
 }
 
-/** @param promociones Map de promocionesVigentes() */
-function presentarNegocio(r, instante, envioDesdeCentavos, promociones) {
+/**
+ * @param promociones Map de promocionesVigentes()
+ * @param promedios Map de promediosPublicos()
+ * @param conTarjeta si Pedimo cobra con tarjeta: sin ella no se ofrece recoger
+ */
+function presentarNegocio(r, instante, { envio, promociones, promedios, conTarjeta }) {
   const abierto = estaAbierto(r, instante);
   return {
     id: r.id,
@@ -36,12 +42,14 @@ function presentarNegocio(r, instante, envioDesdeCentavos, promociones) {
     logo: urlImagen(r.logoId),
     abierto,
     abre: abierto ? null : proximaApertura(r.horario, instante),
+    programable: horasParaProgramar(r, instante).length > 0, // para más tarde, hoy mismo; también cerrado
     tiempoMin: r.tiempoPreparacionMin + MINUTOS_TRASLADO,
     tiempoMax: r.tiempoPreparacionMin + MINUTOS_TRASLADO + 10,
-    envioDesdeCentavos,
+    envioDesdeCentavos: envio,
+    recoger: r.aceptaRecoger && conTarjeta, // el cliente puede pasar por su pedido
     pedidoMinimoCentavos: aCentavos(r.pedidoMinimo), // solo productos; 0: sin mínimo
     promocion: resumirPromociones(promociones.get(r.id) ?? []),
-    calificacion: null, // Se llena con las calificaciones de los clientes
+    calificacion: promedios.get(r.id) ?? null, // { promedio, cantidad }; null mientras tenga pocas
   };
 }
 
@@ -62,14 +70,14 @@ function agruparMenu(productos, promociones = []) {
   for (const p of productos) {
     const nombre = p.seccion ?? SECCION_SIN_NOMBRE;
     if (!secciones.has(nombre)) secciones.set(nombre, []);
-    secciones.get(nombre).push(presentarProducto(p, promociones));
+    secciones.get(nombre).push({ ...presentarProducto(p, promociones), grupos: presentarGrupos(p) });
   }
   return [...secciones].map(([nombre, lista]) => ({ nombre, productos: lista }));
 }
 
 const ORDEN_PRODUCTOS = [{ orden: "asc" }, { nombre: "asc" }, { id: "asc" }];
 
-function crearRutasCatalogo(prisma, { ahora }) {
+function crearRutasCatalogo(prisma, { ahora, conTarjeta = false }) {
   const router = express.Router();
 
   /** Envío más barato vigente: "Envío desde $20". Sin tarifas configuradas, null. */
@@ -108,8 +116,11 @@ function crearRutasCatalogo(prisma, { ahora }) {
       },
       include: { categoria: true },
     });
-    const [envio, promociones] = await Promise.all([envioDesde(instante), promocionesVigentes(prisma, negocios.map((r) => r.id), instante)]);
-    res.json({ ok: true, negocios: ordenar(negocios.map((r) => presentarNegocio(r, instante, envio, promociones))) });
+    const ids = negocios.map((r) => r.id);
+    const [envio, promociones, promedios] = await Promise.all([
+      envioDesde(instante), promocionesVigentes(prisma, ids, instante), promediosPublicos(prisma, ids),
+    ]);
+    res.json({ ok: true, negocios: ordenar(negocios.map((r) => presentarNegocio(r, instante, { envio, promociones, promedios, conTarjeta }))) });
   });
 
   router.get("/negocios/:id", async (req, res) => {
@@ -117,14 +128,14 @@ function crearRutasCatalogo(prisma, { ahora }) {
     const instante = ahora();
     const r = await prisma.restaurante.findFirst({
       where: { id, ...VISIBLE },
-      include: { categoria: true, productos: { where: { activo: true }, orderBy: ORDEN_PRODUCTOS } },
+      include: { categoria: true, productos: { where: { activo: true }, orderBy: ORDEN_PRODUCTOS, include: INCLUIR_GRUPOS } },
     });
     if (!r) throw new ErrorEntrada("Este negocio no está disponible", 404);
-    const promociones = await promocionesVigentes(prisma, [r.id], instante);
+    const [promociones, promedios] = await Promise.all([promocionesVigentes(prisma, [r.id], instante), promediosPublicos(prisma, [r.id])]);
     res.json({
       ok: true,
       negocio: {
-        ...presentarNegocio(r, instante, await envioDesde(instante), promociones),
+        ...presentarNegocio(r, instante, { envio: await envioDesde(instante), promociones, promedios, conTarjeta }),
         direccion: r.direccion,
         horario: r.horario,
         secciones: agruparMenu(r.productos, promociones.get(r.id)),
@@ -148,10 +159,12 @@ function crearRutasCatalogo(prisma, { ahora }) {
       envioDesde(instante),
     ]);
     const ids = new Set([...negocios.map((r) => r.id), ...productos.map((p) => p.restauranteId)]);
-    const promociones = await promocionesVigentes(prisma, [...ids], instante);
+    const [promociones, promedios] = await Promise.all([
+      promocionesVigentes(prisma, [...ids], instante), promediosPublicos(prisma, negocios.map((r) => r.id)),
+    ]);
     res.json({
       ok: true,
-      negocios: ordenar(negocios.map((r) => presentarNegocio(r, instante, envio, promociones))),
+      negocios: ordenar(negocios.map((r) => presentarNegocio(r, instante, { envio, promociones, promedios, conTarjeta }))),
       productos: productos.map((p) => ({
         ...presentarProducto(p, promociones.get(p.restauranteId) ?? []),
         negocio: { id: p.restaurante.id, nombre: p.restaurante.nombre, abierto: estaAbierto(p.restaurante, instante) },
