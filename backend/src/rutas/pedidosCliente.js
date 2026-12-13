@@ -7,7 +7,7 @@ const { ErrorEntrada, ID_MAXIMO, leerId, leerTexto } = require("../entrada");
 const { cargarParametros } = require("../configuracion");
 const { calcularPedido } = require("../calculos/pedido");
 const { calcularMontoComida } = require("../calculos/montoComida");
-const { montosPedido } = require("../calculos/montosPedido");
+const { montosPedido, totalCliente } = require("../calculos/montosPedido");
 const { metrosAKm } = require("../calculos/distancia");
 const { estadoLlegada } = require("../calculos/llegada");
 const { ErrorFueraDeCobertura } = require("../calculos/tarifas");
@@ -24,6 +24,7 @@ const { registrarAvisos } = require("./avisosRepartidor");
 const MAX_PRODUCTOS = 50;
 const MAX_CANTIDAD = 100;
 const MAX_ESPERANDO = 3; // Pedidos por pagar o por confirmar a la vez
+const MAX_PROPINA_CENTAVOS = 20_000; // $200
 const MONTO_MAXIMO_CENTAVOS = 9_999_999_999;
 const ESTADOS_ESPERANDO = ["PAGO_PENDIENTE", "POR_CONFIRMAR"];
 const CUENTA_BLOQUEADA = "Tu cuenta tiene un pedido sin pagar. Escríbenos a soporte para volver a pedir";
@@ -51,6 +52,12 @@ function leerOpcional(valor, nombre, maximo) {
 
 function leerEntero(valor, nombre) {
   if (!Number.isInteger(valor) || valor <= 0 || valor > ID_MAXIMO) throw new ErrorEntrada(`${nombre} no es válido`);
+  return valor;
+}
+
+/** Opcional. Es completa para el repartidor. */
+function leerPropina(valor = 0) {
+  if (!Number.isInteger(valor) || valor < 0 || valor > MAX_PROPINA_CENTAVOS) throw new ErrorEntrada("La propina debe ser de $0 a $200");
   return valor;
 }
 
@@ -116,7 +123,9 @@ function presentarPedidoCliente(p, porLlegar = null) {
     })),
     montoComidaCentavos: montos.montoComidaCentavos,
     tarifaClienteCentavos: montos.tarifaClienteCentavos,
-    totalCentavos: montos.montoComidaCentavos + montos.tarifaClienteCentavos,
+    cuotaServicioCentavos: montos.cuotaServicioCentavos,
+    propinaCentavos: montos.propinaCentavos,
+    totalCentavos: montos.totalClienteCentavos,
     porLlegar,
     ...(ESTADOS_EN_CURSO.includes(p.estado) ? { claveEntrega: p.claveEntrega } : {}),
   };
@@ -182,22 +191,34 @@ function registrarPedidosCliente(router, prisma, { ahora, rutas, pagos = null, t
       }
       throw error;
     }
-    return { restaurante, direccion, productos, montos, distanciaKm, parametros, abierto: estaAbierto(restaurante, instante) };
+    const cuotaServicioCentavos = aCentavos(parametros.cuotaServicio);
+    const faltaMinimoCentavos = Math.max(0, aCentavos(restaurante.pedidoMinimo) - montoCentavos);
+    return { restaurante, direccion, productos, montos, cuotaServicioCentavos, faltaMinimoCentavos, distanciaKm, parametros, abierto: estaAbierto(restaurante, instante) };
   }
+
+  const totalDe = ({ montos, cuotaServicioCentavos }, propinaCentavos) =>
+    totalCliente({ montoComidaCentavos: montos.montoComida, tarifaClienteCentavos: montos.tarifaCliente, cuotaServicioCentavos, propinaCentavos });
 
   /** Por qué no puede pagar en efectivo, o null. En la transacción del pedido se vuelve a revisar. */
   const sinEfectivo = (cliente, clienteId, { montos, parametros }) =>
     motivoSinEfectivo(cliente, { clienteId, montoComidaCentavos: montos.montoComida, parametros });
 
-  const presentarCotizacion = ({ montos, distanciaKm, abierto }, motivo) => ({
-    abierto,
-    distanciaKm,
-    montoComidaCentavos: montos.montoComida,
-    tarifaClienteCentavos: montos.tarifaCliente,
-    totalCentavos: montos.totalCliente,
-    tarjetaDisponible: pagos !== null,
-    motivoSinEfectivo: motivo,
-  });
+  /** Sin propina: la elige el cliente y la app la suma. Al pedir se revisa el total que vio. */
+  const presentarCotizacion = (cotizacion, motivo) => {
+    const { montos, distanciaKm, abierto, cuotaServicioCentavos, faltaMinimoCentavos } = cotizacion;
+    return {
+      abierto,
+      distanciaKm,
+      montoComidaCentavos: montos.montoComida,
+      tarifaClienteCentavos: montos.tarifaCliente,
+      cuotaServicioCentavos,
+      totalCentavos: totalDe(cotizacion, 0),
+      maxPropinaCentavos: MAX_PROPINA_CENTAVOS,
+      faltaMinimoCentavos,
+      tarjetaDisponible: pagos !== null,
+      motivoSinEfectivo: motivo,
+    };
+  };
 
   registrarAvisos(router, prisma);
 
@@ -213,6 +234,7 @@ function registrarPedidosCliente(router, prisma, { ahora, rutas, pagos = null, t
     const solicitud = leerSolicitud(c);
     const idRegistro = leerTexto(c.idRegistro, "idRegistro", 100);
     const notas = leerOpcional(c.notas, "las notas", 300);
+    const propinaCentavos = leerPropina(c.propinaCentavos);
     const metodoPago = c.metodoPago ?? "EFECTIVO";
     if (!METODOS.includes(metodoPago)) throw new ErrorEntrada("El método de pago debe ser efectivo o tarjeta");
     if (metodoPago === "TARJETA" && !pagos) throw new ErrorEntrada("Por ahora solo aceptamos efectivo", 409);
@@ -225,7 +247,16 @@ function registrarPedidosCliente(router, prisma, { ahora, rutas, pagos = null, t
     const instante = ahora();
     const cotizacion = await cotizar(cliente.id, solicitud, instante);
     if (!cotizacion.abierto) throw new ErrorEntrada("El negocio ya cerró. Intenta más tarde", 409);
-    const { restaurante, direccion, productos, montos, distanciaKm } = cotizacion;
+    const { restaurante, direccion, productos, montos, distanciaKm, cuotaServicioCentavos, faltaMinimoCentavos } = cotizacion;
+    if (faltaMinimoCentavos > 0) {
+      throw new ErrorEntrada(`El pedido mínimo de este negocio es de $${aPesos(aCentavos(restaurante.pedidoMinimo))} en productos. Te faltan $${aPesos(faltaMinimoCentavos)}`, 409);
+    }
+    // Cambió un precio, el envío o la cuota después de que lo vio: se le muestra el nuevo antes de cobrarle.
+    // Las versiones anteriores de la app no mandan el total.
+    const total = totalDe(cotizacion, propinaCentavos);
+    if (c.totalCentavos !== undefined && c.totalCentavos !== total) {
+      throw new ErrorEntrada(`El total cambió: ahora es de $${aPesos(total)}. Revísalo y vuelve a pedir`, 409);
+    }
 
     let pedido;
     try {
@@ -259,6 +290,8 @@ function registrarPedidosCliente(router, prisma, { ahora, rutas, pagos = null, t
             pagoRepartidor: aPesos(montos.pagoRepartidor),
             comisionEnvio: aPesos(montos.comisionEnvio),
             comisionRestaurante: aPesos(montos.comisionRestaurante),
+            cuotaServicio: aPesos(cuotaServicioCentavos),
+            propina: aPesos(propinaCentavos),
             productos: { create: productos },
           },
           include: INCLUIR_DETALLE,

@@ -431,6 +431,7 @@ describe("rutas /api/repartidor en pedimo_test", () => {
       pedidosEntregados: 1,
       efectivoAEntregar: { centavos: 300, pesos: "$3.00" },
       ganancias: { centavos: 2700, pesos: "$27.00" },
+      propinas: { centavos: 0, pesos: "$0.00" },
       totalCobrado: { centavos: 33000, pesos: "$330.00" },
     });
   });

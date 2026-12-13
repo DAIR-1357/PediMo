@@ -193,7 +193,7 @@ describe("protecciones del efectivo en pedimo_test", () => {
 
   test("el administrador cambia el tope: queda historial, aplica al siguiente pedido y conserva lo demás", async () => {
     const antes = (await admin("GET", "/parametros")).datos.parametros;
-    assert.deepEqual(antes, { minutosRespuestaNegocio: 10, pedidosParaConfianza: 2, topeEfectivoNuevoCentavos: 30000 });
+    assert.deepEqual(antes, { minutosRespuestaNegocio: 10, pedidosParaConfianza: 2, topeEfectivoNuevoCentavos: 30000, cuotaServicioCentavos: 500 });
     const r = await admin("PATCH", "/parametros", { topeEfectivoNuevoCentavos: 10000 });
     assert.deepEqual(r.datos.parametros, { ...antes, topeEfectivoNuevoCentavos: 10000 });
     assert.equal((await admin("PATCH", "/parametros", { topeEfectivoNuevoCentavos: 10000 })).status, 200);

@@ -21,6 +21,7 @@ const { CAMPOS_PEDIDO, paraResumen, consultarCorte } = require("../cortes");
 const { esLunes, lunesDelDia, razonDiaRechazado, fechaLarga } = require("../semana");
 const { calcularPedido } = require("../calculos/pedido");
 const { calcularMontoComida } = require("../calculos/montoComida");
+const { montosPedido } = require("../calculos/montosPedido");
 const { negocioCobra } = require("../calculos/cancelacion");
 const { resumirPedidos } = require("../calculos/corte");
 const { ErrorFueraDeCobertura } = require("../calculos/tarifas");
@@ -91,8 +92,7 @@ function leerRegistro(cuerpo) {
 
 /** Lista blanca de campos para el restaurante dueño. Nunca incluye claveEntrega ni tokenCliente. */
 function presentarPedido(p) {
-  const montoComidaCentavos = aCentavos(p.montoComida);
-  const tarifaClienteCentavos = aCentavos(p.tarifaCliente);
+  const montos = montosPedido(p);
   return {
     id: p.id,
     idRegistro: p.idRegistro,
@@ -113,9 +113,11 @@ function presentarPedido(p) {
     listoEstimado: p.listoEstimado?.toISOString() ?? null,
     motivoRechazo: p.motivoRechazo,
     creadoEn: p.creadoEn.toISOString(),
-    montoComidaCentavos,
-    tarifaClienteCentavos,
-    totalClienteCentavos: montoComidaCentavos + tarifaClienteCentavos,
+    montoComidaCentavos: montos.montoComidaCentavos,
+    tarifaClienteCentavos: montos.tarifaClienteCentavos,
+    cuotaServicioCentavos: montos.cuotaServicioCentavos,
+    propinaCentavos: montos.propinaCentavos,
+    totalClienteCentavos: montos.totalClienteCentavos,
     comisionRestauranteCentavos: aCentavos(p.comisionRestaurante),
     productos: p.productos.map((x) => ({
       productoId: x.productoId,

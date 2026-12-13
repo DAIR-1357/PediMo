@@ -48,6 +48,12 @@ export default function Cierre({ vista, estado, acciones }) {
             <dd className="monto-principal">{efectivo.monto}</dd>
             <dt>Tus ganancias</dt>
             <dd>{formatoPesos(visible.ganancias.centavos)}</dd>
+            {visible.propinas?.centavos > 0 && (
+              <>
+                <dt>De ellas, propinas</dt>
+                <dd>{formatoPesos(visible.propinas.centavos)}</dd>
+              </>
+            )}
             <dt>Total cobrado a clientes</dt>
             <dd>{formatoPesos(visible.totalCobrado.centavos)}</dd>
           </dl>

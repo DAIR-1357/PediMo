@@ -3,6 +3,7 @@
 // por el total exacto. Lo que diga la app o la URL de regreso no cuenta.
 
 const { aCentavos, aPesos } = require("../calculos/dinero");
+const { montosPedido } = require("../calculos/montosPedido");
 const { crearMercadoPago } = require("./mercadoPago");
 const { crearSimulado } = require("./simulado");
 
@@ -31,7 +32,7 @@ function crearPagos(config, prisma, { procesador = null, alAprobar = () => {}, r
     }
   }
 
-  const totalDe = (pedido) => aCentavos(pedido.montoComida) + aCentavos(pedido.tarifaCliente);
+  const totalDe = (pedido) => montosPedido(pedido).totalClienteCentavos;
 
   return {
     modo: config.modo,

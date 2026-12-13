@@ -6,6 +6,7 @@ import {
   MAX_CANTIDAD, paraServidor, subtotalCentavos,
 } from '../../src/cliente/carrito.js'
 import { guardarPago, leerPago } from '../../src/cliente/pago.js'
+import { leerPropina, OTRA, SIN_PROPINA } from '../../src/cliente/propina.js'
 import { guardarSesion, leerSesion } from '../../src/sesion.js'
 
 const FONDA = { id: 1, nombre: 'Fonda' }
@@ -101,4 +102,12 @@ test('api del cliente: un 401 vence la sesión y avisa; nunca usa la de otro', a
   await assert.rejects(crearApiCliente(5, opciones).obtenerPerfil(), { tipo: 'ACCESO' })
   assert.deepEqual(leerSesion('cliente', a), { id: 5, token: null })
   assert.equal(avisos, 2)
+})
+
+test('propina: nada por defecto, centavos exactos y tope', () => {
+  assert.deepEqual(leerPropina(SIN_PROPINA, 20000), { centavos: 0 })
+  assert.deepEqual(leerPropina({ opcion: 1000, texto: '99' }, 20000), { centavos: 1000 })
+  assert.deepEqual(leerPropina({ opcion: OTRA, texto: '15.50' }, 20000), { centavos: 1550 })
+  assert.match(leerPropina({ opcion: OTRA, texto: '200.01' }, 20000).error, /hasta \$200\.00/)
+  for (const texto of ['', 'x', '-5']) assert.ok(leerPropina({ opcion: OTRA, texto }, 20000).error)
 })

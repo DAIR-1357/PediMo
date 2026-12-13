@@ -7,6 +7,7 @@ const { aCentavos, aPesos } = require("../../calculos/dinero");
 const { auditar, bloquearRecurso, leerCambios } = require("./comun");
 
 const MAX_TOPE_CENTAVOS = 1_000_000; // $10,000
+const MAX_CUOTA_CENTAVOS = 5_000; // $50
 
 const entero = (campo, minimo, maximo, mensaje) => (v) => {
   if (!Number.isInteger(v) || v < minimo || v > maximo) throw new ErrorEntrada(mensaje);
@@ -20,12 +21,17 @@ const LECTORES = {
     if (!Number.isInteger(v) || v < 0 || v > MAX_TOPE_CENTAVOS) throw new ErrorEntrada("El tope en efectivo debe ser de $0 a $10,000");
     return { topeEfectivoNuevo: aPesos(v) };
   },
+  cuotaServicioCentavos: (v) => {
+    if (!Number.isInteger(v) || v < 0 || v > MAX_CUOTA_CENTAVOS) throw new ErrorEntrada("La cuota de servicio debe ser de $0 a $50");
+    return { cuotaServicio: aPesos(v) };
+  },
 };
 
 const presentar = (p) => ({
   minutosRespuestaNegocio: p.minutosRespuestaNegocio,
   pedidosParaConfianza: p.pedidosParaConfianza,
   topeEfectivoNuevoCentavos: aCentavos(p.topeEfectivoNuevo),
+  cuotaServicioCentavos: aCentavos(p.cuotaServicio),
 });
 
 async function leerVigentes(cliente) {

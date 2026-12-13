@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { centavosAPesos, pesosACentavos } from '../../admin/montos.js'
 import Aviso from '../../componentes/Aviso.jsx'
 import Campo from '../../componentes/Campo.jsx'
 import Estado from '../../componentes/Estado.jsx'
@@ -51,10 +52,11 @@ function Detalles({ tienda: t, categorias, guardar }) {
 
   function alEnviar(evento) {
     evento.preventDefault()
-    const { categoria, minutos } = Object.fromEntries(new FormData(evento.currentTarget))
+    const { categoria, minutos, minimo } = Object.fromEntries(new FormData(evento.currentTarget))
     ejecutar(async () => {
       if (!/^\d{1,3}$/.test(minutos.trim())) throw new Error('Escribe los minutos de preparación, por ejemplo 20')
-      await guardar({ categoriaId: categoria === '' ? null : Number(categoria), tiempoPreparacionMin: Number(minutos) })
+      const pedidoMinimoCentavos = pesosACentavos(minimo, 'el pedido mínimo')
+      await guardar({ pedidoMinimoCentavos, categoriaId: categoria === '' ? null : Number(categoria), tiempoPreparacionMin: Number(minutos) })
     })
   }
 
@@ -70,6 +72,10 @@ function Detalles({ tienda: t, categorias, guardar }) {
       <Campo
         id="minutos-tienda" name="minutos" etiqueta="Minutos de preparación" ayuda="De 5 a 120. El cliente ve este tiempo más el traslado."
         inputMode="numeric" autoComplete="off" defaultValue={t.tiempoPreparacionMin}
+      />
+      <Campo
+        id="minimo-tienda" name="minimo" etiqueta="Pedido mínimo ($)" ayuda="Solo productos, en la app. Con 0 no hay mínimo."
+        inputMode="decimal" autoComplete="off" defaultValue={centavosAPesos(t.pedidoMinimoCentavos)}
       />
       {error && <Aviso tipo="error" role="alert">{error}</Aviso>}
       <Boton tipo="submit" disabled={ocupado}>{ocupado ? 'Guardando…' : 'Guardar datos'}</Boton>
@@ -96,7 +102,7 @@ export default function Tienda({ api }) {
         <>
           <div role="status">{guardado && <Aviso tipo="exito">Cambios guardados.</Aviso>}</div>
           <Situacion tienda={tienda} guardar={guardar} />
-          <Detalles key={`${tienda.categoriaId}-${tienda.tiempoPreparacionMin}`} tienda={tienda} categorias={categorias} guardar={guardar} />
+          <Detalles key={`${tienda.categoriaId}-${tienda.tiempoPreparacionMin}-${tienda.pedidoMinimoCentavos}`} tienda={tienda} categorias={categorias} guardar={guardar} />
           <Horario key={JSON.stringify(tienda.horario)} inicial={tienda.horario} guardar={(horario) => guardar({ horario })} />
           <section className="tarjeta" aria-labelledby="titulo-fotos">
             <h2 id="titulo-fotos">Fotos</h2>

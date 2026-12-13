@@ -36,6 +36,7 @@ function presentarNegocio(r, instante, envioDesdeCentavos) {
     tiempoMin: r.tiempoPreparacionMin + MINUTOS_TRASLADO,
     tiempoMax: r.tiempoPreparacionMin + MINUTOS_TRASLADO + 10,
     envioDesdeCentavos,
+    pedidoMinimoCentavos: aCentavos(r.pedidoMinimo), // solo productos; 0: sin mínimo
     calificacion: null, // Se llena con las calificaciones de los clientes
   };
 }

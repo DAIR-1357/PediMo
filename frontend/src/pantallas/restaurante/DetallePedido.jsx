@@ -1,5 +1,6 @@
 import { useCallback } from 'react'
 import Aviso from '../../componentes/Aviso.jsx'
+import CargosApp from '../../componentes/CargosApp.jsx'
 import Estado from '../../componentes/Estado.jsx'
 import Icono from '../../componentes/Icono.jsx'
 import { formatoHora, formatoPesos } from '../../formato.js'
@@ -62,6 +63,7 @@ function Pedido({ pedido, alCancelar, mensaje, responder }) {
           <dd>{formatoPesos(pedido.montoComidaCentavos)}</dd>
           <dt>Envío</dt>
           <dd>{formatoPesos(pedido.tarifaClienteCentavos)}</dd>
+          <CargosApp {...pedido} />
           <dt className="monto-principal">Total del cliente</dt>
           <dd className="monto-principal">{formatoPesos(pedido.totalClienteCentavos)}</dd>
           {/* Un pedido cancelado no genera comisión, salvo que Pedimo lo pague igual. */}

@@ -3,11 +3,12 @@ import FotoCatalogo from '../../componentes/FotoCatalogo.jsx'
 import { formatoPesos } from '../../formato.js'
 import { textoApertura } from '../../restaurante/horario.js'
 
-/** "25–35 min · Envío desde $20.00" */
+/** "25–35 min · Envío desde $20.00 · Mínimo $100.00" */
 export function Condiciones({ negocio: n }) {
   return (
     <p className="nota">
       {n.tiempoMin}–{n.tiempoMax} min{n.envioDesdeCentavos !== null && ` · Envío desde ${formatoPesos(n.envioDesdeCentavos)}`}
+      {n.pedidoMinimoCentavos > 0 && ` · Mínimo ${formatoPesos(n.pedidoMinimoCentavos)}`}
     </p>
   )
 }

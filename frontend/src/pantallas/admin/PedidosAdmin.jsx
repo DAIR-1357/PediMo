@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react'
 import { textoCausa } from '../../admin/cancelaciones.js'
 import { diaLocal } from '../../cierre.js'
 import Aviso from '../../componentes/Aviso.jsx'
+import CargosApp from '../../componentes/CargosApp.jsx'
 import Estado from '../../componentes/Estado.jsx'
 import Vacio from '../../componentes/Vacio.jsx'
 import { formatoPesos } from '../../formato.js'
@@ -44,6 +45,7 @@ function Pedido({ api, pedido: p, desbloquear, resolver }) {
         <dd>{formatoPesos(p.montoComidaCentavos)}</dd>
         <dt>Envío</dt>
         <dd>{formatoPesos(p.tarifaClienteCentavos)}</dd>
+        <CargosApp {...p} />
         <dt>Total del cliente</dt>
         <dd>{formatoPesos(p.totalClienteCentavos)}</dd>
       </dl>

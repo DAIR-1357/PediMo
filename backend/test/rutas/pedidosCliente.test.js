@@ -80,7 +80,8 @@ describe("pedidos de la app del cliente en pedimo_test", () => {
     const r = await comoAna("/cotizar", { cuerpo: { ...carrito(), productos: [{ productoId: taco.id, cantidad: 2, precioCentavos: 1 }, { productoId: agua.id, cantidad: 1 }] } });
     assert.equal(r.status, 200, r.texto);
     assert.deepEqual(r.datos.cotizacion, {
-      abierto: true, distanciaKm: "1.45", montoComidaCentavos: 30000, tarifaClienteCentavos: 2500, totalCentavos: 32500, tarjetaDisponible: false,
+      abierto: true, distanciaKm: "1.45", montoComidaCentavos: 30000, tarifaClienteCentavos: 2500, cuotaServicioCentavos: 500, totalCentavos: 33000,
+      maxPropinaCentavos: 20000, faltaMinimoCentavos: 0, tarjetaDisponible: false,
       motivoSinEfectivo: null,
     });
   });
@@ -91,7 +92,7 @@ describe("pedidos de la app del cliente en pedimo_test", () => {
     const { pedido } = creado.datos;
     assert.equal(pedido.estado, "POR_CONFIRMAR");
     assert.equal(pedido.metodoPago, "EFECTIVO");
-    assert.equal(pedido.totalCentavos, 32500);
+    assert.equal(pedido.totalCentavos, 33000);
     assert.equal(pedido.claveEntrega, undefined, "la clave aparece hasta que el negocio acepta");
     assert.deepEqual(pedido.productos.map((p) => [p.nombre, p.cantidad, p.notas]), [["Taco", 2, "Sin cebolla"], ["Agua", 1, null]]);
     assert.equal(pedido.destino.direccion, "Calle 5. Portón verde");

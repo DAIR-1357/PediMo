@@ -43,6 +43,8 @@ export default function Reportes({ api }) {
               <dd>{formatoPesos(r.comisionesRestauranteCentavos)}</dd>
               <dt>Comisiones de envío</dt>
               <dd>{formatoPesos(r.comisionesEnvioCentavos)}</dd>
+              <dt>Cuotas de servicio</dt>
+              <dd>{formatoPesos(r.cuotasServicioCentavos)}</dd>
               <dt>Reclamos aprobados ({r.reclamosAprobados})</dt>
               <dd>{formatoPesos(-r.reclamosAprobadosCentavos)}</dd>
               {r.perdidasCancelacionCentavos > 0 && (
@@ -63,7 +65,7 @@ export default function Reportes({ api }) {
               <dd>{formatoPesos(r.utilidadCentavos)}</dd>
             </dl>
             <p className="nota">Los reclamos cuentan por su día de creación, aunque se descuenten en un corte posterior.</p>
-            <p className="nota">Las ventas son solo los productos de los pedidos entregados, sin el envío. La utilidad no incluye gastos.</p>
+            <p className="nota">Las ventas son solo los productos de los pedidos entregados, sin envío, cuota ni propina. La utilidad no incluye gastos.</p>
           </section>
         )}
       </ConConsulta>

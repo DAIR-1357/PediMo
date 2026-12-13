@@ -36,6 +36,8 @@ const montosCancelacion = (p) => ({
   comisionCentavos: aCentavos(p.comisionRestaurante),
   tarifaClienteCentavos: aCentavos(p.tarifaCliente),
   pagoRepartidorCentavos: aCentavos(p.pagoRepartidor),
+  cuotaServicioCentavos: aCentavos(p.cuotaServicio),
+  propinaCentavos: aCentavos(p.propina),
 });
 
 /** Pedido en el formato de calculos/reporte.js. */
@@ -51,6 +53,8 @@ function paraCuenta(p) {
     tarifaClienteCentavos: aCentavos(p.tarifaCliente),
     pagoRepartidorCentavos: aCentavos(p.pagoRepartidor),
     comisionEnvioCentavos: aCentavos(p.comisionEnvio),
+    cuotaServicioCentavos: aCentavos(p.cuotaServicio),
+    propinaCentavos: aCentavos(p.propina),
     descuentoCentavos: p.causaCancelacion === null ? 0 : presentarCancelacion(p).descuentoCentavos,
   };
 }
@@ -76,6 +80,8 @@ async function leerCuenta(cliente, repartidorId, instante) {
       tarifaCliente: true,
       pagoRepartidor: true,
       comisionEnvio: true,
+      cuotaServicio: true,
+      propina: true,
       comisionRestaurante: true,
       porResolver: true,
       causaCancelacion: true,

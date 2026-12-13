@@ -10,7 +10,7 @@ const { calcularCierreDia } = require("../calculos/cierre");
 const { validarPunto } = require("../calculos/distancia");
 const { estadoLlegada } = require("../calculos/llegada");
 const { avisarCliente } = require("../avisos/avisarCliente");
-const { aPesos } = require("../calculos/dinero");
+const { aCentavos, aPesos } = require("../calculos/dinero");
 const { montosPedido } = require("../calculos/montosPedido");
 const { sinSecretos } = require("../claveEntrega");
 const { capitalRequerido, leerCapital } = require("../capitalRepartidor");
@@ -347,6 +347,8 @@ function crearRutasRepartidor(prisma, { ahora, mensajes, soloApp, tiempoReal, ub
             tarifaClienteCentavos: m.tarifaClienteCentavos,
             comisionEnvioCentavos: m.comisionEnvioCentavos,
             pagoRepartidorCentavos: m.pagoRepartidorCentavos,
+            cuotaServicioCentavos: m.cuotaServicioCentavos,
+            propinaCentavos: m.propinaCentavos,
             totalCobradoCentavos: m.totalCobrarCentavos,
             pagadoConTarjeta: p.metodoPago === "TARJETA",
           };
@@ -358,6 +360,7 @@ function crearRutasRepartidor(prisma, { ahora, mensajes, soloApp, tiempoReal, ub
         pedidosEntregados: pedidos.length,
         efectivoAEntregar: formatoMonto(cierre.efectivoAEntregarCentavos),
         ganancias: formatoMonto(cierre.gananciasCentavos),
+        propinas: formatoMonto(pedidos.reduce((total, p) => total + aCentavos(p.propina), 0)), // ya incluidas en ganancias
         totalCobrado: formatoMonto(cierre.totalCobradoCentavos),
       });
     } catch (error) {

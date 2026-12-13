@@ -6,6 +6,9 @@ const { leerCambios, auditar, bloquearRestaurante } = require("./admin/comun");
 const { leerHorario, estaAbierto, proximaApertura } = require("../horario");
 const { guardarImagen, borrarSiHuerfana, urlImagen } = require("../imagenes");
 
+const { aCentavos, aPesos } = require("../calculos/dinero");
+
+const MAX_PEDIDO_MINIMO_CENTAVOS = 100_000; // $1,000
 const IMAGENES = { portada: "portadaId", logo: "logoId" };
 
 const booleano = (campo) => (v) => {
@@ -21,6 +24,10 @@ const LECTORES = {
     if (!Number.isInteger(v) || v < 5 || v > 120) throw new ErrorEntrada("El tiempo de preparación debe ser de 5 a 120 minutos");
     return { tiempoPreparacionMin: v };
   },
+  pedidoMinimoCentavos: (v) => {
+    if (!Number.isInteger(v) || v < 0 || v > MAX_PEDIDO_MINIMO_CENTAVOS) throw new ErrorEntrada("El pedido mínimo debe ser de $0 a $1,000");
+    return { pedidoMinimo: aPesos(v) };
+  },
   categoriaId: (v) => {
     if (v !== null && (!Number.isInteger(v) || v <= 0)) throw new ErrorEntrada("La categoría no es válida");
     return { categoriaId: v };
@@ -35,6 +42,7 @@ function presentarTienda(r, instante) {
     horario: r.horario,
     recibePedidosApp: r.recibePedidosApp,
     tiempoPreparacionMin: r.tiempoPreparacionMin,
+    pedidoMinimoCentavos: aCentavos(r.pedidoMinimo),
     categoriaId: r.categoriaId,
     portada: urlImagen(r.portadaId),
     logo: urlImagen(r.logoId),

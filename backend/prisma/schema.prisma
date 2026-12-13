@@ -157,6 +157,8 @@ model Restaurante {
   horario              Json?
   recibePedidosApp     Boolean          @default(false)
   tiempoPreparacionMin Int              @default(20)
+  // Mínimo en productos para pedir en la app. Con 0 no hay mínimo.
+  pedidoMinimo         Decimal          @default(0) @db.Decimal(10, 2)
   productos            ProductoMenu[]
   pedidos              Pedido[]
   cortes               Corte[]
@@ -274,6 +276,9 @@ model Pedido {
   pagoRepartidor      Decimal              @db.Decimal(10, 2)
   comisionEnvio       Decimal              @db.Decimal(10, 2)
   comisionRestaurante Decimal              @db.Decimal(10, 2)
+  // Solo en pedidos de la app (CHECK en la migración). La cuota es de Pedimo y la propina del repartidor, completas.
+  cuotaServicio       Decimal              @default(0) @db.Decimal(10, 2)
+  propina             Decimal              @default(0) @db.Decimal(10, 2)
   estado              EstadoPedido         @default(PENDIENTE)
   motivoCancelacion   String?
   // Con tarjeta y cancelado después de recogido. El negocio lo cobra siempre; el pago del cliente espera a que el
@@ -322,7 +327,7 @@ model Pago {
   idPreferencia      String     @unique // Del checkout del proveedor
   idPago             String?    @unique // Del pago aprobado; con él se reembolsa
   estado             EstadoPago @default(PENDIENTE)
-  monto              Decimal    @db.Decimal(10, 2) // Total cobrado: comida + envío
+  monto              Decimal    @db.Decimal(10, 2) // Total cobrado: comida + envío + cuota de servicio + propina
   // Lo que cobra el proveedor. La absorbe Pedimo: se resta en el reporte de utilidad. Null hasta que se aprueba.
   comisionProcesador Decimal?   @db.Decimal(10, 2)
   creadoEn           DateTime   @default(now())
@@ -408,6 +413,8 @@ model Parametros {
   // Cliente nuevo de la app: hasta tener estos pedidos entregados, sus productos en efectivo no pasan del tope.
   pedidosParaConfianza       Int       @default(2)
   topeEfectivoNuevo          Decimal   @default(300) @db.Decimal(10, 2)
+  // Cuota fija de Pedimo en cada pedido de la app, en efectivo o tarjeta.
+  cuotaServicio              Decimal   @default(5) @db.Decimal(10, 2)
   vigenteDesde               DateTime  @default(now())
   vigenteHasta               DateTime?
 

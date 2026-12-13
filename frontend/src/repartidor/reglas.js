@@ -77,6 +77,9 @@ export function pagoAlRestaurante(pedido) {
   return pedido.pagadoAnticipado === true || pedido.metodoPago === 'TARJETA' ? 0 : pedido.montoComidaCentavos
 }
 
+/** Envío más propina. Un pedido guardado en el teléfono sin el campo es anterior a la propina. */
+export const gananciaPedido = (pedido) => pedido.gananciaRepartidorCentavos ?? pedido.pagoRepartidorCentavos
+
 /** Aviso sobre lo que ya está pagado, o null si paga y cobra todo. El monto a cobrar lo da el servidor. */
 export function notaPago(pedido) {
   if (pedido.metodoPago === 'TARJETA') return 'Pagado con tarjeta: no pagues al negocio ni cobres al cliente.'

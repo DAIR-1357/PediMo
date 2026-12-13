@@ -5,7 +5,7 @@ import Estado from '../componentes/Estado.jsx'
 import Icono from '../componentes/Icono.jsx'
 import Vacio from '../componentes/Vacio.jsx'
 import { formatoPesos, textoEstado } from '../formato.js'
-import { accionesPermitidas, CAUSA_IMPAGO, notaCancelar, notaPago, pagoAlRestaurante, puedeMarcarImpago } from '../repartidor/reglas.js'
+import { accionesPermitidas, CAUSA_IMPAGO, gananciaPedido, notaCancelar, notaPago, pagoAlRestaurante, puedeMarcarImpago } from '../repartidor/reglas.js'
 import { irA } from '../rutas.js'
 import FormularioMotivo from './FormularioMotivo.jsx'
 import Mapa from './Mapa.jsx'
@@ -103,8 +103,9 @@ export default function Detalle({ pedidoId, vista, acciones }) {
           <dt className="monto-principal">Cobras al cliente</dt>
           <dd className="monto-principal">{formatoPesos(pedido.totalCobrarCentavos)}</dd>
           <dt>Tu ganancia</dt>
-          <dd>{formatoPesos(pedido.pagoRepartidorCentavos)}</dd>
+          <dd>{formatoPesos(gananciaPedido(pedido))}</dd>
         </dl>
+        {pedido.propinaCentavos > 0 && <p className="nota">Tu ganancia incluye {formatoPesos(pedido.propinaCentavos)} de propina.</p>}
         {notaPago(pedido) && <p className="nota">{notaPago(pedido)}</p>}
       </article>
 

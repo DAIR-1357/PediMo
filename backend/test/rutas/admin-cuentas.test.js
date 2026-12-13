@@ -214,6 +214,7 @@ describe("cuentas, entregas y reportes en /api/admin, en pedimo_test", () => {
       ventasCentavos: 30000,
       comisionesRestauranteCentavos: 3000,
       comisionesEnvioCentavos: 300,
+      cuotasServicioCentavos: 0,
       reclamosAprobados: 1,
       reclamosAprobadosCentavos: 1050,
       comisionesProcesadorCentavos: 0,

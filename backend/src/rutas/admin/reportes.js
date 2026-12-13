@@ -26,6 +26,8 @@ function registrarReportes(router, prisma) {
           tarifaCliente: true,
           pagoRepartidor: true,
           comisionEnvio: true,
+          cuotaServicio: true,
+          propina: true,
           causaCancelacion: true,
           pago: { select: { estado: true, comisionProcesador: true } },
         },
@@ -55,6 +57,8 @@ function registrarReportes(router, prisma) {
           tarifaClienteCentavos: aCentavos(p.tarifaCliente),
           pagoRepartidorCentavos: aCentavos(p.pagoRepartidor),
           comisionEnvioCentavos: aCentavos(p.comisionEnvio),
+          cuotaServicioCentavos: aCentavos(p.cuotaServicio),
+          propinaCentavos: aCentavos(p.propina),
         })),
         reclamosCentavos: reclamos.filter(enPeriodo).map((r) => aCentavos(r.montoDescontar)),
         // La comisión de Mercado Pago la absorbe Pedimo.

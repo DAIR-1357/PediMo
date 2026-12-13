@@ -62,6 +62,7 @@ export default function Negocio({ negocioId, carrito, setCarrito }) {
   const consulta = useConsulta(useCallback(() => catalogo.obtenerNegocio(negocioId), [negocioId]))
   const n = consulta.datos
   const conProductos = carrito.negocio?.id === negocioId
+  const faltaMinimo = conProductos && n ? n.pedidoMinimoCentavos - subtotalCentavos(carrito) : 0
 
   return (
     <>
@@ -93,6 +94,7 @@ export default function Negocio({ negocioId, carrito, setCarrito }) {
       )}
       {conProductos && (
         <BarraAccion>
+          {faltaMinimo > 0 && <p className="nota">Te faltan {formatoPesos(faltaMinimo)} para el pedido mínimo.</p>}
           <a className="boton" href="#/c/carrito">Ver carrito ({contarProductos(carrito)}) · {formatoPesos(subtotalCentavos(carrito))}</a>
         </BarraAccion>
       )}

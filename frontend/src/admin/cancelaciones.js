@@ -15,7 +15,7 @@ export function consecuencias(o) {
   return [
     o.devolucionClienteCentavos > 0 ? `Se le devuelven ${formatoPesos(o.devolucionClienteCentavos)} al cliente.` : 'No se le devuelve el pago al cliente.',
     `El negocio cobra ${formatoPesos(o.pagoNegocioCentavos)} en su corte.`,
-    o.pagoRepartidorCentavos > 0 ? `El repartidor cobra ${formatoPesos(o.pagoRepartidorCentavos)} de envío.` : 'El repartidor no cobra el envío.',
+    o.pagoRepartidorCentavos > 0 ? `El repartidor cobra ${formatoPesos(o.pagoRepartidorCentavos)} de envío y propina.` : 'El repartidor no cobra el envío.',
     ...(o.descuentoRepartidorCentavos > 0 ? [`Se le descuentan ${formatoPesos(o.descuentoRepartidorCentavos)} al repartidor.`] : []),
     ...(o.perdidaPedimoCentavos > 0 ? [`Pedimo absorbe ${formatoPesos(o.perdidaPedimoCentavos)}.`] : []),
   ]

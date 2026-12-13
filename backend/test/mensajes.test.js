@@ -39,6 +39,8 @@ const PEDIDO = {
   tarifaCliente: "30.00",
   pagoRepartidor: "27.00",
   comisionEnvio: "3.00",
+  cuotaServicio: "0.00",
+  propina: "0.00",
   pagadoAnticipado: false,
 };
 

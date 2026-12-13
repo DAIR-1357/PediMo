@@ -30,6 +30,8 @@ export default function Reglas({ api }) {
           ) : (
             <>
               <dl className="montos">
+                <dt>Cuota de servicio</dt>
+                <dd>{formatoPesos(p.cuotaServicioCentavos)}</dd>
                 <dt>Tope en efectivo para clientes nuevos</dt>
                 <dd>{formatoPesos(p.topeEfectivoNuevoCentavos)}</dd>
                 <dt>Pedidos recibidos para dejar de ser nuevo</dt>

@@ -71,11 +71,16 @@ export function prepararParametros(v) {
   return {
     topeEfectivoNuevoCentavos: pesosACentavos(v.tope, 'el tope en efectivo'),
     pedidosParaConfianza: entero(v.pedidos, 'Escribe cuántos pedidos, por ejemplo 2'),
+    cuotaServicioCentavos: pesosACentavos(v.cuota, 'la cuota de servicio'),
     minutosRespuestaNegocio: entero(v.minutos, 'Escribe los minutos, por ejemplo 10'),
   }
 }
 
 export const camposParametros = (p) => [
+  {
+    nombre: 'cuota', etiqueta: 'Cuota de servicio ($)', inicial: centavosAPesos(p.cuotaServicioCentavos), modo: 'decimal',
+    ayuda: 'De 0 a 50. La paga el cliente en cada pedido, en efectivo o con tarjeta',
+  },
   {
     nombre: 'tope', etiqueta: 'Tope en efectivo para clientes nuevos ($)', inicial: centavosAPesos(p.topeEfectivoNuevoCentavos), modo: 'decimal',
     ayuda: 'Solo productos, sin envío. Con tarjeta no hay tope',

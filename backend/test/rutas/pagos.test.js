@@ -117,7 +117,7 @@ describe("pagos con tarjeta en pedimo_test", () => {
     assert.equal(r.datos.pedido.estado, "PAGO_PENDIENTE");
     assert.match(r.datos.urlPago, /^http:\/\/app\/#\/c\/pago-simulado\/sim-/);
     const pago = await prisma.pago.findUnique({ where: { pedidoId: r.datos.pedido.id } });
-    assert.equal(String(pago.monto), "325");
+    assert.equal(String(pago.monto), "330", "incluye la cuota de servicio");
 
     // El negocio no puede aceptarlo mientras no esté pagado.
     assert.equal((await llamar(`/restaurante/pedidos/${r.datos.pedido.id}/aceptar`, { rol: "RESTAURANTE", id: negocio.id, cuerpo: { minutos: 10 } })).status, 409);
@@ -126,7 +126,7 @@ describe("pagos con tarjeta en pedimo_test", () => {
     assert.deepEqual(aprobado.datos, { ok: true, aprobado: true });
     const guardado = await prisma.pago.findUnique({ where: { pedidoId: r.datos.pedido.id } });
     assert.equal(guardado.estado, "APROBADO");
-    assert.equal(String(guardado.comisionProcesador), "13.16"); // 325 × 3.49% × 1.16
+    assert.equal(String(guardado.comisionProcesador), "13.36"); // 330 × 3.49% × 1.16
 
     assert.equal((await llamar(`/restaurante/pedidos/${r.datos.pedido.id}/aceptar`, { rol: "RESTAURANTE", id: negocio.id, cuerpo: { minutos: 10 } })).status, 200);
     const repartidor = await prisma.repartidor.create({ data: { nombre: "Beto", telefono: "7470000009", disponibleHasta: new Date("2100-01-01"), ...leerIne("PRUEBA000000000002") } });

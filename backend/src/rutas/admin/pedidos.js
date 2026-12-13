@@ -5,6 +5,7 @@ const { ErrorEntrada, fechaISO, leerDia, leerId, leerTexto } = require("../../en
 const { ESTADOS_EN_CURSO } = require("../../claveEntrega");
 const { INCLUIR_MENSAJE, leerEstadoMensaje } = require("../../mensajes/reenvio");
 const { aCentavos } = require("../../calculos/dinero");
+const { montosPedido } = require("../../calculos/montosPedido");
 const { debeReembolsarse, ESTADOS_SIN_COBRO } = require("../../pagos");
 const { CAUSAS, repartirCancelacion } = require("../../calculos/cancelacion");
 const { montosCancelacion } = require("../../cuentaRepartidor");
@@ -24,6 +25,8 @@ const CAMPOS = {
   tarifaCliente: true,
   pagoRepartidor: true,
   comisionEnvio: true,
+  cuotaServicio: true,
+  propina: true,
   comisionRestaurante: true,
   pagadoAnticipado: true,
   metodoPago: true,
@@ -42,8 +45,7 @@ const CAMPOS = {
 };
 
 function presentarPedido(p) {
-  const montoComidaCentavos = aCentavos(p.montoComida);
-  const tarifaClienteCentavos = aCentavos(p.tarifaCliente);
+  const montos = montosPedido(p);
   return {
     id: p.id,
     dia: fechaISO(p.dia),
@@ -54,11 +56,13 @@ function presentarPedido(p) {
     clienteTelefono: p.clienteTelefono,
     clienteDireccion: p.clienteDireccion,
     distanciaKm: p.distanciaKm.toFixed(2),
-    montoComidaCentavos,
-    tarifaClienteCentavos,
-    totalClienteCentavos: montoComidaCentavos + tarifaClienteCentavos,
-    pagoRepartidorCentavos: aCentavos(p.pagoRepartidor),
-    comisionEnvioCentavos: aCentavos(p.comisionEnvio),
+    montoComidaCentavos: montos.montoComidaCentavos,
+    tarifaClienteCentavos: montos.tarifaClienteCentavos,
+    cuotaServicioCentavos: montos.cuotaServicioCentavos,
+    propinaCentavos: montos.propinaCentavos,
+    totalClienteCentavos: montos.totalClienteCentavos,
+    pagoRepartidorCentavos: montos.pagoRepartidorCentavos,
+    comisionEnvioCentavos: montos.comisionEnvioCentavos,
     comisionRestauranteCentavos: aCentavos(p.comisionRestaurante),
     pagadoAnticipado: p.pagadoAnticipado,
     metodoPago: p.metodoPago,

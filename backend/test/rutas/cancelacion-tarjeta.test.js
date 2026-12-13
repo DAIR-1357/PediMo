@@ -19,6 +19,11 @@ test("repartirCancelacion: el negocio cobra siempre; la causa dice quién lo abs
   assert.deepEqual(reparto("CLIENTE"), [0, 27000, 2700, 0, 0]);
   assert.deepEqual(reparto("REPARTIDOR"), [33000, 27000, 0, 27000, 0]);
   assert.deepEqual(reparto("SIN_RESPONSABLE"), [33000, 27000, 0, 0, 27000]);
+  // Con cuota y propina: se devuelve todo, y por causa del cliente el repartidor cobra también su propina.
+  const completo = (causa) => Object.values(repartirCancelacion({ causa, ...EJEMPLO, cuotaServicioCentavos: 500, propinaCentavos: 1000 }));
+  assert.deepEqual(completo("CLIENTE"), [0, 27000, 3700, 0, 0]);
+  assert.deepEqual(completo("REPARTIDOR"), [34500, 27000, 0, 27000, 0]);
+  assert.deepEqual(completo("SIN_RESPONSABLE"), [34500, 27000, 0, 0, 27000]);
   assert.throws(() => reparto("OTRA"), /Causa desconocida/);
   assert.throws(() => repartirCancelacion({ causa: "CLIENTE", ...EJEMPLO, comisionCentavos: 10.5 }), TypeError);
 });

@@ -16,6 +16,8 @@ Fuente de verdad: docs/Pedimo_Requerimientos.docx. Consulta solo la sección nec
 - Repartidor paga la comida al restaurante y cobra al cliente el total al entregar.
 - Comisión del negocio, de cualquier giro: 10% del monto de los productos, se paga en corte semanal (domingo, plazo martes).
 - Comisión de envío de la plataforma: 10% de la tarifa. Repartidor recibe 90%, mínimo $15.
+- Pedido de la app: suma una cuota de servicio fija para Pedimo ($5, se cambia en Reglas) y una propina opcional, completa para el repartidor. Los que registra el negocio no llevan ninguna.
+- Pedido mínimo: lo fija cada negocio en Tienda. Solo cuenta productos y solo aplica en la app.
 - Máximo 2 pedidos simultáneos por repartidor, sin rebasar su capital ($500 por defecto). Tarjeta y pago anticipado no usan capital.
 - Cliente nuevo de la app (menos de 2 pedidos entregados): máximo $300 en productos en efectivo y un pedido en efectivo a la vez. Se configura en el panel, en Reglas.
 - Cliente de la app que no paga en efectivo: queda bloqueado hasta que el administrador lo desbloquea.

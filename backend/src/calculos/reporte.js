@@ -2,6 +2,7 @@
 
 const { calcularCierreDia } = require("./cierre");
 const { resumirPedidos } = require("./corte");
+const { totalCliente } = require("./montosPedido");
 const { repartidorCobra, repartirCancelacion } = require("./cancelacion");
 
 function sumarMontos(montos, nombre) {
@@ -18,10 +19,10 @@ function sumarMontos(montos, nombre) {
 /** Totales de envío de los pedidos ENTREGADO, con la misma suma que el cierre del repartidor. */
 function sumarEnvios(entregados) {
   return calcularCierreDia(
-    entregados.map((p) => ({
-      ...p,
-      totalCobradoCentavos: p.pagadoConTarjeta === true ? 0 : p.montoComidaCentavos + p.tarifaClienteCentavos,
-    }))
+    entregados.map((p) => {
+      const montos = { cuotaServicioCentavos: 0, propinaCentavos: 0, ...p };
+      return { ...montos, totalCobradoCentavos: p.pagadoConTarjeta === true ? 0 : totalCliente(montos) };
+    })
   );
 }
 
@@ -31,7 +32,8 @@ function sumarEnvios(entregados) {
  * - descuentosCentavos: productos de pedidos con tarjeta que no se entregaron por causa del repartidor.
  * - pagosRecibidosCentavos: lo que Pedimo ya le pagó.
  * - capitalUsadoCentavos: comida de los pedidos RECOGIDO, que ya pagó y todavía no cobra.
- * - pendienteCentavos: comisión de envío generada, más descuentos y pagos recibidos, menos la entregada. Negativo si la plataforma le debe
+ * - comisionGeneradaCentavos: lo que sus pedidos le dejan a Pedimo (comisión de envío y cuota de servicio).
+ * - pendienteCentavos: comisión generada, más descuentos y pagos recibidos, menos la entregada. Negativo si la plataforma le debe
  *   (comisiones de envío negativas, decisión de E1, o pedidos con tarjeta: ahí no cobró y Pedimo le debe su pago).
  * Los pedidos con pagadoConTarjeta deben venir con montoComidaCentavos 0: no usan su capital.
  * @param {{pedidos: Array<{id?:number, estado:string, montoComidaCentavos:number, tarifaClienteCentavos:number,
@@ -74,7 +76,7 @@ function porPagarEnCorte(saldoAlCorteCentavos, saldoHoyCentavos) {
 /**
  * Reporte de un periodo. Cuentan los pedidos ENTREGADO y los que no se entregaron por causa del cliente: se cobraron igual.
  * Los demás con causaCancelacion no son venta: solo cuenta lo que Pedimo perdió al pagarle al negocio.
- * Utilidad = comisiones de restaurante + comisiones de envío - reclamos aprobados - comisiones del procesador de tarjeta
+ * Utilidad = comisiones de restaurante + comisiones de envío + cuotas de servicio - reclamos aprobados - comisiones del procesador de tarjeta
  *   - pérdidas por cancelaciones.
  * No incluye otros gastos.
  * @param {{pedidos: Array<{id?:number, estado:string, montoComidaCentavos:number, comisionCentavos:number,
@@ -90,8 +92,9 @@ function calcularReporte({ pedidos, reclamosCentavos, procesadorCentavos = [] })
   );
   // La comisión de envío es de la plataforma aunque el cliente pague con tarjeta: aquí no importa quién cobró.
   const comisionesEnvioCentavos = sumarEnvios(
-    cobrados.map((p) => ({ ...p, pagadoConTarjeta: false }))
+    cobrados.map((p) => ({ ...p, pagadoConTarjeta: false, cuotaServicioCentavos: 0 }))
   ).efectivoAEntregarCentavos;
+  const cuotasServicioCentavos = sumarMontos(cobrados.map((p) => p.cuotaServicioCentavos ?? 0), "Cada cuota de servicio");
   const reclamosAprobadosCentavos = sumarMontos(reclamosCentavos, "Cada reclamo");
   const comisionesProcesadorCentavos = sumarMontos(procesadorCentavos, "Cada comisión del procesador");
   return {
@@ -100,12 +103,13 @@ function calcularReporte({ pedidos, reclamosCentavos, procesadorCentavos = [] })
     ventasCentavos: entregados.montoComidaCentavos,
     comisionesRestauranteCentavos: entregados.comisionCentavos,
     comisionesEnvioCentavos,
+    cuotasServicioCentavos,
     reclamosAprobados: reclamosCentavos.length,
     reclamosAprobadosCentavos,
     comisionesProcesadorCentavos,
     perdidasCancelacionCentavos,
     utilidadCentavos:
-      entregados.comisionCentavos + comisionesEnvioCentavos - reclamosAprobadosCentavos - comisionesProcesadorCentavos - perdidasCancelacionCentavos,
+      entregados.comisionCentavos + comisionesEnvioCentavos + cuotasServicioCentavos - reclamosAprobadosCentavos - comisionesProcesadorCentavos - perdidasCancelacionCentavos,
   };
 }
 

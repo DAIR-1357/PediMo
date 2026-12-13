@@ -50,6 +50,7 @@ test("reporte del ejemplo de $300 a 2 km: utilidad de $33", () => {
     ventasCentavos: 30000,
     comisionesRestauranteCentavos: 3000,
     comisionesEnvioCentavos: 300,
+    cuotasServicioCentavos: 0,
     reclamosAprobados: 0,
     reclamosAprobadosCentavos: 0,
     comisionesProcesadorCentavos: 0,
@@ -70,4 +71,31 @@ test("rechaza montos que no son centavos enteros", () => {
     assert.throws(() => calcularCuentaRepartidor({ pedidos: [], entregasCentavos: [monto] }), TypeError);
     assert.throws(() => calcularReporte({ pedidos: [], reclamosCentavos: [monto] }), TypeError);
   }
+});
+
+// $240 en productos a 2 km, cuota de $5 y propina de $10: el cliente paga $285.
+const conCuota = (cambios = {}) =>
+  ejemplo({ montoComidaCentavos: 24000, comisionCentavos: 2400, cuotaServicioCentavos: 500, propinaCentavos: 1000, ...cambios });
+
+test("cuota y propina en efectivo: gana $37 y debe entregar $8; las partes suman lo que pagó el cliente", () => {
+  const cuenta = calcularCuentaRepartidor({ pedidos: [conCuota()], entregasCentavos: [] });
+  assert.deepEqual([cuenta.gananciaCentavos, cuenta.pendienteCentavos], [3700, 800]);
+  const r = calcularReporte({ pedidos: [conCuota()], reclamosCentavos: [] });
+  assert.deepEqual([r.comisionesEnvioCentavos, r.cuotasServicioCentavos, r.utilidadCentavos], [300, 500, 3200]);
+  const negocio = r.ventasCentavos - r.comisionesRestauranteCentavos;
+  assert.equal(negocio + cuenta.gananciaCentavos + r.utilidadCentavos, 28500);
+});
+
+test("cuota y propina con tarjeta: Pedimo le debe $37 al repartidor y gana lo mismo", () => {
+  const pedido = conCuota({ pagadoConTarjeta: true });
+  assert.equal(calcularCuentaRepartidor({ pedidos: [{ ...pedido, montoComidaCentavos: 0 }], entregasCentavos: [] }).pendienteCentavos, -3700);
+  assert.equal(calcularReporte({ pedidos: [pedido], reclamosCentavos: [] }).utilidadCentavos, 3200);
+});
+
+test("cuota: cancelado por causa del cliente se cobra completa; en las otras causas, no", () => {
+  const utilidad = (causaCancelacion) =>
+    calcularReporte({ pedidos: [conCuota({ estado: "CANCELADO", causaCancelacion })], reclamosCentavos: [] });
+  assert.equal(utilidad("CLIENTE").utilidadCentavos, 3200);
+  assert.deepEqual([utilidad("REPARTIDOR").cuotasServicioCentavos, utilidad("REPARTIDOR").utilidadCentavos], [0, 0]);
+  assert.equal(utilidad("SIN_RESPONSABLE").utilidadCentavos, -21600);
 });

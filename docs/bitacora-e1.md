@@ -438,7 +438,18 @@ Aprobado por David el 12 de diciembre de 2026. La comparación con Uber Eats, Di
 - Si ningún repartidor activo tiene capital para un pedido, la app no lo acepta en efectivo. Los que registra el negocio sí se guardan y pueden quedarse sin repartidor.
 - Cliente nuevo: `/cotizar` responde `motivoSinEfectivo`, y al pedir se revisa otra vez con la fila del cliente bloqueada.
 - Reglas editables en `#/admin/reglas`, con historial. Volver a correr la semilla ya no borra lo que cambió el administrador.
-- Fases siguientes: cuota de servicio, propina y pedido mínimo (2), promociones (3) y mandados (4).
+- Fases siguientes: promociones (3) y mandados (4).
+
+## Cuota de servicio, propina y pedido mínimo (modelo de negocio, fase 2)
+
+- Migración `cuota_propina_minimo`: `pedidos.cuotaServicio`, `pedidos.propina`, `parametros.cuotaServicio` y `restaurantes.pedidoMinimo`. Los pedidos anteriores quedan en 0 y conservan su total.
+- El total del cliente se define en un solo lugar: `totalCliente` en backend/src/calculos/montosPedido.js. Lo usan el cobro con tarjeta, el cierre, la cuenta, los reportes y las devoluciones.
+- Ejemplo: $240 en productos a 2 km, cuota de $5 y propina de $10. El cliente paga $285, el repartidor gana $37, el negocio recibe $216 y Pedimo $32.
+- En efectivo el repartidor entrega a Pedimo la comisión de envío y la cuota ($8 en el ejemplo). Con tarjeta, Pedimo le debe envío y propina ($37).
+- Cancelado ya recogido y con tarjeta: por causa del cliente no se devuelve nada y el repartidor cobra envío y propina. En las otras causas se devuelve todo, también cuota y propina.
+- La app manda el total que vio el cliente. Si cambió, el servidor responde 409 con el nuevo y no crea el pedido. Las versiones anteriores no lo mandan y siguen funcionando.
+- La propina no viene premarcada y va de $0 a $200. El repartidor la ve antes de tomar el pedido.
+- El descuento máximo de un reclamo sigue siendo productos más envío: la cuota y la propina no son del negocio.
 
 ## Pendientes antes del piloto
 

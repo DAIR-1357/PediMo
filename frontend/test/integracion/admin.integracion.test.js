@@ -432,8 +432,8 @@ test('pantallas del administrador en el navegador', (t) =>
 
       await paso('11. cuenta: montos del ejemplo, capital usado y 409 del servidor al superar lo pendiente', async () => {
         await ir(`#/admin/repartidores/${repartidor.id}`)
-        await nav.esperarTexto(/Ganancia del repartidor\s+\$27\.00\s+Capital usado\s+\$300\.00\s+Comisión de envío generada\s+\$3\.00/)
-        await nav.esperarTexto(/Comisión entregada\s+\$0\.00\s+Pendiente de entregar\s+\$3\.00/)
+        await nav.esperarTexto(/Ganancia del repartidor\s+\$27\.00\s+Capital usado\s+\$300\.00\s+Comisión de envío y cuota de servicio\s+\$3\.00/)
+        await nav.esperarTexto(/Entregado a Pedimo\s+\$0\.00\s+Pendiente de entregar\s+\$3\.00/)
         await clic('Registrar entrega')
         await nav.escribir('#monto-entrega', '5')
         await clic('Guardar entrega')
@@ -465,7 +465,7 @@ test('pantallas del administrador en el navegador', (t) =>
 
         // Recargar no permite empezar otra.
         await recargar()
-        await nav.esperarTexto(/Comisión entregada\s+\$1\.00[\s\S]*No sabemos si se guardó la entrega de \$1\.00/)
+        await nav.esperarTexto(/Entregado a Pedimo\s+\$1\.00[\s\S]*No sabemos si se guardó la entrega de \$1\.00/)
         assert.ok(await soloRepetir())
 
         // Doble toque al repetir: cada envío recibe la misma entrega.
@@ -481,7 +481,7 @@ test('pantallas del administrador en el navegador', (t) =>
         }`)
         await clic('Repetir el mismo envío')
         await nav.esperarTexto(/Entrega de \$1\.00 registrada/)
-        await nav.esperarTexto(/Comisión entregada\s+\$1\.00\s+Pendiente de entregar\s+\$2\.00/)
+        await nav.esperarTexto(/Entregado a Pedimo\s+\$1\.00\s+Pendiente de entregar\s+\$2\.00/)
         const [primera, repetidas] = await nav.evaluar(`() => {
           const p = JSON.parse(sessionStorage.getItem('prueba.primera'))
           sessionStorage.removeItem('prueba.primera')
@@ -501,7 +501,7 @@ test('pantallas del administrador en el navegador', (t) =>
         await clic('Registrar entrega')
         await nav.escribir('#monto-entrega', '1')
         await clic('Guardar entrega')
-        await nav.esperarTexto(/Comisión entregada\s+\$2\.00\s+Pendiente de entregar\s+\$1\.00/)
+        await nav.esperarTexto(/Entregado a Pedimo\s+\$2\.00\s+Pendiente de entregar\s+\$1\.00/)
         assert.equal(await prisma.entregaEfectivo.count(), 2)
         await nav.evaluar(`() => document.querySelector('[aria-label="Cuenta"]').scrollIntoView()`)
         await captura('cuenta')
@@ -593,7 +593,7 @@ test('pantallas del administrador en el navegador', (t) =>
         await nav.esperarTexto(/Utilidad/)
         await nav.fijarValor('#desde', semanaPasada)
         await nav.fijarValor('#hasta', sumarDias(semanaPasada, 6))
-        const texto = await nav.esperarTexto(/Pedidos entregados\s+1\s+Ventas\s+\$300\.00\s+Comisiones de negocios\s+\$30\.00\s+Comisiones de envío\s+\$3\.00\s+Reclamos aprobados \(1\)\s+-\$10\.50\s+Utilidad\s+\$22\.50/)
+        const texto = await nav.esperarTexto(/Pedidos entregados\s+1\s+Ventas\s+\$300\.00\s+Comisiones de negocios\s+\$30\.00\s+Comisiones de envío\s+\$3\.00\s+Cuotas de servicio\s+\$0\.00\s+Reclamos aprobados \(1\)\s+-\$10\.50\s+Utilidad\s+\$22\.50/)
         assert.ok(texto.includes('Los reclamos cuentan por su día de creación, aunque se descuenten en un corte posterior.'))
         assert.ok(texto.includes('La utilidad no incluye gastos.'))
         await revisarAncho()

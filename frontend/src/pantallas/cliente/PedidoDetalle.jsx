@@ -1,6 +1,7 @@
 import { useCallback } from 'react'
 import { irAPagar } from '../../cliente/pago.js'
 import Aviso from '../../componentes/Aviso.jsx'
+import CargosApp from '../../componentes/CargosApp.jsx'
 import Icono from '../../componentes/Icono.jsx'
 import { formatoFechaHora, formatoPesos } from '../../formato.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
@@ -79,6 +80,7 @@ function Resumen({ pedido: p }) {
         <dd>{formatoPesos(p.montoComidaCentavos)}</dd>
         <dt>Envío</dt>
         <dd>{formatoPesos(p.tarifaClienteCentavos)}</dd>
+        <CargosApp {...p} />
         <dt className="monto-principal">{conTarjeta || terminado ? 'Total' : 'Pagas al recibir'}</dt>
         <dd className="monto-principal">{formatoPesos(p.totalCentavos)}</dd>
       </dl>

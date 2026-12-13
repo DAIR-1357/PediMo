@@ -28,9 +28,9 @@ export default function CuentaRepartidor({ api, id }) {
               <dd>{formatoPesos(c.capitalUsadoCentavos)}</dd>
             </dl>
             <dl className="montos">
-              <dt>Comisión de envío generada</dt>
+              <dt>Comisión de envío y cuota de servicio</dt>
               <dd>{formatoPesos(c.comisionGeneradaCentavos)}</dd>
-              <dt>Comisión entregada</dt>
+              <dt>Entregado a Pedimo</dt>
               <dd>{formatoPesos(c.comisionEntregadaCentavos)}</dd>
               {c.descuentosCentavos > 0 && (
                 <>

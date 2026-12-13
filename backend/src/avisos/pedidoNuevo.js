@@ -1,6 +1,7 @@
 // Aviso de pedido nuevo a los repartidores que pueden tomarlo.
 
-const { aCentavos, aPesos } = require("../calculos/dinero");
+const { aPesos } = require("../calculos/dinero");
+const { montosPedido } = require("../calculos/montosPedido");
 const { CAMPOS_CAPITAL, calcularDisponible, capitalRequerido } = require("../capitalRepartidor");
 const { ESTADOS_ACTIVOS, MAX_PEDIDOS_ACTIVOS } = require("../limites");
 
@@ -30,7 +31,7 @@ async function buscarTelefonos(prisma, pedido, ahora) {
 async function avisarPedidoNuevo(prisma, enviar, { pedido, negocio, ahora, registrarError = console.error }) {
   try {
     const telefonos = await buscarTelefonos(prisma, pedido, ahora);
-    const aviso = { titulo: "Pedido nuevo", texto: `${negocio}. Ganas $${aPesos(aCentavos(pedido.pagoRepartidor))}` };
+    const aviso = { titulo: "Pedido nuevo", texto: `${negocio}. Ganas $${aPesos(montosPedido(pedido).gananciaRepartidorCentavos)}` };
     const resultados = await Promise.allSettled(telefonos.map((tokenPush) => enviar({ ...aviso, tokenPush })));
     const fallas = resultados.map((r, i) => ({ error: r.reason, tokenPush: telefonos[i] })).filter((f) => f.error);
     const inservibles = fallas.filter((f) => f.error.inservible).map((f) => f.tokenPush);
