@@ -458,6 +458,7 @@ test('pedido desde la app del cliente', { timeout: 240_000 }, (t) =>
         await negocio.esperarTexto(/Pedimo te lo paga en tu corte/)
         assert.deepEqual([(await ultimo()).porResolver, (await prisma.pago.findUnique({ where: { pedidoId: id } })).estado], [true, 'APROBADO'])
         await ir(reparto, '#/cierre')
+        await reparto.clic('Mi saldo')
         await reparto.esperarTexto(new RegExp(`Tu cuenta con Pedimo[\\s\\S]*Pedido ${id}\\s+En revisión`))
         await revisar(reparto, 'repartidor-cuenta')
       })

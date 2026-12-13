@@ -48,7 +48,7 @@ function Corte({ corte: c, hoy, generar, pagar }) {
         <dd>{formatoPesos(c.entregados.montoComidaCentavos)}</dd>
         {c.canceladosCobrados > 0 && (
           <>
-            <dt>De ellos, cancelados ya recogidos</dt>
+            <dt>De ellos, cancelados con tarjeta</dt>
             <dd>{c.canceladosCobrados}</dd>
           </>
         )}

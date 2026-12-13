@@ -82,15 +82,24 @@ export function crearApi({ fetch = (...args) => globalThis.fetch(...args), almac
     return datos
   }
 
-  async function pedirDisponibilidad(repartidorId, cuerpo) {
-    const { disponibleHasta } = await pedir(repartidorId, '/disponibilidad', cuerpo)
+  async function pedirDisponibilidad(repartidorId, cuerpo, ruta = '/disponibilidad') {
+    const { disponibleHasta, aceptaAutomatico } = await pedir(repartidorId, ruta, cuerpo)
     if (disponibleHasta !== null && typeof disponibleHasta !== 'string') throw new ErrorApi('SERVIDOR', 'Respuesta inesperada del servidor')
-    return { disponibleHasta }
+    return { disponibleHasta, aceptaAutomatico: aceptaAutomatico === true }
   }
 
   return {
     obtenerDisponibilidad: (repartidorId) => pedirDisponibilidad(repartidorId),
     cambiarDisponibilidad: (repartidorId, disponible) => pedirDisponibilidad(repartidorId, { disponible }),
+    cambiarAutomatico: (repartidorId, activo) => pedirDisponibilidad(repartidorId, { activo }, '/automatico'),
+    /** @returns { hoy, dias: [{ dia, horas }] | null, negocios } */
+    async obtenerDemanda(repartidorId) {
+      const datos = await pedir(repartidorId, '/demanda')
+      if (!Array.isArray(datos.negocios)) throw new ErrorApi('SERVIDOR', 'Respuesta inesperada del servidor')
+      return datos
+    },
+    /** @returns { aseguradora, poliza, telefono, venceEn, pasos } o null si no hay uno vigente */
+    obtenerSeguro: async (repartidorId) => ({ seguro: (await pedir(repartidorId, '/seguro')).seguro ?? null }),
     guardarTokenPush: async (repartidorId, token) => void (await pedir(repartidorId, '/push', { token })),
     async obtenerPedidos(repartidorId) {
       const datos = await pedir(repartidorId, '/pedidos')
@@ -107,6 +116,10 @@ export function crearApi({ fetch = (...args) => globalThis.fetch(...args), almac
       if (!datos.pedido) throw new ErrorApi('SERVIDOR', 'Respuesta inesperada del servidor')
       return datos.pedido
     },
+    confirmarPedido: (repartidorId, pedidoId) => pedir(repartidorId, `/pedidos/${pedidoId}/confirmar`, {}),
+    avisarEspera: (repartidorId, pedidoId) => pedir(repartidorId, `/pedidos/${pedidoId}/espera`, {}),
+    /** @param punto { latitud, longitud } o null: el servidor usa la última que compartió */
+    avisarEmergencia: (repartidorId, punto) => pedir(repartidorId, '/emergencia', punto ?? {}),
     async obtenerCierre(repartidorId, dia) {
       const datos = await pedir(repartidorId, `/cierre?dia=${encodeURIComponent(dia)}`)
       for (const monto of ['efectivoAEntregar', 'ganancias', 'totalCobrado']) {
@@ -114,6 +127,29 @@ export function crearApi({ fetch = (...args) => globalThis.fetch(...args), almac
       }
       return datos
     },
+    /** @param semana cualquier día de ella, AAAA-MM-DD; null: la actual */
+    async obtenerGanancias(repartidorId, semana) {
+      const datos = await pedir(repartidorId, `/ganancias${semana ? `?semana=${encodeURIComponent(semana)}` : ''}`)
+      if (!Array.isArray(datos.pedidos) || !Number.isSafeInteger(datos.total?.totalCentavos)) throw new ErrorApi('SERVIDOR', 'Respuesta inesperada del servidor')
+      return datos
+    },
+    /** @returns { datos, concepto, fichaDisponible, depositos } */
+    async obtenerDepositos(repartidorId) {
+      const datos = await pedir(repartidorId, '/depositos')
+      if (!Array.isArray(datos.depositos)) throw new ErrorApi('SERVIDOR', 'Respuesta inesperada del servidor')
+      return datos
+    },
+    enviarDeposito: (repartidorId, deposito) => pedir(repartidorId, '/depositos', deposito, ESPERA_FOTOS_MS),
+    /** @returns { url, montoCentavos, venceEn } */
+    async crearFicha(repartidorId) {
+      const datos = await pedir(repartidorId, '/depositos/ficha', {})
+      if (!/^https?:\/\//.test(datos.url)) throw new ErrorApi('SERVIDOR', 'Respuesta inesperada del servidor')
+      return datos
+    },
+    /** null si no hay bono por invitar */
+    obtenerInvitacion: async (repartidorId) => (await pedir(repartidorId, '/invitacion')).invitacion,
+    obtenerClabe: (repartidorId) => pedir(repartidorId, '/clabe'),
+    guardarClabe: (repartidorId, datos) => pedir(repartidorId, '/clabe', datos),
     async obtenerCuenta(repartidorId) {
       const datos = await pedir(repartidorId, '/cuenta')
       if (!Number.isSafeInteger(datos.pendienteCentavos) || !Array.isArray(datos.pagos) || !Array.isArray(datos.cancelaciones)) {

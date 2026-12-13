@@ -23,6 +23,7 @@ test("cuenta del ejemplo de $300 a 2 km: gana $27 y debe entregar $3", () => {
     comisionEntregadaCentavos: 0,
     descuentosCentavos: 0,
     pagosRecibidosCentavos: 0,
+    bonosCentavos: 0,
     pendienteCentavos: 300,
     capitalUsadoCentavos: 0,
   });
@@ -56,8 +57,16 @@ test("reporte del ejemplo de $300 a 2 km: utilidad de $33", () => {
     reclamosAprobadosCentavos: 0,
     comisionesProcesadorCentavos: 0,
     perdidasCancelacionCentavos: 0,
+    bonosCentavos: 0,
     utilidadCentavos: 3300,
   });
+});
+
+test("un bono baja lo que debe el repartidor y la utilidad; no cambia la ganancia de sus pedidos", () => {
+  const cuenta = calcularCuentaRepartidor({ pedidos: [ejemplo()], entregasCentavos: [], bonosCentavos: [10000, 5000] });
+  assert.deepEqual([cuenta.gananciaCentavos, cuenta.bonosCentavos, cuenta.pendienteCentavos], [2700, 15000, 300 - 15000]);
+  assert.equal(calcularReporte({ pedidos: [ejemplo()], reclamosCentavos: [], bonosCentavos: [1000] }).utilidadCentavos, 2300);
+  assert.throws(() => calcularCuentaRepartidor({ pedidos: [], entregasCentavos: [], bonosCentavos: [-1] }), TypeError);
 });
 
 test("reporte: solo cuenta ENTREGADO y los reclamos pueden dejar la utilidad negativa", () => {

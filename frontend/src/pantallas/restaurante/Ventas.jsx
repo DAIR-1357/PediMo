@@ -2,9 +2,11 @@ import { useCallback, useState } from 'react'
 import { diaLocal } from '../../cierre.js'
 import Aviso from '../../componentes/Aviso.jsx'
 import Estado from '../../componentes/Estado.jsx'
+import Icono from '../../componentes/Icono.jsx'
 import { formatoFechaHora, formatoPesos } from '../../formato.js'
-import { contarPedidos, formatoDia, lunesDe } from '../../restaurante/textos.js'
+import { contarPedidos, formatoDia, lunesDe, sumarDias } from '../../restaurante/textos.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
+import BotonArchivo from './BotonArchivo.jsx'
 import EstadoConsulta from './EstadoConsulta.jsx'
 
 /** Los tres grupos de pedidos, con los montos que calculó el servidor. */
@@ -21,9 +23,9 @@ function Grupos({ resumen: { entregados, enCurso, cancelados } }) {
   )
 }
 
-/** Con tarjeta y cancelados después de que el repartidor los recogió: Pedimo los paga igual. */
+/** Con tarjeta y cancelados ya recogidos, o por el cliente con cargo: Pedimo los paga. */
 function NotaCancelados({ n }) {
-  return n > 0 && <p className="nota">Las ventas incluyen {contarPedidos(n)} con tarjeta que se canceló después de recogerse: Pedimo te lo paga igual.</p>
+  return n > 0 && <p className="nota">Las ventas incluyen {contarPedidos(n)} con tarjeta que no se entregó. Pedimo te paga los productos completos o, si el cliente canceló antes de que se recogiera, la parte que pagó.</p>
 }
 
 function VentasDelDia({ ventas }) {
@@ -51,7 +53,7 @@ function etiquetaPrincipal(pagado, recibe) {
   return pagado ? 'Comisión pagada' : 'Comisión por pagar'
 }
 
-function Corte({ corte }) {
+function Corte({ corte, descargar }) {
   const pagado = corte.estado === 'PAGADO'
   // Con pedidos pagados con tarjeta, el dinero de los productos lo tiene Pedimo: puede tocarle pagar a Pedimo.
   const recibe = corte.pagoAlNegocioCentavos > 0
@@ -99,6 +101,30 @@ function Corte({ corte }) {
         )}
       </dl>
       <p>{textoPago(corte)}</p>
+      {!corte.estimado && <BotonArchivo pedir={() => descargar(corte.periodoInicio)}>Descargar corte en PDF</BotonArchivo>}
+    </section>
+  )
+}
+
+/** Para el contador o para abrirlo en Excel. Empieza con la semana que se está viendo. */
+function DescargarPedidos({ semana, descargar }) {
+  const [desde, setDesde] = useState(semana)
+  const [hasta, setHasta] = useState(() => sumarDias(semana, 6))
+  return (
+    <section className="tarjeta" aria-label="Descargar pedidos">
+      <h2>Descargar pedidos</h2>
+      <p className="nota">Una hoja para Excel con cada pedido y su comisión, sin datos de los clientes. Hasta 92 días.</p>
+      <div className="botones">
+        <div className="campo">
+          <label htmlFor="pedidos-desde">Desde</label>
+          <input id="pedidos-desde" type="date" value={desde} onChange={(e) => e.target.value && setDesde(e.target.value)} />
+        </div>
+        <div className="campo">
+          <label htmlFor="pedidos-hasta">Hasta</label>
+          <input id="pedidos-hasta" type="date" value={hasta} onChange={(e) => e.target.value && setHasta(e.target.value)} />
+        </div>
+      </div>
+      <BotonArchivo pedir={() => descargar(desde, hasta)}>Descargar pedidos</BotonArchivo>
     </section>
   )
 }
@@ -111,6 +137,11 @@ export default function Ventas({ api }) {
 
   return (
     <>
+      <nav className="enlaces" aria-label="Más sobre tus ventas">
+        <a className="volver" href="#/restaurante/analisis"><Icono nombre="reportes" />Cómo va tu negocio</a>
+        <a className="volver" href="#/restaurante/opiniones"><Icono nombre="clientes" />Opiniones</a>
+        <a className="volver" href="#/restaurante/facturas"><Icono nombre="facturas" />Facturas</a>
+      </nav>
       <label htmlFor="dia-ventas">Día</label>
       <input id="dia-ventas" type="date" value={dia} onChange={(e) => e.target.value && setDia(e.target.value)} />
       <p className="nota">El corte es el de la semana de ese día.</p>
@@ -121,9 +152,10 @@ export default function Ventas({ api }) {
         </div>
         <div className="contenido">
           <EstadoConsulta consulta={corte} />
-          {corte.datos && <Corte corte={corte.datos} />}
+          {corte.datos && <Corte corte={corte.datos} descargar={api.descargarCorte} />}
         </div>
       </div>
+      <DescargarPedidos key={semana} semana={semana} descargar={api.descargarPedidos} />
     </>
   )
 }

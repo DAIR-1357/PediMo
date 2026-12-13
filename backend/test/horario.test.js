@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { horasParaProgramar, inicioDeRespuesta, leerHorario, estaAbierto, proximaApertura, momentoMexico } = require("../src/horario");
+const { finDePausa, leerFechasEspeciales, horasParaProgramar, inicioDeRespuesta, leerHorario, estaAbierto, proximaApertura, momentoMexico } = require("../src/horario");
 
 // México (America/Mexico_City) está en UTC-6 todo el año desde 2022.
 const mx = (texto) => new Date(`${texto}-06:00`);
@@ -35,11 +35,11 @@ test("estaAbierto: un rango que cruza la medianoche sigue abierto el día siguie
 
 test("proximaApertura: hoy más tarde, otro día o nada", () => {
   const horario = { 1: [["08:00", "12:00"], ["17:00", "21:00"]], 3: [["09:00", "14:00"]] };
-  assert.deepEqual(proximaApertura(horario, mx("2026-12-14T13:00:00")), { dia: "lunes", hora: "17:00", hoy: true });
-  assert.deepEqual(proximaApertura(horario, mx("2026-12-14T22:00:00")), { dia: "miércoles", hora: "09:00", hoy: false });
-  assert.deepEqual(proximaApertura({ 1: [["08:00", "12:00"]] }, mx("2026-12-14T13:00:00")), { dia: "lunes", hora: "08:00", hoy: false });
-  assert.equal(proximaApertura(null, new Date()), null);
-  assert.equal(proximaApertura({}, new Date()), null);
+  assert.deepEqual(proximaApertura({ horario }, mx("2026-12-14T13:00:00")), { dia: "lunes", hora: "17:00", hoy: true });
+  assert.deepEqual(proximaApertura({ horario }, mx("2026-12-14T22:00:00")), { dia: "miércoles", hora: "09:00", hoy: false });
+  assert.deepEqual(proximaApertura({ horario: { 1: [["08:00", "12:00"]] } }, mx("2026-12-14T13:00:00")), { dia: "lunes", hora: "08:00", hoy: false });
+  assert.equal(proximaApertura({ horario: null }, new Date()), null);
+  assert.equal(proximaApertura({ horario: {} }, new Date()), null);
 });
 
 test("leerHorario valida días, horas y rangos", () => {
@@ -76,6 +76,67 @@ test("horasParaProgramar: nunca pasa al día siguiente; apagado o sin horario, n
 
 test("inicioDeRespuesta: abierto, en ese momento; cerrado, cuando abre hoy", () => {
   const horario = { 1: [["08:00", "12:00"], ["17:00", "21:00"]] };
-  const desde = (hora) => horasMx([inicioDeRespuesta(horario, mx(`2026-12-14T${hora}:00`))])[0];
+  const desde = (hora) => horasMx([inicioDeRespuesta({ horario }, mx(`2026-12-14T${hora}:00`))])[0];
   assert.deepEqual([desde("09:15"), desde("06:30"), desde("13:20"), desde("22:00")], ["12-14T09:15", "12-14T08:00", "12-14T17:00", "12-14T22:00"]);
+});
+
+test("fechas especiales: mandan sobre el horario semanal, y una cerrada busca la siguiente apertura", () => {
+  const horario = { 1: [["08:00", "16:00"]], 2: [["08:00", "16:00"]] };
+  const negocio = { ...TIENDA, horario, fechasEspeciales: { "2026-12-14": [], "2026-12-15": [["10:00", "12:00"]] } };
+  assert.equal(estaAbierto(negocio, mx("2026-12-14T10:00:00")), false, "cerrado por la fecha");
+  assert.deepEqual(proximaApertura(negocio, mx("2026-12-14T07:00:00")), { dia: "martes", hora: "10:00", hoy: false });
+  assert.deepEqual(horasParaProgramar(negocio, mx("2026-12-14T07:00:00")), []);
+  assert.equal(estaAbierto(negocio, mx("2026-12-15T09:00:00")), false);
+  assert.equal(estaAbierto(negocio, mx("2026-12-15T11:00:00")), true);
+  assert.equal(estaAbierto(negocio, mx("2026-12-21T10:00:00")), true, "el otro lunes es normal");
+  // Vacaciones: a más de una semana se dice la fecha.
+  const vacaciones = { ...TIENDA, horario: { 1: [["08:00", "16:00"]] }, fechasEspeciales: { "2026-12-14": [], "2026-12-21": [], "2026-12-28": [] } };
+  assert.deepEqual(proximaApertura(vacaciones, mx("2026-12-14T10:00:00")), { dia: "4 de enero", hora: "08:00", hoy: false });
+});
+
+test("fechas especiales sin horario semanal: solo cambia ese día", () => {
+  const negocio = { ...TIENDA, horario: null, fechasEspeciales: { "2026-12-25": [] } };
+  assert.equal(estaAbierto(negocio, mx("2026-12-24T23:00:00")), true);
+  assert.equal(estaAbierto(negocio, mx("2026-12-25T12:00:00")), false);
+  assert.deepEqual(proximaApertura(negocio, mx("2026-12-25T12:00:00")), { dia: "sábado", hora: "00:00", hoy: false });
+  assert.equal(proximaApertura(negocio, mx("2026-12-24T12:00:00")), null, "ya está abierto");
+});
+
+test("leerFechasEspeciales: valida, ordena y quita las que ya pasaron", () => {
+  const hoy = mx("2026-12-14T10:00:00");
+  assert.deepEqual(Object.keys(leerFechasEspeciales({ "2026-12-31": [], "2026-12-25": [["09:00", "14:00"]], "2026-12-01": [] }, hoy)), ["2026-12-25", "2026-12-31"]);
+  assert.equal(leerFechasEspeciales({ "2026-12-01": [] }, hoy), null);
+  assert.equal(leerFechasEspeciales(null, hoy), null);
+  assert.throws(() => leerFechasEspeciales({ "2026-02-30": [] }, hoy), /Fecha inválida/);
+  assert.throws(() => leerFechasEspeciales({ "2028-01-01": [] }, hoy), /hasta un año/);
+  assert.throws(() => leerFechasEspeciales({ "2026-12-25": [["09:00", "09:00"]] }, hoy), /25 de diciembre.*iguales/);
+  assert.throws(() => leerFechasEspeciales([], hoy), /no son válidas/);
+});
+
+test("pausa: cierra hasta que termina y después se abre solo", () => {
+  const horario = { 1: [["08:00", "16:00"]] };
+  const negocio = { ...TIENDA, horario, pausadoHasta: mx("2026-12-14T10:30:20") };
+  assert.equal(estaAbierto(negocio, mx("2026-12-14T10:00:00")), false);
+  assert.equal(estaAbierto(negocio, mx("2026-12-14T10:31:00")), true);
+  assert.deepEqual(proximaApertura(negocio, mx("2026-12-14T10:00:20")), { dia: "lunes", hora: "10:31", hoy: true });
+  assert.equal(horasMx(horasParaProgramar(negocio, mx("2026-12-14T10:00:20")))[0], "12-14T12:00", "una hora desde que termina");
+  assert.deepEqual(horasMx([inicioDeRespuesta(negocio, mx("2026-12-14T10:10:00"))]), ["12-14T10:30"]);
+  // Termina después de la hora de cerrar: la siguiente apertura es la del horario.
+  const tarde = { ...negocio, pausadoHasta: mx("2026-12-14T16:30:00") };
+  assert.deepEqual(proximaApertura(tarde, mx("2026-12-14T15:40:00")), { dia: "lunes", hora: "08:00", hoy: false });
+});
+
+test("finDePausa: minutos, o por hoy hasta que termina la jornada", () => {
+  const normal = { horario: { 1: [["08:00", "16:00"]] } };
+  const nocturno = { horario: { 1: [["18:00", "02:00"]] } };
+  const fin = (...datos) => horasMx([finDePausa(...datos)])[0];
+  assert.equal(fin(15, normal, mx("2026-12-14T10:00:00")), "12-14T10:15");
+  assert.equal(fin("HOY", normal, mx("2026-12-14T10:00:00")), "12-15T00:00");
+  assert.equal(fin("HOY", { horario: null }, mx("2026-12-14T10:00:00")), "12-15T00:00");
+  assert.equal(fin("HOY", nocturno, mx("2026-12-14T20:00:00")), "12-15T02:00");
+  assert.equal(fin("HOY", nocturno, mx("2026-12-15T01:00:00")), "12-15T02:00", "de madrugada, la jornada es la de ayer");
+  assert.throws(() => finDePausa(20, normal, new Date()), /15, 30 o 60/);
+  // Por hoy no mueve el plazo de un pedido que llegó antes de pausar.
+  const negocio = { ...normal, pausadoHasta: mx("2026-12-15T00:00:00") };
+  assert.deepEqual(horasMx([inicioDeRespuesta(negocio, mx("2026-12-14T10:00:00"))]), ["12-14T10:00"]);
 });

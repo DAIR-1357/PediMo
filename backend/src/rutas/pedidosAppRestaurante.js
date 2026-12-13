@@ -4,11 +4,12 @@
 
 const { ErrorEntrada, leerId, leerTexto } = require("../entrada");
 const { pedidoCliente } = require("../avisos/destinos");
-const { avisarPedidoNuevo } = require("../avisos/pedidoNuevo");
 const { esRecoger } = require("../recoger");
 const { datosAlAceptar, estaApartado, textoHora } = require("../programados");
 
 const MINUTOS_PERMITIDOS = [5, 10, 15, 20, 30, 45, 60];
+/** El que pone el vencimiento automático (src/vencimientos.js). */
+const MOTIVO_SIN_RESPUESTA = "El negocio no respondió a tiempo";
 
 /**
  * Pasa un pedido POR_CONFIRMAR a RECHAZADO. La usan el negocio y el vencimiento automático (src/limpieza.js).
@@ -25,7 +26,7 @@ async function rechazarPedidoApp(tx, { pedidoId, restauranteId, motivo, usuario 
 }
 
 /** El router ya debe tener identificarRestaurante. */
-function registrarPedidosApp(router, prisma, { ahora, tiempoReal, enviarAviso, pagos, avisarCuenta, presentar, incluir }) {
+function registrarPedidosApp(router, prisma, { ahora, reparto, tiempoReal, enviarAviso, pagos, avisarCuenta, presentar, incluir }) {
   const avisarCliente = (pedido, texto) =>
     avisarCuenta(prisma, enviarAviso, { clienteId: pedido.clienteId }, { titulo: `Tu pedido de ${pedido.restaurante?.nombre ?? "Pedimo"}`, texto, ...pedidoCliente(pedido.id) }, { ahora: ahora() });
 
@@ -49,15 +50,15 @@ function registrarPedidosApp(router, prisma, { ahora, tiempoReal, enviarAviso, p
         throw new ErrorEntrada("Este pedido ya no está por aceptar", 409);
       }
       await tx.auditoria.create({
-        data: { entidad: "Pedido", entidadId: String(pedidoId), accion: "ACEPTADO", valorNuevo: programadoPara ? { programadoPara } : { minutos }, usuario: `restaurante:${restauranteId}` },
+        data: { entidad: "Pedido", entidadId: String(pedidoId), accion: "ACEPTADO", valorNuevo: programadoPara ? { programadoPara } : { minutos }, usuario: req.usuario },
       });
       return tx.pedido.findUnique({ where: { id: pedidoId }, include: { ...incluir, restaurante: { select: { nombre: true } } } });
     });
-    res.json({ ok: true, pedido: presentar(pedido) });
+    res.json({ ok: true, pedido: presentar(pedido, req) });
     // El apartado se ofrece después (src/vencimientos.js). El que recoge el cliente, nunca.
     const ofrecido = !estaApartado(pedido) && !esRecoger(pedido);
     tiempoReal.avisarPedido(pedido, { disponibles: ofrecido });
-    if (enviarAviso && ofrecido) avisarPedidoNuevo(prisma, enviarAviso, { pedido, negocio: req.restaurante.nombre, ahora: instante });
+    if (ofrecido) reparto.ofrecer({ pedido, negocio: req.restaurante.nombre, ahora: instante });
     avisarCliente(pedido, programadoPara ? `El negocio aceptó tu pedido para las ${textoHora(programadoPara)}` : `El negocio aceptó tu pedido. Estará listo en unos ${minutos} minutos`);
   });
 
@@ -66,7 +67,7 @@ function registrarPedidosApp(router, prisma, { ahora, tiempoReal, enviarAviso, p
     const motivo = leerTexto(req.body?.motivo, "el motivo", 200);
     const restauranteId = req.restaurante.id;
     const pedido = await prisma.$transaction(async (tx) => {
-      const rechazado = await rechazarPedidoApp(tx, { pedidoId, restauranteId, motivo, usuario: `restaurante:${restauranteId}` });
+      const rechazado = await rechazarPedidoApp(tx, { pedidoId, restauranteId, motivo, usuario: req.usuario });
       if (!rechazado) {
         const existe = await tx.pedido.findFirst({ where: { id: pedidoId, restauranteId }, select: { id: true } });
         throw existe ? new ErrorEntrada("Este pedido ya no está por aceptar", 409) : new ErrorEntrada("Pedido no encontrado", 404);
@@ -74,10 +75,10 @@ function registrarPedidosApp(router, prisma, { ahora, tiempoReal, enviarAviso, p
       return tx.pedido.findUnique({ where: { id: pedidoId }, include: { ...incluir, restaurante: { select: { nombre: true } } } });
     });
     if (pagos && pedido.metodoPago === "TARJETA") await pagos.reembolsarPedido(pedido.id);
-    res.json({ ok: true, pedido: presentar(pedido) });
+    res.json({ ok: true, pedido: presentar(pedido, req) });
     tiempoReal.avisarPedido(pedido);
     avisarCliente(pedido, `El negocio no pudo aceptar tu pedido: ${motivo}`);
   });
 }
 
-module.exports = { registrarPedidosApp, rechazarPedidoApp, MINUTOS_PERMITIDOS };
+module.exports = { registrarPedidosApp, rechazarPedidoApp, MINUTOS_PERMITIDOS, MOTIVO_SIN_RESPUESTA };

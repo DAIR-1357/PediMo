@@ -1,8 +1,10 @@
 // Pedidos que el cliente recoge en el negocio: /api/restaurante/pedidos/:id/listo, /entregar y /no-recogido. Reglas en src/recoger.js.
+// /listo también sirve en los envíos: ahí el aviso es para el repartidor.
 
 const { ErrorEntrada, leerId } = require("../entrada");
 const { avisarCliente } = require("../avisos/avisarCliente");
-const { entregarEnLocal, marcarListo, reportarNoRecogido } = require("../recoger");
+const { pedidoRepartidor } = require("../avisos/destinos");
+const { entregarEnLocal, esRecoger, marcarListo, reportarNoRecogido } = require("../recoger");
 
 /** El router ya debe tener identificarRestaurante. */
 function registrarRecoger(router, prisma, { ahora, tiempoReal, enviarAviso, avisarCuenta, presentar, incluir }) {
@@ -10,13 +12,22 @@ function registrarRecoger(router, prisma, { ahora, tiempoReal, enviarAviso, avis
   async function atender(req, res, accion, momento, extra = {}) {
     const id = leerId(req.params.id, "del pedido");
     const instante = ahora();
-    const { repetido, razon } = await prisma.$transaction((tx) => accion(tx, { pedidoId: id, restauranteId: req.restaurante.id, ahora: instante, ...extra }));
+    const { repetido, razon } = await prisma.$transaction((tx) => accion(tx, { pedidoId: id, restauranteId: req.restaurante.id, usuario: req.usuario, ahora: instante, ...extra }));
     const pedido = await prisma.pedido.findUnique({ where: { id }, include: incluir });
     if (razon) {
       const { intentosClave, claveBloqueada } = pedido;
       res.status(409).json({ ok: false, error: `No se entregó: ${razon}`, intentosClave, claveBloqueada });
-    } else res.json({ ok: true, repetido, pedido: presentar(pedido) });
+    } else res.json({ ok: true, repetido, pedido: presentar(pedido, req) });
     if (repetido) return;
+    if (!esRecoger(pedido)) {
+      // Sin repartidor todavía, lo ven en la lista de disponibles.
+      tiempoReal.avisarPedido(pedido, { disponibles: pedido.repartidorId === null });
+      if (pedido.repartidorId !== null) {
+        const aviso = { titulo: `El pedido ${id} ya está listo`, texto: `Pasa por él a ${req.restaurante.nombre}`, ...pedidoRepartidor(id) };
+        avisarCuenta(prisma, enviarAviso, { repartidorId: pedido.repartidorId }, aviso, { ahora: instante });
+      }
+      return;
+    }
     tiempoReal.avisarPedido(pedido);
     if (!razon) avisarCliente(prisma, enviarAviso, pedido, momento, { ahora: instante, avisarCuenta });
   }

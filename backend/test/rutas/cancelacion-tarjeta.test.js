@@ -193,7 +193,7 @@ describe("en pedimo_test", () => {
     await conTarjeta("ENTREGADO", "2026-12-14"); // ya es de la semana siguiente
     const l = await lista();
     assert.deepEqual(l.corte, { desde: "2026-12-07", hasta: "2026-12-13", plazoPago: "2026-12-15" });
-    assert.deepEqual(l.repartidores, [{ id: repartidor.id, nombre: repartidor.nombre, estado: "ACTIVO", debeCentavos: 26700, porPagarCentavos: 24000 }]);
+    assert.deepEqual(l.repartidores, [{ id: repartidor.id, nombre: repartidor.nombre, estado: "ACTIVO", cuentaBancaria: null, debeCentavos: 26700, porPagarCentavos: 24000 }]);
 
     const pagar = (cuerpo) => llamar(`/admin/repartidores/${repartidor.id}/pagos`, { cuerpo });
     const pago = { idRegistro: "p-1", montoCentavos: 24000, comprobante: "SPEI 1" };

@@ -3,19 +3,16 @@
 
 const { ErrorEntrada } = require("../entrada");
 const { exigirApp } = require("../middleware/exigirApp");
+const { ERROR_NO_DISPONIBLE, estaDisponible } = require("../tomarPedido");
 const { exigirPerfil } = require("./perfilRepartidor");
 
 // Lo que dura el horario de operación (7 a 11 pm).
 const HORAS_DISPONIBLE = 4;
-const ERROR_NO_DISPONIBLE = "Actívate como disponible para ver y tomar pedidos";
-
-function estaDisponible({ disponibleHasta }, ahora) {
-  return disponibleHasta !== null && disponibleHasta > ahora;
-}
 
 const presentar = (repartidor, ahora) => ({
   ok: true,
   disponibleHasta: estaDisponible(repartidor, ahora) ? repartidor.disponibleHasta.toISOString() : null,
+  aceptaAutomatico: repartidor.aceptaAutomatico,
 });
 
 function exigirDisponible(ahora) {
@@ -25,7 +22,8 @@ function exigirDisponible(ahora) {
   };
 }
 
-function registrarDisponibilidad(router, prisma, { ahora, soloApp }) {
+/** @param alActivarse () => void: quizá ya hay un pedido para él, si acepta en automático */
+function registrarDisponibilidad(router, prisma, { ahora, soloApp, alActivarse = () => {} }) {
   router.get("/disponibilidad", (req, res) => {
     res.set("Cache-Control", "no-store").json(presentar(req.repartidor, ahora()));
   });
@@ -48,8 +46,23 @@ function registrarDisponibilidad(router, prisma, { ahora, soloApp }) {
       data: { disponibleHasta },
     });
     if (count === 0) throw new ErrorEntrada("Repartidor suspendido o dado de baja", 403);
-    res.json(presentar({ disponibleHasta }, momento));
+    res.json(presentar({ ...req.repartidor, disponibleHasta }, momento));
+    if (disponibleHasta !== null && req.repartidor.aceptaAutomatico) alActivarse();
+  });
+
+  const validarModo = (req, res, next) => {
+    if (typeof req.body?.activo !== "boolean") throw new ErrorEntrada("Se espera { activo: true o false }");
+    if (req.body.activo) return exigirApp(soloApp)(req, res, () => exigirPerfil(req, res, next));
+    next();
+  };
+
+  // Aceptar en automático (src/repartir.js). Se queda como lo deje; solo funciona mientras está disponible.
+  router.post("/automatico", validarModo, async (req, res) => {
+    const aceptaAutomatico = req.body.activo;
+    await prisma.repartidor.update({ where: { id: req.repartidor.id }, data: { aceptaAutomatico } });
+    res.json(presentar({ ...req.repartidor, aceptaAutomatico }, ahora()));
+    if (aceptaAutomatico) alActivarse();
   });
 }
 
-module.exports = { ERROR_NO_DISPONIBLE, HORAS_DISPONIBLE, estaDisponible, exigirDisponible, registrarDisponibilidad };
+module.exports = { HORAS_DISPONIBLE, estaDisponible, exigirDisponible, registrarDisponibilidad };

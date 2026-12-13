@@ -59,9 +59,15 @@ export default function Reportes({ api }) {
                   <dd>{formatoPesos(-r.perdidasCancelacionCentavos)}</dd>
                 </>
               )}
+              {r.bonosCentavos > 0 && (
+                <>
+                  <dt>Bonos de repartidores</dt>
+                  <dd>{formatoPesos(-r.bonosCentavos)}</dd>
+                </>
+              )}
               {r.comisionesProcesadorCentavos > 0 && (
                 <>
-                  <dt>Comisión por cobros con tarjeta</dt>
+                  <dt>Comisión por cobros con tarjeta y fichas</dt>
                   <dd>{formatoPesos(-r.comisionesProcesadorCentavos)}</dd>
                 </>
               )}

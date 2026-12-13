@@ -279,7 +279,7 @@ describe("rutas /api/repartidor en pedimo_test", () => {
     reloj = new Date("2026-12-08T01:00:00.000Z");
     assert.deepEqual([await hasta(), await verLista()], [null, 403]);
     const r = await cambiarDisponible(id, true);
-    assert.deepEqual([r.status, await r.json()], [200, { ok: true, disponibleHasta: "2026-12-08T05:00:00.000Z" }]);
+    assert.deepEqual([r.status, await r.json()], [200, { ok: true, disponibleHasta: "2026-12-08T05:00:00.000Z", aceptaAutomatico: false }]);
     assert.deepEqual([await hasta(), await verLista()], ["2026-12-08T05:00:00.000Z", 200]);
 
     reloj = new Date("2026-12-08T02:00:00.000Z");

@@ -84,8 +84,13 @@ function Confirmacion({ registro, montos, menu, api, alCorregir }) {
           <dd>{formatoPesos(montos.tarifaClienteCentavos)}</dd>
           <dt className="monto-principal">Total que paga el cliente</dt>
           <dd className="monto-principal">{formatoPesos(montos.totalClienteCentavos)}</dd>
-          <dt>Tu comisión al entregarse</dt>
-          <dd>{formatoPesos(montos.comisionRestauranteCentavos)}</dd>
+          {/* null para un empleado. */}
+          {montos.comisionRestauranteCentavos !== null && (
+            <>
+              <dt>Tu comisión al entregarse</dt>
+              <dd>{formatoPesos(montos.comisionRestauranteCentavos)}</dd>
+            </>
+          )}
         </dl>
       </section>
       <BarraAccion>

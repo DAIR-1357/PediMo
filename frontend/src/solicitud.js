@@ -17,7 +17,7 @@ export const GIROS = ['Comida', 'Abarrotes', 'Panadería', 'Farmacia', 'Papeler�
 export const OTRO_GIRO = 'Otro'
 
 const DOCUMENTOS = Object.fromEntries([...INE, ...MOTOCICLETA])
-const ETIQUETAS = { ...DOCUMENTOS, NEGOCIO: 'Foto del negocio', ROSTRO: 'Rostro', VEHICULO: 'Vehículo', REPORTE: 'Foto del problema' }
+const ETIQUETAS = { ...DOCUMENTOS, NEGOCIO: 'Foto del negocio', ROSTRO: 'Rostro', VEHICULO: 'Vehículo', REPORTE: 'Foto del problema', DEPOSITO: 'Comprobante' }
 export const etiquetaFoto = (tipo) => ETIQUETAS[tipo] ?? tipo
 export const esDocumento = ({ tipo }) => Object.hasOwn(DOCUMENTOS, tipo)
 
@@ -65,9 +65,10 @@ export function valoresIniciales(anterior) {
     const enLista = GIROS.includes(giro)
     return { nombre, direccion, contacto, giro: enLista ? giro : OTRO_GIRO, otroGiro: enLista ? '' : giro }
   }
-  if (tipoVehiculo !== 'MOTOCICLETA') return { nombre, fechaNacimiento }
+  const codigoInvitacion = anterior.codigoInvitacion ?? ''
+  if (tipoVehiculo !== 'MOTOCICLETA') return { nombre, fechaNacimiento, codigoInvitacion }
   const vehiculoPropio = anterior.vehiculoPropio ? 'si' : 'no'
-  return { nombre, fechaNacimiento, vehiculoPropio, tieneLicencia: 'si', placas, licenciaVence, seguroVence }
+  return { nombre, fechaNacimiento, codigoInvitacion, vehiculoPropio, tieneLicencia: 'si', placas, licenciaVence, seguroVence }
 }
 
 /** [{ id, tipo }] → { [clave]: id }. Las del negocio se numeran como en el formulario. */
@@ -96,6 +97,7 @@ export function prepararSolicitud(v, { fotos, guardadas = {}, ubicacion, hoy }) 
   exigir(v.aceptaAviso, 'Para continuar debes aceptar el aviso de privacidad')
   return {
     tipo: v.tipo, nombre: v.nombre, ...propios, aceptaAviso: true,
+    ...(esRepartidor && v.codigoInvitacion?.trim() ? { codigoInvitacion: v.codigoInvitacion.trim() } : {}),
     fotos: campos.filter(([clave]) => fotos[clave]).map(([clave]) => ({ tipo: clave.replace(/_\d$/, ''), imagen: fotos[clave] })),
     fotosGuardadas: campos.filter(([clave]) => !fotos[clave] && guardadas[clave]).map(([clave]) => guardadas[clave]),
   }

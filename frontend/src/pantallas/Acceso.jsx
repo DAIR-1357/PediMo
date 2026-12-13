@@ -7,7 +7,7 @@ import { useAccion } from './useAccion.js'
 
 const AYUDA_TRABAJO = (
   <>
-    <p className="nota">¿Olvidaste tu contraseña? Pide al administrador un enlace nuevo. Si todavía tienes PIN, escríbelo como contraseña.</p>
+    <p className="nota">¿Olvidaste tu contraseña? Pide un enlace nuevo al administrador o, si eres empleado, al dueño del negocio. Si todavía tienes PIN, escríbelo como contraseña.</p>
     <p className="nota">Si tu solicitud todavía no se aprueba, <a href="#/registro">verifica otra vez tu teléfono</a> para crear otra.</p>
   </>
 )
@@ -72,11 +72,11 @@ export function AccesoCliente({ aviso, alEntrar }) {
 }
 
 /** Sesión vencida de un repartidor, restaurante o cliente: ya se sabe de quién es y solo pide la contraseña. */
-export function RenovarAcceso({ rol, id, aviso, alEntrar }) {
+export function RenovarAcceso({ rol, id, empleadoId, aviso, alEntrar }) {
   const secreto = useRef(null)
 
   return (
-    <Formulario aviso={aviso} ayuda={rol === 'cliente' ? AYUDA_CLIENTE : undefined} enviar={async () => alEntrar(await renovar(rol, id, secreto.current.value))}>
+    <Formulario aviso={aviso} ayuda={rol === 'cliente' ? AYUDA_CLIENTE : undefined} enviar={async () => alEntrar(await renovar(rol, id, secreto.current.value, { empleadoId }))}>
       <Campo id="secreto" etiqueta="Contraseña" ref={secreto} type="password" autoComplete="current-password" />
     </Formulario>
   )

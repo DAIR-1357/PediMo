@@ -127,7 +127,7 @@ describe("mensajes al cliente en pedimo_test", () => {
     assert.equal(pagina.cache, "no-store");
     assert.deepEqual(pagina.datos.pedido, {
       id, estado: "ASIGNADO", negocio: "Fonda", repartidor: "Juan Pérez", pagadoAnticipado: false,
-      aceptadoEn: null, listoEstimado: null, porLlegar: null,
+      aceptadoEn: null, listoEstimado: null, porLlegar: null, esperaHasta: null,
       montoComidaCentavos: 30000, tarifaClienteCentavos: 3000, totalCobrarCentavos: 33000,
       productos: [{ productoId: producto.id, nombre: "Guisado", cantidad: 2 }], claveEntrega: CLAVE_PRUEBA,
     });

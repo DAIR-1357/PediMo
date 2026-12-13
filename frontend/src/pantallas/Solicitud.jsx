@@ -104,10 +104,11 @@ function CamposNegocio({ inicial, ubicacion, setUbicacion }) {
 /**
  * Datos y documentos para incorporarse. La revisa el administrador.
  * @param telefono el de la cuenta, ya verificado
+ * @param pideCodigo hay bono para quien invita: se puede escribir su código
  * @param anterior la solicitud rechazada que se corrige, o null. Solo cuenta al abrir: recargarla no borra lo escrito.
  * @param enviar recibe lo que devuelve prepararSolicitud
  */
-export default function Solicitud({ telefono, anterior, enviar }) {
+export default function Solicitud({ telefono, pideCodigo = false, anterior, enviar }) {
   const [previa] = useState(anterior)
   const [guardadas] = useState(() => clavesDeFotos(anterior?.fotos))
   const [hoy] = useState(() => diaLocal(new Date()))
@@ -150,6 +151,9 @@ export default function Solicitud({ telefono, anterior, enviar }) {
       {esRepartidor
         ? <CamposRepartidor key="repartidor" hoy={hoy} inicial={inicial} vehiculo={vehiculo} setVehiculo={setVehiculo} />
         : <CamposNegocio key="negocio" inicial={inicial} ubicacion={ubicacion} setUbicacion={setUbicacion} />}
+      {esRepartidor && pideCodigo && (
+        <Campo nombre="codigoInvitacion" etiqueta="Código de invitación (opcional)" ayuda="Si te invitó un repartidor de Pedimo, pídele el suyo" autoCapitalize="characters" autoComplete="off" maxLength={12} defaultValue={inicial.codigoInvitacion} />
+      )}
 
       <h2>Documentos</h2>
       <p className="nota">Que se lean completos, sin reflejos ni dedos encima. Solo los verá el administrador.</p>

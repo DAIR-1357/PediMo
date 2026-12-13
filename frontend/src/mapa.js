@@ -47,6 +47,29 @@ export function crearMapa(elemento, { ubicacion, lugar, alMarcar }) {
   return { marcar, quitar: () => mapa.remove() }
 }
 
+/**
+ * Mapa de solo lectura con varios negocios. Toca uno para ver su nombre.
+ * @param negocios [{ nombre, nivel: 'ALTA'|'NORMAL', ubicacion }] al menos uno
+ * @returns { quitar() }
+ */
+export function crearMapaNegocios(elemento, negocios) {
+  const mapa = L.map(elemento, { zoomAnimation: false }).setView(ATLIACA, 15)
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>',
+  }).addTo(mapa)
+  const puntos = negocios.map(({ nombre, nivel, ubicacion }) => {
+    const punto = [ubicacion.latitud, ubicacion.longitud]
+    const lado = nivel === 'ALTA' ? 34 : 20
+    const texto = document.createElement('span') // como texto y no como HTML: el nombre lo escribe el negocio
+    texto.textContent = nombre
+    L.marker(punto, { icon: L.divIcon({ className: 'marcador', iconSize: [lado, lado] }), alt: nombre, title: nombre }).bindPopup(texto).addTo(mapa)
+    return punto
+  })
+  mapa.fitBounds(L.latLngBounds(puntos), { padding: [32, 32], maxZoom: 16, animate: false })
+  return { quitar: () => mapa.remove() }
+}
+
 const NOMBRES_SEGUIMIENTO = { negocio: 'Negocio', destino: 'Tu entrega', repartidor: 'Repartidor' }
 
 /**

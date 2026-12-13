@@ -8,7 +8,7 @@ const { aCentavos } = require("../../calculos/dinero");
 const { montosPedido } = require("../../calculos/montosPedido");
 const { debeReembolsarse, ESTADOS_SIN_COBRO } = require("../../pagos");
 const { CAUSAS, causasPosibles, repartirCancelacion } = require("../../calculos/cancelacion");
-const { montosCancelacion } = require("../../cuentaRepartidor");
+const { cargoDe, desistio, montosCobrados } = require("../../desistir");
 const { sinRepartidor } = require("../../limites");
 const { estaApartado } = require("../../programados");
 const { esRecoger } = require("../../recoger");
@@ -21,6 +21,7 @@ const CAMPOS = {
   id: true,
   dia: true,
   estado: true,
+  repartidorId: true,
   clienteNombre: true,
   clienteTelefono: true,
   clienteDireccion: true,
@@ -36,10 +37,12 @@ const CAMPOS = {
   comisionRestaurante: true,
   pagadoAnticipado: true,
   metodoPago: true,
-  pago: { select: { estado: true } },
+  pago: { select: { estado: true, montoDevuelto: true } },
   porResolver: true,
   causaCancelacion: true,
+  porcentajeCancelacion: true,
   impago: true,
+  ausente: true,
   motivoRechazo: true,
   avisoRepartidorEn: true,
   programadoPara: true,
@@ -56,6 +59,8 @@ const CAMPOS = {
   repartidor: { select: { id: true, nombre: true } },
   ...INCLUIR_MENSAJE,
 };
+
+const presentarCargo = ({ cargoCentavos, devolucionCentavos }) => ({ cargoCentavos, devolucionCentavos });
 
 function presentarPedido(p) {
   const montos = montosPedido(p);
@@ -83,18 +88,21 @@ function presentarPedido(p) {
     metodoPago: p.metodoPago,
     estadoPago: p.pago?.estado ?? null, // solo con tarjeta
     // Ya se cobró y todavía no se puede devolver. El servidor lo reintenta (src/vencimientos.js).
-    reembolsoPendiente: p.pago?.estado === "APROBADO" && debeReembolsarse(p),
+    reembolsoPendiente: p.pago?.estado === "APROBADO" && debeReembolsarse(p, p.pago),
     porResolver: p.porResolver,
     causaCancelacion: p.causaCancelacion,
+    // El cliente lo canceló ya aceptado: cuánto pagó y cuánto se le devuelve.
+    cargo: desistio(p) ? presentarCargo(cargoDe(p)) : null,
     // Qué pasaría con el dinero según la causa que elija.
     ...(p.porResolver
-      ? { opciones: causasPosibles(p).map((causa) => ({ causa, ...repartirCancelacion({ causa, ...montosCancelacion(p) }) })) }
+      ? { opciones: causasPosibles(p).map((causa) => ({ causa, ...repartirCancelacion({ causa, ...montosCobrados(p) }) })) }
       : {}),
     intentosClave: p.intentosClave,
     claveBloqueada: p.claveBloqueada,
     mensaje: leerEstadoMensaje(p),
     motivoCancelacion: p.motivoCancelacion,
     impago: p.impago,
+    ausente: p.ausente, // se le esperó y no salió
     motivoRechazo: p.motivoRechazo,
     sinRepartidor: sinRepartidor(p),
     programadoPara: p.programadoPara?.toISOString() ?? null,
@@ -146,7 +154,7 @@ function registrarPedidos(router, prisma, { ahora, tiempoReal, pagos = null, env
         entidadId: id,
         accion: "CANCELACION_RESUELTA",
         valorAnterior: { porResolver: true },
-        valorNuevo: { causa, motivo, ...repartirCancelacion({ causa, ...montosCancelacion(actual) }) },
+        valorNuevo: { causa, motivo, ...repartirCancelacion({ causa, ...montosCobrados(actual) }) },
       });
       return { repetido: false, pedido: actual, clienteId: anterior.clienteId };
     });

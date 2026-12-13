@@ -332,3 +332,19 @@ test('enviarSolicitud: manda los datos y muestra el error del servidor', async (
   assert.deepEqual(llamada, ['/api/solicitudes', datos, `Bearer ${TOKEN}`])
   await assert.rejects(enviarSolicitud(TOKEN, datos, { fetch: async () => json({ ok: false, error: 'Falta el nombre' }, 400) }), { message: 'Falta el nombre' })
 })
+
+test('empleado: su sesión es la del negocio con empleadoId, y la renueva con su propia cuenta', async () => {
+  const guardado = new Map()
+  const almacenamiento = { getItem: (k) => guardado.get(k) ?? null, setItem: (k, v) => guardado.set(k, v), removeItem: (k) => guardado.delete(k) }
+  const enviados = []
+  const fetch = async (_, { body }) => {
+    enviados.push(JSON.parse(body))
+    return new Response(JSON.stringify({ ok: true, token: `t${enviados.length}`, rol: 'RESTAURANTE', id: 5, empleadoId: 8 }))
+  }
+  assert.equal(await entrarConTelefono('7471234567', 'contraseña', { fetch, app: false, almacenamiento }), 'restaurante')
+  vencerSesion('restaurante', 't1', almacenamiento)
+  assert.deepEqual(leerSesion('restaurante', almacenamiento), { id: 5, token: null, empleadoId: 8 })
+  await renovar('restaurante', 5, 'contraseña', { empleadoId: 8, fetch, app: false, almacenamiento })
+  assert.deepEqual(enviados[1], { rol: 'EMPLEADO', id: 8, secreto: 'contraseña' })
+  assert.deepEqual(leerSesion('restaurante', almacenamiento), { id: 5, token: 't2', empleadoId: 8 })
+})

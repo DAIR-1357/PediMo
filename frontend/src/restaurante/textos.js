@@ -50,6 +50,25 @@ export function formatoDia(dia) {
   return DIA.format(new Date(`${dia}T00:00:00Z`))
 }
 
+const MES = new Intl.DateTimeFormat('es-MX', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+
+/** '2026-11' → 'noviembre de 2026' */
+export const formatoMes = (mes) => MES.format(new Date(`${mes}-01T00:00:00Z`))
+
+/** 14 → 'De 2 a 3 pm' */
+export function textoFranja(hora) {
+  const fin = (hora + 1) % 24
+  const doce = (h) => h % 12 || 12
+  const parte = (h) => (h < 12 ? 'am' : 'pm')
+  return `De ${doce(hora)}${parte(hora) === parte(fin) ? '' : ` ${parte(hora)}`} a ${doce(fin)} ${parte(fin)}`
+}
+
+export function sumarDias(dia, dias) {
+  const fecha = new Date(`${dia}T00:00:00Z`)
+  fecha.setUTCDate(fecha.getUTCDate() + dias)
+  return fecha.toISOString().slice(0, 10)
+}
+
 /** Lunes de la semana (lunes a domingo) de un día AAAA-MM-DD. */
 export function lunesDe(dia) {
   const fecha = new Date(`${dia}T00:00:00Z`)

@@ -6,8 +6,8 @@ import Aviso from './Aviso.jsx'
 const ESPERA_MINIMA_MS = 30_000 // si el reloj del teléfono va adelantado, no se consulta sin parar
 const ESPERA_MAXIMA_MS = 3_600_000
 
-/** @param consulta resultado de useConsulta con { disponibleHasta }. El cambio va directo al servidor: no se guarda sin señal. */
-export default function Disponibilidad({ consulta, cambiar, bloqueado }) {
+/** @param consulta resultado de useConsulta con { disponibleHasta, aceptaAutomatico }. El cambio va directo al servidor: no se guarda sin señal. */
+export default function Disponibilidad({ consulta, cambiar, cambiarAutomatico, bloqueado }) {
   const { datos, error: errorConsulta, recargar } = consulta
   const { ocupado, error, ejecutar } = useAccion()
 
@@ -23,8 +23,8 @@ export default function Disponibilidad({ consulta, cambiar, bloqueado }) {
   const disponible = datos.disponibleHasta !== null
 
   // También si falla: pudo aplicarse y perderse la respuesta.
-  async function alternar() {
-    await ejecutar(() => cambiar(!disponible))
+  async function aplicar(accion) {
+    await ejecutar(accion)
     recargar()
   }
 
@@ -39,9 +39,18 @@ export default function Disponibilidad({ consulta, cambiar, bloqueado }) {
         </p>
       </div>
       {error && <Aviso tipo="error" role="alert">{error}</Aviso>}
-      <button type="button" className={disponible ? 'boton boton-secundario' : 'boton'} disabled={ocupado || bloqueado} onClick={alternar}>
+      <button type="button" className={disponible ? 'boton boton-secundario' : 'boton'} disabled={ocupado || bloqueado} onClick={() => aplicar(() => cambiar(!disponible))}>
         {disponible ? 'Dejar de recibir' : 'Activarme'}
       </button>
+      {disponible && (
+        <div className="campo">
+          <label className="casilla">
+            <input type="checkbox" checked={datos.aceptaAutomatico} disabled={ocupado || bloqueado} onChange={() => aplicar(() => cambiarAutomatico(!datos.aceptaAutomatico))} />
+            <span>Aceptar pedidos en automático</span>
+          </label>
+          <p className="nota">Si no llevas ninguno, te asignamos el siguiente. Tienes 3 minutos para tocar “Voy por él”; si no, pasa a otro y esto se apaga.</p>
+        </div>
+      )}
     </section>
   )
 }

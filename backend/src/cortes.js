@@ -3,22 +3,24 @@
 
 const { resumirPedidos, aplicarDescuentos, sumarComidaTarjeta } = require("./calculos/corte");
 const { aCentavos } = require("./calculos/dinero");
+const { CAMPOS_COBRO, montosCobrados } = require("./desistir");
 const { DIAS_PLAZO, sumarDias, lunesDe, lunesDelDia, semanaDeCobro } = require("./semana");
 const { fechaISO } = require("./entrada");
 
 const CAMPOS_PEDIDO = {
-  id: true, dia: true, estado: true, montoComida: true, comisionRestaurante: true, metodoPago: true, porResolver: true, causaCancelacion: true,
+  ...CAMPOS_COBRO, id: true, dia: true, estado: true, metodoPago: true, porResolver: true,
 };
 /** Los mismos que negocioCobra() en calculos/cancelacion.js. */
 const COBRABLES = { OR: [{ estado: "ENTREGADO" }, { porResolver: true }, { causaCancelacion: { not: null } }] };
 
 /** Pedido en el formato de calculos/corte.js. */
 function paraResumen(p) {
+  const { montoComidaCentavos, comisionCentavos } = montosCobrados(p);
   return {
     id: p.id,
     estado: p.estado,
-    montoComidaCentavos: aCentavos(p.montoComida),
-    comisionCentavos: aCentavos(p.comisionRestaurante),
+    montoComidaCentavos,
+    comisionCentavos,
     pagadoConTarjeta: p.metodoPago === "TARJETA",
     porResolver: p.porResolver,
     causaCancelacion: p.causaCancelacion,

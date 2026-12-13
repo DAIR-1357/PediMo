@@ -14,7 +14,7 @@ import FormularioDatos from '../admin/FormularioDatos.jsx'
 import FotoCatalogo from './FotoCatalogo.jsx'
 import OpcionesProducto from './OpcionesProducto.jsx'
 
-function Producto({ producto: p, editar, cambiarFoto, cambiarOpciones }) {
+function Producto({ producto: p, editar, cambiarFoto, cambiarOpciones, esEmpleado }) {
   const [editando, setEditando] = useState(false)
   const [conOpciones, setConOpciones] = useState(false)
 
@@ -52,8 +52,8 @@ function Producto({ producto: p, editar, cambiarFoto, cambiarOpciones }) {
       {p.seccion && <p className="nota">{p.seccion}</p>}
       {p.descripcion && <p>{p.descripcion}</p>}
       {p.grupos.length > 0 && <p className="nota">Se elige: {p.grupos.map((g) => g.nombre).join(', ')}</p>}
-      <Boton clase="boton-secundario" onClick={() => setEditando(true)}>Editar {p.nombre}</Boton>
-      <Boton clase="boton-secundario" onClick={() => setConOpciones(true)}>Opciones de {p.nombre}</Boton>
+      {!esEmpleado && <Boton clase="boton-secundario" onClick={() => setEditando(true)}>Editar {p.nombre}</Boton>}
+      {!esEmpleado && <Boton clase="boton-secundario" onClick={() => setConOpciones(true)}>Opciones de {p.nombre}</Boton>}
       <Confirmacion
         key={String(p.activo)} // se cierra cuando el cambio ya se ve
         textoAbrir={`${p.activo ? 'Desactivar' : 'Activar'} ${p.nombre}`}
@@ -65,8 +65,8 @@ function Producto({ producto: p, editar, cambiarFoto, cambiarOpciones }) {
   )
 }
 
-/** El negocio maneja aquí sus productos. No se borran: se desactivan y se pueden volver a activar. */
-export default function MenuNegocio({ api }) {
+/** El negocio maneja aquí sus productos. No se borran: se desactivan y se pueden volver a activar. Un empleado solo hace eso. */
+export default function MenuNegocio({ api, esEmpleado }) {
   const consulta = useConsulta(api.obtenerProductos)
   const { recargar } = consulta
   const [alta, setAlta] = useState(false)
@@ -95,7 +95,7 @@ export default function MenuNegocio({ api }) {
     <ConConsulta consulta={consulta}>
       {(productos) => (
         <>
-          {productos.length > 0 && <a className="volver" href="#/restaurante/promociones"><Icono nombre="tarifas" />Promociones en la app</a>}
+          {!esEmpleado && productos.length > 0 && <a className="volver" href="#/restaurante/promociones"><Icono nombre="tarifas" />Promociones en la app</a>}
           {alta && (
             <section className="tarjeta" aria-labelledby="titulo-alta">
               <h2 id="titulo-alta">Nuevo producto</h2>
@@ -113,9 +113,9 @@ export default function MenuNegocio({ api }) {
           )}
           {productos.length === 0 && <Vacio icono="menu">Agrega tu primer producto para poder registrar pedidos.</Vacio>}
           <ul className="lista rejilla">
-            {productos.map((p) => <Producto key={p.id} producto={p} editar={editar} cambiarFoto={cambiarFoto} cambiarOpciones={cambiarOpciones} />)}
+            {productos.map((p) => <Producto key={p.id} producto={p} editar={editar} cambiarFoto={cambiarFoto} cambiarOpciones={cambiarOpciones} esEmpleado={esEmpleado} />)}
           </ul>
-          {!alta && (
+          {!alta && !esEmpleado && (
             <BarraAccion>
               <Boton onClick={abrirAlta}>Nuevo producto</Boton>
             </BarraAccion>

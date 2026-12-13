@@ -15,6 +15,8 @@ const TRAZOS = {
   reglas: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4',
   cupones: 'M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4zM10 9v.01M10 12v.01M10 15v.01',
   cortes: 'M4 6h16v15H4zM4 11h16M8 3v5M16 3v5M9 16l2 2 4-4',
+  depositos: 'M3 7h18v10H3zM3 11h18M7 15h4',
+  facturas: 'M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h7',
   reportes: 'M4 4v16h16M8 15l4-5 3 3 5-7',
   perfil: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4 21c0-4 3.5-6 8-6s8 2 8 6',
   menu: 'M4 5h16M4 12h16M4 19h10',
@@ -36,6 +38,7 @@ const TRAZOS = {
   salir: 'M14 4H5v16h9M10 12h11M17 8l4 4-4 4',
   volver: 'M20 12H4M11 5l-7 7 7 7',
   alerta: 'M12 4 2.5 20h19zM12 10v4.5M12 17.5h.01',
+  ruta: 'M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11zM12 7.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5',
   error: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7.5v5.5M12 16.5h.01',
   exito: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M8 12.5l3 3 5-6',
 }

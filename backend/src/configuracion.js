@@ -55,7 +55,10 @@ async function cargarParametros(prisma, fecha = new Date()) {
     topeEfectivoNuevo: parametros.topeEfectivoNuevo,
     cuotaServicio: parametros.cuotaServicio,
     cargoPrioridad: parametros.cargoPrioridad,
+    cargoCancelacionPorcentaje: parametros.cargoCancelacionPorcentaje,
+    minutosEsperaCliente: parametros.minutosEsperaCliente,
+    topeDeudaRepartidor: parametros.topeDeudaRepartidor,
   };
 }
 
-module.exports = { cargarParametros, ErrorConfiguracion };
+module.exports = { cargarParametros, filtroVigencia, ErrorConfiguracion };

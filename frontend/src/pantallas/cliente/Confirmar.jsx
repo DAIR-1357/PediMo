@@ -191,6 +191,9 @@ function Formulario({ api, carrito, vaciar, negocio, recoge, cambiarTipo, direcc
         {metodoPago === 'TARJETA' && !recoge && (
           <p className="nota">Si el repartidor llega y nadie recibe el pedido, tu pago no se devuelve. Si no te llega por otra causa, te lo devolvemos completo.</p>
         )}
+        {metodoPago === 'TARJETA' && cotizacion && (
+          <p className="nota">Cancelar es gratis hasta que el negocio acepta. Después pagas {cotizacion.cargoCancelacionPorcentaje}% de los productos y la cuota de servicio{recoge ? ', y solo se puede hasta que esté listo' : '; si un repartidor ya lo tomó, también el envío. Cuando lo recoge ya no se puede cancelar'}.</p>
+        )}
         <Campo id="notas" etiqueta="Notas del pedido (opcional)">
           <textarea id="notas" ref={notas} rows={2} maxLength={MAX_NOTAS} disabled={fijo} placeholder={recoge ? 'Sin cubiertos, gracias…' : 'Toca el timbre, necesito cambio de $500…'} />
         </Campo>

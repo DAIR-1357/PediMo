@@ -6,8 +6,11 @@ const { ErrorEntrada } = require("../entrada");
 
 const ID_PAGO = /^[\w-]{1,64}$/;
 
-/** @param alAprobar (pedido) => void: el pedido acaba de pasar a POR_CONFIRMAR */
-function crearRutasPagos(pagos, { alAprobar = () => {} } = {}) {
+/**
+ * @param alAprobar (pedido) => void: el pedido acaba de pasar a POR_CONFIRMAR
+ * @param alPagarDeuda ({ repartidorId, montoCentavos }) => void: se contó la ficha de un repartidor
+ */
+function crearRutasPagos(pagos, { ahora = () => new Date(), alAprobar = () => {}, alPagarDeuda = () => {} } = {}) {
   const router = express.Router();
 
   // Mercado Pago reintenta si no recibe 200/201. Un aviso que no es de pago se acepta sin hacer nada.
@@ -16,7 +19,7 @@ function crearRutasPagos(pagos, { alAprobar = () => {} } = {}) {
     const tipo = req.query.type ?? req.body?.type;
     const idPago = String(req.query["data.id"] ?? req.body?.data?.id ?? "");
     if (tipo !== "payment" || !ID_PAGO.test(idPago)) return res.json({ ok: true });
-    const pedido = await pagos.confirmarPago(idPago);
+    const pedido = await pagos.confirmarPago(idPago, { alPagarDeuda, ahora: ahora() });
     res.json({ ok: true });
     if (pedido) alAprobar(pedido);
   });
@@ -28,7 +31,7 @@ function crearRutasPagos(pagos, { alAprobar = () => {} } = {}) {
       if (typeof aprobado !== "boolean") throw new ErrorEntrada("aprobado debe ser verdadero o falso");
       const idPago = pagos.procesador.simular(req.params.idPreferencia, aprobado);
       if (!idPago) throw new ErrorEntrada("Ese pago no existe", 404);
-      const pedido = await pagos.confirmarPago(idPago);
+      const pedido = await pagos.confirmarPago(idPago, { alPagarDeuda, ahora: ahora() });
       res.json({ ok: true, aprobado: pedido !== null });
       if (pedido) alAprobar(pedido);
     });

@@ -113,7 +113,7 @@ describe("protecciones del efectivo en pedimo_test", () => {
     const { clientes } = (await admin("GET", "/clientes/bloqueados")).datos;
     assert.equal(clientes.length, 1);
     assert.deepEqual(clientes[0].impagos, [
-      { pedidoId: pedido.id, dia: "2026-11-25", totalCentavos: 33000, motivo: "No salió", restaurante: "Fonda Prueba", repartidor: "Repartidor Prueba" },
+      { pedidoId: pedido.id, dia: "2026-11-25", totalCentavos: 33000, motivo: "No salió", ausente: false, restaurante: "Fonda Prueba", repartidor: "Repartidor Prueba" },
     ]);
 
     assert.equal((await admin("POST", `/clientes/${ana.id}/desbloquear`, {})).status, 400, "pide motivo");
@@ -193,7 +193,7 @@ describe("protecciones del efectivo en pedimo_test", () => {
 
   test("el administrador cambia el tope: queda historial, aplica al siguiente pedido y conserva lo demás", async () => {
     const antes = (await admin("GET", "/parametros")).datos.parametros;
-    assert.deepEqual(antes, { minutosRespuestaNegocio: 10, minutosSinRepartidor: 20, pedidosParaConfianza: 2, topeEfectivoNuevoCentavos: 30000, cuotaServicioCentavos: 500, cargoPrioridadCentavos: 1000 });
+    assert.deepEqual(antes, { minutosRespuestaNegocio: 10, minutosSinRepartidor: 20, pedidosParaConfianza: 2, topeEfectivoNuevoCentavos: 30000, cuotaServicioCentavos: 500, cargoPrioridadCentavos: 1000, cargoCancelacionPorcentaje: 50, minutosEsperaCliente: 10, topeDeudaRepartidorCentavos: 30000, metaEntregas: 30, bonoMetaCentavos: 0, referidoEntregas: 20, referidoDias: 30, bonoReferidoCentavos: 0 });
     const r = await admin("PATCH", "/parametros", { topeEfectivoNuevoCentavos: 10000 });
     assert.deepEqual(r.datos.parametros, { ...antes, topeEfectivoNuevoCentavos: 10000 });
     assert.equal((await admin("PATCH", "/parametros", { topeEfectivoNuevoCentavos: 10000 })).status, 200);
@@ -210,7 +210,7 @@ describe("protecciones del efectivo en pedimo_test", () => {
   });
 
   test("parámetros fuera de rango: 400", async () => {
-    for (const cuerpo of [{}, { topeEfectivoNuevoCentavos: -1 }, { topeEfectivoNuevoCentavos: 10.5 }, { pedidosParaConfianza: 21 }, { minutosRespuestaNegocio: 2 }, { minutosSinRepartidor: 9 }]) {
+    for (const cuerpo of [{}, { topeEfectivoNuevoCentavos: -1 }, { topeEfectivoNuevoCentavos: 10.5 }, { pedidosParaConfianza: 21 }, { minutosRespuestaNegocio: 2 }, { minutosSinRepartidor: 9 }, { cargoCancelacionPorcentaje: 101 }, { topeDeudaRepartidorCentavos: -1 }, { metaEntregas: 0 }, { bonoMetaCentavos: 200_001 }, { referidoDias: 91 }]) {
       assert.equal((await admin("PATCH", "/parametros", cuerpo)).status, 400, JSON.stringify(cuerpo));
     }
   });

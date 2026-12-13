@@ -178,6 +178,25 @@ describe("solicitudes", () => {
     assert.equal((await admin("GET", `/fotos/${id}`)).status, 500);
   });
 
+  test("código de invitación: se pide solo con bono, uno inventado da 400, y al aprobar queda quién invitó", async () => {
+    assert.equal((await mia()).pideCodigo, false);
+    const { id: reglas, vigenteDesde } = await prisma.parametros.findFirst({ where: { vigenteHasta: null } });
+    await prisma.parametros.update({ where: { id: reglas }, data: { bonoReferido: "50", vigenteDesde: new Date("2020-01-01") } });
+    try {
+      assert.equal((await mia()).pideCodigo, true);
+    } finally {
+      await prisma.parametros.update({ where: { id: reglas }, data: { bonoReferido: "0", vigenteDesde } });
+    }
+    const { repartidor: quienInvita } = await crearPedidoEjemplo(prisma);
+    await prisma.repartidor.update({ where: { id: quienInvita.id }, data: { codigoInvitacion: "ABC234" } });
+    assert.equal((await enviar(enMotocicleta({ codigoInvitacion: "ZZZ999" }))).status, 400);
+    assert.equal((await enviar(enMotocicleta({ codigoInvitacion: "abc-234" }))).status, 202);
+    const [s] = (await admin("GET", "/solicitudes")).datos.solicitudes;
+    assert.equal(s.invitadoPor.id, quienInvita.id);
+    const alta = await admin("POST", `/solicitudes/${s.id}/aprobar`, { nombre: "Rosa", telefono: TELEFONO, ine: INE });
+    assert.equal((await prisma.repartidor.findUnique({ where: { id: alta.datos.id } })).invitadoPorId, quienInvita.id);
+  });
+
   test("perfil del repartidor: sin completarlo no ve ni toma pedidos; después sí, y puede cambiar una foto", async () => {
     const { pedido, repartidor: anterior } = await crearPedidoEjemplo(prisma);
     const id = await enviada(enMotocicleta());
@@ -295,7 +314,7 @@ describe("solicitudes", () => {
   });
 
   test("corregir una rechazada: ve el motivo, sus datos y qué fotos tiene; cambia solo lo necesario", async () => {
-    assert.deepEqual(await mia(), { ok: true, telefono: TELEFONO, solicitud: null });
+    assert.deepEqual(await mia(), { ok: true, telefono: TELEFONO, pideCodigo: false, solicitud: null });
     const id = await enviada(enMotocicleta());
     const revision = (await mia()).solicitud;
     assert.deepEqual([revision.estado, revision.motivo, revision.fotos], ["PENDIENTE", null, []]);

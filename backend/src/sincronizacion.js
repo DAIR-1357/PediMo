@@ -16,6 +16,9 @@ const RAZON_CLAVE_INCORRECTA = "clave incorrecta";
 const RAZON_CLAVE_BLOQUEADA = "clave bloqueada: avisa a la plataforma";
 const RAZON_FALTA_CLAVE = "falta la clave de entrega";
 const CAUSA_IMPAGO = "IMPAGO"; // el cliente no pagó
+const CAUSA_AUSENTE = "AUSENTE"; // no salió a recibirlo, y ya se le esperó
+/** Las que puede mandar el repartidor al cancelar. */
+const CAUSAS_REPARTIDOR = Object.freeze([CAUSA_IMPAGO, CAUSA_AUSENTE]);
 
 const ESTADOS = Object.freeze(Object.values(EstadoPedido));
 
@@ -76,6 +79,13 @@ function razonImpago(pedido, { causa }) {
   return pedido.estado === "RECOGIDO" && pedido.metodoPago === "EFECTIVO" ? null : "Solo se marca que no pagó en un pedido en efectivo ya recogido";
 }
 
+/** La hora que cuenta es la del servidor. El plazo empezó al avisarle al cliente (src/rutas/esperaCliente.js). */
+function razonAusente(pedido, { causa }, ahora) {
+  if (causa !== CAUSA_AUSENTE) return null;
+  if (pedido.estado !== "RECOGIDO" || pedido.esperaHasta === null) return "Primero avisa que el cliente no sale";
+  return pedido.esperaHasta <= ahora ? null : "Todavía no termina el tiempo de espera";
+}
+
 /** Compara claves en tiempo constante. */
 function claveCoincide(recibida, guardada) {
   const a = Buffer.from(String(recibida).trim());
@@ -98,7 +108,7 @@ function validarCambio(cambio) {
   if (motivoCancelacion !== undefined && motivoCancelacion !== null && typeof motivoCancelacion !== "string") {
     throw new ErrorCambioInvalido("motivoCancelacion debe ser texto");
   }
-  if (cambio.causa !== undefined && cambio.causa !== null && (cambio.causa !== CAUSA_IMPAGO || estadoNuevo !== "CANCELADO")) {
+  if (cambio.causa !== undefined && cambio.causa !== null && (!CAUSAS_REPARTIDOR.includes(cambio.causa) || estadoNuevo !== "CANCELADO")) {
     throw new ErrorCambioInvalido("causa inválida");
   }
   const fecha = new Date(creadoEnCliente);
@@ -139,14 +149,14 @@ async function revisarClave(tx, pedido, claveRecibida, usuario) {
 }
 
 /** No puede volver a pedir en la app hasta que el administrador lo desbloquee (rutas/admin/clientes.js). */
-async function bloquearPorImpago(tx, { id: pedidoId, clienteId }, repartidorId) {
+async function bloquearPorImpago(tx, { id: pedidoId, clienteId, ausente }, repartidorId) {
   const { count } = await tx.cliente.updateMany({ where: { id: clienteId, bloqueadoPorImpago: false }, data: { bloqueadoPorImpago: true } });
   if (count === 0) return;
   await tx.auditoria.create({
     data: {
       entidad: "Cliente",
       entidadId: String(clienteId),
-      accion: "BLOQUEO_IMPAGO",
+      accion: ausente ? "BLOQUEO_AUSENTE" : "BLOQUEO_IMPAGO",
       valorAnterior: { bloqueadoPorImpago: false },
       valorNuevo: { bloqueadoPorImpago: true, pedidoId },
       usuario: `repartidor:${repartidorId}`,
@@ -160,7 +170,7 @@ async function bloquearPorImpago(tx, { id: pedidoId, clienteId }, repartidorId) 
  *
  * @param tx cliente de transacción de Prisma
  * @param {{idCambio:string, pedidoId:number, repartidorId:number, estadoNuevo:string,
- *          motivoCancelacion?:string, causa?:"IMPAGO", claveEntrega?:string, creadoEnCliente:string|Date}} cambio
+ *          motivoCancelacion?:string, causa?:"IMPAGO"|"AUSENTE", claveEntrega?:string, creadoEnCliente:string|Date}} cambio
  * @param ahora hora del servidor: la del teléfono puede estar mal o ser de hace rato
  * @returns {Promise<{resultado:"APLICADO"|"RECHAZADO", pedido:object, repetido:boolean, razon?:string}>}
  * @throws {ErrorCambioInvalido} si el cambio está mal formado
@@ -194,7 +204,7 @@ async function aplicarCambio(tx, cambio, ahora = new Date()) {
     creadoEnCliente,
   };
 
-  const razon = razonRechazo(pedido.estado, estadoNuevo, motivo) || razonPropiedad(pedido, estadoNuevo, repartidorId) || razonImpago(pedido, cambio);
+  const razon = razonRechazo(pedido.estado, estadoNuevo, motivo) || razonPropiedad(pedido, estadoNuevo, repartidorId) || razonImpago(pedido, cambio) || razonAusente(pedido, cambio, ahora);
   if (razon) {
     await tx.cambioSincronizado.create({ data: { ...registro, resultado: "RECHAZADO", razon } });
     return { resultado: "RECHAZADO", pedido, repetido: false, razon };
@@ -210,9 +220,10 @@ async function aplicarCambio(tx, cambio, ahora = new Date()) {
     }
   }
 
-  const datos = { estado: estadoNuevo };
+  const datos = { estado: estadoNuevo, confirmarAntesDe: null };
   const suelta = estadoNuevo === "PENDIENTE";
-  if (suelta) Object.assign(datos, { repartidorId: null, soltadoEn: ahora, avisoRepartidorEn: null });
+  // Uno asignado en automático que no confirmó nunca fue suyo: los plazos del cliente no empiezan otra vez (src/repartir.js).
+  if (suelta) Object.assign(datos, { repartidorId: null, ...(pedido.confirmarAntesDe === null ? { soltadoEn: ahora, avisoRepartidorEn: null } : {}) });
   if (estadoNuevo === "ASIGNADO") datos.repartidorId = repartidorId;
   if (estadoNuevo === "ENTREGADO") datos.entregadoEn = ahora;
   if (estadoNuevo === "CANCELADO") {
@@ -220,6 +231,7 @@ async function aplicarCambio(tx, cambio, ahora = new Date()) {
     // El negocio ya entregó los productos: el administrador decide quién los absorbe (rutas/admin/pedidos.js).
     datos.porResolver = pedido.estado === "RECOGIDO" && pedido.metodoPago === "TARJETA";
     datos.impago = cambio.causa === CAUSA_IMPAGO;
+    datos.ausente = cambio.causa === CAUSA_AUSENTE;
   }
 
   const actualizado = await tx.pedido.update({ where: { id: pedidoId }, data: datos });
@@ -234,7 +246,9 @@ async function aplicarCambio(tx, cambio, ahora = new Date()) {
       usuario: `repartidor:${repartidorId}`,
     },
   });
-  if (actualizado.impago && actualizado.clienteId !== null) await bloquearPorImpago(tx, actualizado, repartidorId);
+  // En efectivo el repartidor ya había pagado los productos. Con tarjeta, el pago del cliente lo decide el administrador.
+  const sinCobrar = actualizado.impago || (actualizado.ausente && actualizado.metodoPago === "EFECTIVO");
+  if (sinCobrar && actualizado.clienteId !== null) await bloquearPorImpago(tx, actualizado, repartidorId);
   await tx.cambioSincronizado.create({ data: { ...registro, resultado: "APLICADO", razon: null } });
 
   return { resultado: "APLICADO", pedido: actualizado, repetido: false };
@@ -246,7 +260,7 @@ module.exports = {
   RAZON_CLAVE_INCORRECTA,
   RAZON_CLAVE_BLOQUEADA,
   RAZON_FALTA_CLAVE,
-  CAUSA_IMPAGO,
+  CAUSAS_REPARTIDOR,
   transicionValida,
   razonRechazo,
   aplicarCambio,

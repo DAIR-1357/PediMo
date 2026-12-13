@@ -16,7 +16,7 @@ class ErrorEstadoPedido extends Error {
  * @returns el pedido cancelado, o null si no existe o es de otro restaurante
  * @throws {ErrorEstadoPedido} si el estado actual no permite cancelar
  */
-async function cancelarPedido(tx, { pedidoId, restauranteId, motivo }) {
+async function cancelarPedido(tx, { pedidoId, restauranteId, motivo, usuario = `restaurante:${restauranteId}` }) {
   // Bloquea la fila: si el repartidor la toma o la recoge a la vez, se valida contra el estado que haya quedado.
   const filas = await tx.$queryRaw`
     SELECT id FROM pedidos WHERE id = ${pedidoId} AND "restauranteId" = ${restauranteId} FOR UPDATE`;
@@ -27,7 +27,7 @@ async function cancelarPedido(tx, { pedidoId, restauranteId, motivo }) {
 
   const pedido = await tx.pedido.update({
     where: { id: pedidoId },
-    data: { estado: "CANCELADO", motivoCancelacion: motivo },
+    data: { estado: "CANCELADO", motivoCancelacion: motivo, confirmarAntesDe: null },
   });
   await tx.auditoria.create({
     data: {
@@ -36,7 +36,7 @@ async function cancelarPedido(tx, { pedidoId, restauranteId, motivo }) {
       accion: `CAMBIO_ESTADO ${anterior.estado} → CANCELADO`,
       valorAnterior: sinSecretos(anterior),
       valorNuevo: sinSecretos(pedido),
-      usuario: `restaurante:${restauranteId}`,
+      usuario,
     },
   });
   return pedido;

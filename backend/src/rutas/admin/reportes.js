@@ -4,6 +4,7 @@ const { ErrorEntrada, fechaISO, leerDia } = require("../../entrada");
 const { diaMexico, sumarDias } = require("../../semana");
 const { calcularReporte } = require("../../calculos/reporte");
 const { aCentavos } = require("../../calculos/dinero");
+const { CAMPOS_COBRO, montosCobrados } = require("../../desistir");
 
 const MAX_DIAS = 366;
 
@@ -15,33 +16,22 @@ function registrarReportes(router, prisma) {
     if (hasta < desde) throw new ErrorEntrada("hasta no puede ser anterior a desde");
     if (hasta >= sumarDias(desde, MAX_DIAS)) throw new ErrorEntrada(`El periodo máximo es de ${MAX_DIAS} días`);
 
-    const [pedidos, reclamos] = await Promise.all([
+    const [pedidos, reclamos, bonos, fichas] = await Promise.all([
       prisma.pedido.findMany({
         where: { dia: { gte: desde, lte: hasta }, OR: [{ estado: "ENTREGADO" }, { causaCancelacion: { not: null } }] },
-        select: {
-          id: true,
-          estado: true,
-          montoComida: true,
-          comisionRestaurante: true,
-          tarifaCliente: true,
-          pagoRepartidor: true,
-          comisionEnvio: true,
-          cuotaServicio: true,
-          propina: true,
-          cargoPrioridad: true,
-          descuentoCupon: true,
-          causaCancelacion: true,
-          pago: { select: { estado: true, comisionProcesador: true } },
-        },
+        select: { ...CAMPOS_COBRO, id: true, estado: true, pago: { select: { estado: true, comisionProcesador: true } } },
       }),
       // creadoEn es un instante: se trae un margen y se filtra abajo por el día en México.
       prisma.reclamo.findMany({
         where: { estado: "APROBADO", creadoEn: { gte: desde, lt: sumarDias(hasta, 2) } },
         select: { montoDescontar: true, creadoEn: true },
       }),
+      prisma.bonoRepartidor.findMany({ where: { dia: { gte: desde, lte: hasta } }, select: { monto: true } }),
+      // Fichas con que los repartidores pagaron lo que debían: cuentan por el día en que se pagaron.
+      prisma.cobroDeuda.findMany({ where: { pagadoEn: { gte: desde, lt: sumarDias(hasta, 2) } }, select: { comisionProcesador: true, pagadoEn: true } }),
     ]);
-    const enPeriodo = ({ creadoEn }) => {
-      const dia = diaMexico(creadoEn);
+    const enPeriodo = (instante) => {
+      const dia = diaMexico(instante);
       return dia >= desde && dia <= hasta;
     };
 
@@ -50,25 +40,14 @@ function registrarReportes(router, prisma) {
       desde: fechaISO(desde),
       hasta: fechaISO(hasta),
       ...calcularReporte({
-        pedidos: pedidos.map((p) => ({
-          id: p.id,
-          estado: p.estado,
-          causaCancelacion: p.causaCancelacion,
-          montoComidaCentavos: aCentavos(p.montoComida),
-          comisionCentavos: aCentavos(p.comisionRestaurante),
-          tarifaClienteCentavos: aCentavos(p.tarifaCliente),
-          pagoRepartidorCentavos: aCentavos(p.pagoRepartidor),
-          comisionEnvioCentavos: aCentavos(p.comisionEnvio),
-          cuotaServicioCentavos: aCentavos(p.cuotaServicio),
-          propinaCentavos: aCentavos(p.propina),
-          cargoPrioridadCentavos: aCentavos(p.cargoPrioridad),
-          descuentoCuponCentavos: aCentavos(p.descuentoCupon),
-        })),
-        reclamosCentavos: reclamos.filter(enPeriodo).map((r) => aCentavos(r.montoDescontar)),
+        pedidos: pedidos.map((p) => ({ id: p.id, estado: p.estado, causaCancelacion: p.causaCancelacion, ...montosCobrados(p) })),
+        reclamosCentavos: reclamos.filter((r) => enPeriodo(r.creadoEn)).map((r) => aCentavos(r.montoDescontar)),
+        bonosCentavos: bonos.map((b) => aCentavos(b.monto)),
         // La comisión de Mercado Pago la absorbe Pedimo.
-        procesadorCentavos: pedidos
-          .filter((p) => p.pago?.estado === "APROBADO" && p.pago.comisionProcesador !== null)
-          .map((p) => aCentavos(p.pago.comisionProcesador)),
+        procesadorCentavos: [
+          ...pedidos.filter((p) => p.pago?.estado === "APROBADO" && p.pago.comisionProcesador !== null).map((p) => p.pago.comisionProcesador),
+          ...fichas.filter((f) => enPeriodo(f.pagadoEn)).map((f) => f.comisionProcesador),
+        ].map(aCentavos),
       }),
     });
   });

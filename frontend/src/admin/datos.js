@@ -73,8 +73,16 @@ export function prepararParametros(v) {
     pedidosParaConfianza: entero(v.pedidos, 'Escribe cuántos pedidos, por ejemplo 2'),
     cuotaServicioCentavos: pesosACentavos(v.cuota, 'la cuota de servicio'),
     cargoPrioridadCentavos: pesosACentavos(v.prioridad, 'la entrega prioritaria'),
+    cargoCancelacionPorcentaje: entero(v.cancelar, 'Escribe el porcentaje por cancelar, por ejemplo 50'),
     minutosRespuestaNegocio: entero(v.minutos, 'Escribe los minutos, por ejemplo 10'),
     minutosSinRepartidor: entero(v.repartidor, 'Escribe los minutos para encontrar repartidor, por ejemplo 20'),
+    minutosEsperaCliente: entero(v.espera, 'Escribe los minutos para esperar al cliente, por ejemplo 10'),
+    topeDeudaRepartidorCentavos: pesosACentavos(v.deuda, 'el límite de deuda'),
+    metaEntregas: entero(v.metaEntregas, 'Escribe las entregas de la meta, por ejemplo 30'),
+    bonoMetaCentavos: pesosACentavos(v.metaBono, 'el bono de la meta'),
+    referidoEntregas: entero(v.referidoEntregas, 'Escribe las entregas del invitado, por ejemplo 20'),
+    referidoDias: entero(v.referidoDias, 'Escribe los días del invitado, por ejemplo 30'),
+    bonoReferidoCentavos: pesosACentavos(v.referidoBono, 'el bono por invitar'),
   }
 }
 
@@ -86,6 +94,10 @@ export const camposParametros = (p) => [
   {
     nombre: 'prioridad', etiqueta: 'Entrega prioritaria ($)', inicial: centavosAPesos(p.cargoPrioridadCentavos), modo: 'decimal',
     ayuda: 'De 0 a 50. Es completa para el repartidor. Con 0 no se ofrece',
+  },
+  {
+    nombre: 'cancelar', etiqueta: 'Cargo por cancelar un pedido aceptado (% de los productos)', inicial: String(p.cargoCancelacionPorcentaje), modo: 'numeric',
+    ayuda: 'De 0 a 100. Solo con tarjeta. Además paga la cuota de servicio y, si un repartidor ya lo tomó, el envío',
   },
   {
     nombre: 'tope', etiqueta: 'Tope en efectivo para clientes nuevos ($)', inicial: centavosAPesos(p.topeEfectivoNuevoCentavos), modo: 'decimal',
@@ -102,6 +114,34 @@ export const camposParametros = (p) => [
   {
     nombre: 'repartidor', etiqueta: 'Minutos para encontrar repartidor', inicial: String(p.minutosSinRepartidor), modo: 'numeric',
     ayuda: 'De 10 a 60, desde que el negocio acepta. Si nadie lo toma, el pedido se cancela solo y no se cobra',
+  },
+  {
+    nombre: 'espera', etiqueta: 'Minutos para esperar a un cliente que no sale', inicial: String(p.minutosEsperaCliente), modo: 'numeric',
+    ayuda: 'De 5 a 30, desde que el repartidor avisa. Después puede cancelar. En efectivo, el cliente queda bloqueado',
+  },
+  {
+    nombre: 'deuda', etiqueta: 'Límite de deuda del repartidor ($)', inicial: centavosAPesos(p.topeDeudaRepartidorCentavos), modo: 'decimal',
+    ayuda: 'Al deberlo, solo toma pedidos con tarjeta hasta que pague. Con 0 no hay límite',
+  },
+  {
+    nombre: 'metaBono', etiqueta: 'Bono de la meta semanal ($)', inicial: centavosAPesos(p.bonoMetaCentavos), modo: 'decimal',
+    ayuda: 'De 0 a 2,000. Lo paga Pedimo. Con 0 está apagada. Los cambios a la meta aplican desde el siguiente lunes',
+  },
+  {
+    nombre: 'metaEntregas', etiqueta: 'Entregas para la meta semanal', inicial: String(p.metaEntregas), modo: 'numeric',
+    ayuda: 'De 1 a 200, de lunes a domingo',
+  },
+  {
+    nombre: 'referidoBono', etiqueta: 'Bono por invitar a un repartidor ($)', inicial: centavosAPesos(p.bonoReferidoCentavos), modo: 'decimal',
+    ayuda: 'De 0 a 2,000. Solo lo gana quien invita. Con 0 está apagado. Aplica a quien se dé de alta después del cambio',
+  },
+  {
+    nombre: 'referidoEntregas', etiqueta: 'Entregas que debe completar el invitado', inicial: String(p.referidoEntregas), modo: 'numeric',
+    ayuda: 'De 1 a 200',
+  },
+  {
+    nombre: 'referidoDias', etiqueta: 'Días que tiene el invitado', inicial: String(p.referidoDias), modo: 'numeric',
+    ayuda: 'De 7 a 90, desde su alta',
   },
 ]
 

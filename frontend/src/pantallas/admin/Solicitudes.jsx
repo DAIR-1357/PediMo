@@ -36,6 +36,7 @@ function Solicitud({ api, solicitud: s, aprobar, rechazar }) {
         <Estado valor={s.tipo}>{esRepartidor ? 'Repartidor' : 'Negocio'}</Estado>
       </p>
       <p>WhatsApp: {s.telefono}</p>
+      {s.invitadoPor && <p>Lo invitó {s.invitadoPor.nombre}, repartidor número {s.invitadoPor.id}.</p>}
       {esRepartidor ? <DatosVehiculo datos={s} /> : (
         <>
           {s.giro && <p>Giro: {s.giro}</p>}

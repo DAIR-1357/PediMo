@@ -110,6 +110,7 @@ export function crearApiCliente(clienteId, { fetch = pedirPorRed, almacenamiento
     guardarTokenPush: async (token) => void (await pedir('/push', { token })),
     obtenerReportes: async () => (await pedir('/soporte')).reportes,
     enviarReporte: async (reporte) => (await pedir('/soporte', reporte, 'POST', ESPERA_FOTOS_MS)).reporte,
-    cancelarPedido: async (id) => (await pedir(`/pedidos/${id}/cancelar`, {})).pedido,
+    /** @param cargoCentavos el que aceptó pagar, si el negocio ya lo aceptó. Sin él solo se cancela gratis */
+    cancelarPedido: async (id, cargoCentavos) => (await pedir(`/pedidos/${id}/cancelar`, { cargoCentavos })).pedido,
   }
 }

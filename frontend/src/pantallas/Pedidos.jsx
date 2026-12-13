@@ -1,5 +1,5 @@
 import Vacio from '../componentes/Vacio.jsx'
-import { formatoFechaHora, formatoPesos, textoEstado } from '../formato.js'
+import { formatoFechaHora, formatoHora, formatoPesos, textoEstado } from '../formato.js'
 import TarjetaPedido from '../componentes/TarjetaPedido.jsx'
 import FormularioMotivo from './FormularioMotivo.jsx'
 
@@ -59,6 +59,7 @@ export default function Pedidos({ vista, estado, acciones }) {
           etiquetaMonto="Cobrar al cliente"
           monto={formatoPesos(p.totalCobrarCentavos)}
         >
+          {p.estado === 'ASIGNADO' && p.confirmarAntesDe && <p><strong>Te lo asignamos: ábrelo y confirma antes de las {formatoHora(p.confirmarAntesDe)}</strong></p>}
           {p.mensajesSinLeer > 0 && <p><strong>{p.mensajesSinLeer === 1 ? '1 mensaje nuevo' : `${p.mensajesSinLeer} mensajes nuevos`} del cliente</strong></p>}
         </TarjetaPedido>
       ))}

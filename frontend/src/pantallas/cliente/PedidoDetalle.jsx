@@ -1,6 +1,7 @@
 import { useCallback } from 'react'
 import { irAPagar } from '../../cliente/pago.js'
 import Aviso from '../../componentes/Aviso.jsx'
+import TeEsperan from '../../componentes/TeEsperan.jsx'
 import CargosApp from '../../componentes/CargosApp.jsx'
 import Icono from '../../componentes/Icono.jsx'
 import MontoProductos from '../../componentes/MontoProductos.jsx'
@@ -27,6 +28,8 @@ const SIN_ACEPTAR = ['PAGO_PENDIENTE', 'POR_CONFIRMAR']
 /** Los plazos los vuelve a revisar el servidor. */
 const puedeCalificar = ({ calificarHasta }) => calificarHasta !== null && Date.now() <= Date.parse(calificarHasta)
 
+const ESPERA_DEVOLUCION = ['EN_REVISION', 'EN_PROCESO', 'PARTE_EN_PROCESO']
+
 const NO_RECOGIDO = 'Tu pedido estuvo listo y nadie pasó por él, así que tu pago no se devuelve. Si no estás de acuerdo, escríbenos a soporte.'
 
 /** Lo que decide el servidor sobre un pago con tarjeta de un pedido que no se entregó. */
@@ -34,8 +37,14 @@ const DEVOLUCION = {
   EN_REVISION: 'Estamos revisando por qué no se entregó. Aquí verás si se devuelve tu pago.',
   EN_PROCESO: 'Estamos devolviendo tu pago a la tarjeta.',
   DEVUELTA: 'Devolvimos tu pago. Puede tardar unos días en verse en tu tarjeta, según tu banco.',
+  PARTE_EN_PROCESO: 'Estamos devolviendo esa parte a tu tarjeta.',
+  PARTE_DEVUELTA: 'Devolvimos esa parte. Puede tardar unos días en verse en tu tarjeta, según tu banco.',
   NO_APLICA: 'El repartidor fue a entregarlo y nadie lo recibió, así que tu pago no se devuelve. Si no estás de acuerdo, escríbenos a soporte.',
 }
+
+/** Por qué cuesta cancelar. Solo si el negocio ya lo aceptó y se pagó con tarjeta. */
+const textoCargo = ({ estado, cancelacionConCargo, sinConfirmar }) =>
+  `El negocio ya aceptó tu pedido. Cancelarlo cuesta ${formatoPesos(cancelacionConCargo.cargoCentavos)}: una parte de los productos${estado === 'ASIGNADO' && !sinConfirmar ? ', el envío, porque el repartidor ya va en camino,' : ''} y la cuota de servicio.`
 
 function Pago({ api, pedidoId, recargar }) {
   const { ocupado, error, ejecutar } = useAccion()
@@ -126,6 +135,14 @@ function Resumen({ pedido: p }) {
         <dd className="monto-principal">{formatoPesos(p.totalCentavos)}</dd>
       </dl>
       {conTarjeta && !terminado && p.estado !== 'PAGO_PENDIENTE' && <p className="nota">Pagado con tarjeta: no pagues nada al recibir.</p>}
+      {p.cargo && (
+        <dl className="montos">
+          <dt>Pagaste por cancelarlo</dt>
+          <dd>{formatoPesos(p.cargo.cargoCentavos)}</dd>
+          <dt>Se te devuelve</dt>
+          <dd>{formatoPesos(p.cargo.devolucionCentavos)}</dd>
+        </dl>
+      )}
       {DEVOLUCION[p.devolucion] && <p>{recoge && p.devolucion === 'NO_APLICA' ? NO_RECOGIDO : DEVOLUCION[p.devolucion]}</p>}
     </section>
   )
@@ -137,15 +154,15 @@ export default function PedidoDetalle({ api, pedidoId, token, carrito, alRearmar
   const obtenerUbicacion = useCallback(() => api.obtenerUbicacion(pedidoId), [api, pedidoId])
   const p = consulta.datos
   const enCurso = p !== undefined && p.estado !== 'ENTREGADO' && !SIN_ENTREGAR.includes(p.estado)
-  const esperaPago = p?.devolucion === 'EN_REVISION' || p?.devolucion === 'EN_PROCESO'
+  const esperaPago = ESPERA_DEVOLUCION.includes(p?.devolucion)
   useTiempoReal((enCurso || esperaPago) && token !== null ? `/api/cliente/cuenta/pedidos/${pedidoId}/eventos` : null, token)
   const avisosBloqueados = useAvisos(enCurso, token, api.guardarTokenPush)
 
-  async function cancelar() {
+  async function cancelar(cargoCentavos) {
     try {
-      await api.cancelarPedido(pedidoId)
+      await api.cancelarPedido(pedidoId, cargoCentavos)
     } finally {
-      consulta.recargar() // si falló porque el negocio ya lo aceptó, se ve su estado
+      consulta.recargar() // si falló porque el pedido avanzó, se ve su estado o el cargo nuevo
     }
   }
 
@@ -163,6 +180,7 @@ export default function PedidoDetalle({ api, pedidoId, token, carrito, alRearmar
       <EstadoConsulta consulta={consulta} />
       {p && (
         <>
+          {p.esperaHasta && <TeEsperan hasta={p.esperaHasta} />}
           <SeguimientoPedido pedido={p} obtenerUbicacion={obtenerUbicacion} />
           {p.estado === 'PAGO_PENDIENTE' && <Pago api={api} pedidoId={p.id} recargar={consulta.recargar} />}
           {p.estado === 'POR_CONFIRMAR' && (
@@ -189,7 +207,17 @@ export default function PedidoDetalle({ api, pedidoId, token, carrito, alRearmar
               textoAbrir="Cancelar pedido"
               pregunta={p.metodoPago === 'TARJETA' && p.estado !== 'PAGO_PENDIENTE' ? 'Se devolverá el pago a tu tarjeta.' : 'El negocio ya no lo preparará.'}
               textoConfirmar="Confirmar cancelación"
-              alConfirmar={cancelar}
+              alConfirmar={() => cancelar()}
+            />
+          )}
+          {/* Si cambia el cargo mientras lo lee, se vuelve a preguntar. */}
+          {p.cancelacionConCargo && (
+            <Confirmacion
+              key={p.cancelacionConCargo.cargoCentavos}
+              textoAbrir="Cancelar con cargo"
+              pregunta={`${textoCargo(p)} Se te devuelven ${formatoPesos(p.cancelacionConCargo.devolucionCentavos)} a tu tarjeta.`}
+              textoConfirmar={`Cancelar y pagar ${formatoPesos(p.cancelacionConCargo.cargoCentavos)}`}
+              alConfirmar={() => cancelar(p.cancelacionConCargo.cargoCentavos)}
             />
           )}
         </>

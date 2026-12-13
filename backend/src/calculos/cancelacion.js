@@ -3,19 +3,22 @@
 //   CLIENTE: no se le devuelve el pago; el repartidor cobra su envío, su propina y su prioridad.
 //   REPARTIDOR: se le devuelve al cliente, y el repartidor cubre lo que Pedimo le paga al negocio.
 //   SIN_RESPONSABLE: se le devuelve al cliente, y lo absorbe Pedimo.
+// Aparte está DESISTIO: el cliente lo canceló ya aceptado y pagó un cargo (calcularCargo, src/desistir.js). Nadie más lo absorbe.
 
+const { aplicarPorcentaje } = require("./dinero");
 const { totalCliente } = require("./montosPedido");
 
+/** Las que elige el administrador. */
 const CAUSAS = Object.freeze(["CLIENTE", "REPARTIDOR", "SIN_RESPONSABLE"]);
 
 /** En los que se recogen en el negocio no hay repartidor. */
 const causasPosibles = ({ tipoEntrega }) => (tipoEntrega === "RECOGER" ? CAUSAS.filter((c) => c !== "REPARTIDOR") : CAUSAS);
 
-/** El negocio cobra lo entregado y lo que se canceló pagado con tarjeta y con el producto ya recogido, o sin que el cliente pasara por él. */
+/** El negocio cobra lo entregado y lo que se canceló pagado con tarjeta: ya recogido, sin que el cliente pasara por él, o con cargo al cliente. */
 const negocioCobra = (p) => p.estado === "ENTREGADO" || p.porResolver === true || (p.causaCancelacion ?? null) !== null;
 
-/** El repartidor gana su envío, su propina y su prioridad. */
-const repartidorCobra = (p) => p.estado === "ENTREGADO" || p.causaCancelacion === "CLIENTE";
+/** El repartidor gana su envío, su propina y su prioridad. Si el cliente desistió, los montos ya vienen ajustados (montosCobrados). */
+const repartidorCobra = (p) => p.estado === "ENTREGADO" || p.causaCancelacion === "CLIENTE" || p.causaCancelacion === "DESISTIO";
 
 function validarCentavos(valor, nombre) {
   if (!Number.isSafeInteger(valor) || valor < 0) {
@@ -53,4 +56,30 @@ function repartirCancelacion({ causa, montoComidaCentavos, comisionCentavos, tar
   };
 }
 
-module.exports = { CAUSAS, causasPosibles, negocioCobra, repartidorCobra, repartirCancelacion };
+/**
+ * Lo que paga el cliente si cancela con tarjeta un pedido ya aceptado: una parte de los productos y la cuota de servicio
+ * completa. Si un repartidor ya lo tomó, también el envío. La propina y la prioridad se devuelven siempre.
+ * El cupón no baja el cargo, y su uso se le devuelve.
+ * @param porcentaje entero de 0 a 100: la parte de los productos
+ * @returns {{productosCentavos:number, comisionCentavos:number, conEnvio:boolean, cargoCentavos:number, devolucionCentavos:number}}
+ *   productos: lo que cobra el negocio, antes de su comisión. devolución: negativa si pagó menos que el cargo, por su cupón
+ */
+function calcularCargo({ porcentaje, conRepartidor, montoComidaCentavos, comisionCentavos, tarifaClienteCentavos, cuotaServicioCentavos, propinaCentavos, cargoPrioridadCentavos, descuentoCuponCentavos }) {
+  if (!Number.isInteger(porcentaje) || porcentaje < 0 || porcentaje > 100) throw new RangeError(`El porcentaje debe ser un entero de 0 a 100: ${porcentaje}`);
+  validarCentavos(montoComidaCentavos, "montoComidaCentavos");
+  validarCentavos(comisionCentavos, "comisionCentavos");
+  validarCentavos(tarifaClienteCentavos, "tarifaClienteCentavos");
+  validarCentavos(cuotaServicioCentavos, "cuotaServicioCentavos");
+  const pagado = totalCliente({ montoComidaCentavos, tarifaClienteCentavos, cuotaServicioCentavos, propinaCentavos, cargoPrioridadCentavos, descuentoCuponCentavos });
+  const productosCentavos = aplicarPorcentaje(montoComidaCentavos, porcentaje * 100);
+  const cargoCentavos = productosCentavos + cuotaServicioCentavos + (conRepartidor ? tarifaClienteCentavos : 0);
+  return {
+    productosCentavos,
+    comisionCentavos: aplicarPorcentaje(comisionCentavos, porcentaje * 100),
+    conEnvio: conRepartidor,
+    cargoCentavos,
+    devolucionCentavos: pagado - cargoCentavos,
+  };
+}
+
+module.exports = { calcularCargo, CAUSAS, causasPosibles, negocioCobra, repartidorCobra, repartirCancelacion };

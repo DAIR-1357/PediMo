@@ -92,13 +92,37 @@ export function crearApiRestaurante(
     obtenerPedido: async (id) => (await pedir(`/pedidos/${id}`)).pedido,
     reenviarMensaje: (id) => pedir(`/pedidos/${id}/reenviar`, {}),
     corregirTelefono: (id, telefono) => pedir(`/pedidos/${id}/telefono`, { telefono }),
-    // De los pedidos que el cliente recoge en el negocio.
+    /** @returns { negocio, ubicacion } ubicacion: del repartidor mientras va por el pedido; si no, null */
+    obtenerUbicacion: async (id) => {
+      const { negocio, ubicacion } = await pedir(`/pedidos/${id}/ubicacion`)
+      return { negocio, ubicacion }
+    },
+    /** Al cliente si pasa por él; si no, al repartidor. */
     avisarListo: (id) => pedir(`/pedidos/${id}/listo`, {}),
+    // De los pedidos que el cliente recoge en el negocio.
     entregarPedido: (id, claveEntrega) => pedir(`/pedidos/${id}/entregar`, { claveEntrega }),
     reportarNoRecogido: (id) => pedir(`/pedidos/${id}/no-recogido`, {}),
     cancelarPedido: (id, motivo) => pedir(`/pedidos/${id}/cancelar`, { motivo }),
     obtenerVentas: (dia) => pedir(`/ventas?dia=${encodeURIComponent(dia)}`),
     obtenerCorte: (semana) => pedir(`/corte?semana=${encodeURIComponent(semana)}`),
+    /** @returns { actual, anterior } */
+    obtenerAnalisis: (semana) => pedir(`/analisis?semana=${encodeURIComponent(semana)}`),
+    /** @returns { resumen: { promedio, cantidad } | null, comentarios } */
+    obtenerOpiniones: () => pedir('/opiniones'),
+    /** @returns { datos, regimenes, porFacturar, facturas } datos: null si no los ha guardado */
+    obtenerFacturacion: () => pedir('/facturacion'),
+    guardarDatosFiscales: (datos) => pedir('/facturacion/datos', datos, 'PUT'),
+    pedirFactura: (semana) => pedir('/facturacion/solicitudes', { semana }),
+    // Archivos: cada uno devuelve la ruta que abre abrirArchivo() en descargas.js.
+    descargarPedidos: async (desde, hasta) => (await pedir('/descargas', { tipo: 'PEDIDOS', desde, hasta })).ruta,
+    descargarCorte: async (semana) => (await pedir('/descargas', { tipo: 'CORTE', semana })).ruta,
+    descargarFactura: async (facturaId, formato) => (await pedir('/descargas', { tipo: 'FACTURA', facturaId, formato })).ruta,
+    imprimirPedido: async (pedidoId, ancho) => (await pedir('/descargas', { tipo: 'COMANDA', pedidoId, ancho })).ruta,
+    obtenerEmpleados: async () => (await pedir('/empleados')).empleados,
+    /** @returns activacion { token, telefono, venceEn }: para enviarle el enlace donde crea su contraseña */
+    crearEmpleado: async (datos) => (await pedir('/empleados', datos)).activacion,
+    enlaceEmpleado: async (id, telefono) => (await pedir(`/empleados/${id}/activacion`, { telefono })).activacion,
+    quitarEmpleado: (id) => pedir(`/empleados/${id}`, undefined, 'DELETE'),
     obtenerReclamos: async () => (await pedir('/reclamos')).reclamos,
     obtenerReportes: async () => (await pedir('/soporte')).reportes,
     enviarReporte: async (reporte) => (await pedir('/soporte', reporte)).reporte,

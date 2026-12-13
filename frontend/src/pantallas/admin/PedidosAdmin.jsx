@@ -42,13 +42,15 @@ function Pedido({ api, pedido: p, desbloquear, resolver }) {
       </div>
       {(p.motivoRechazo ?? p.motivoCancelacion) && <p className="nota">Motivo: {p.motivoRechazo ?? p.motivoCancelacion}</p>}
       {p.impago && <p><strong>El cliente no pagó</strong></p>}
+      {p.ausente && <p><strong>El cliente no salió: el repartidor le avisó y lo esperó</strong></p>}
       {p.metodoPago === 'TARJETA' && <p>Tarjeta: {textoEstadoPago(p.estadoPago)}</p>}
       {p.causaCancelacion && <p>No se entregó: {textoCausa(p.causaCancelacion).toLowerCase()}</p>}
+      {p.cargo && <p>Pagó {formatoPesos(p.cargo.cargoCentavos)} por cancelar. Se le devuelven {formatoPesos(p.cargo.devolucionCentavos)}.</p>}
       {p.porResolver && <ResolverCancelacion pedido={p} resolver={(causa, motivo) => resolver(p.id, causa, motivo)} />}
       {p.sinRepartidor && <Aviso>Nadie lo ha tomado. Llama a un repartidor para que se active y lo tome.</Aviso>}
       {p.reembolsoPendiente && (
         <Aviso tipo="error">
-          Falta devolverle el pago al cliente. Pedimo lo reintenta cada 10 minutos. Si sigue igual, devuélvelo desde tu cuenta de Mercado Pago.
+          Falta devolverle {p.cargo ? formatoPesos(p.cargo.devolucionCentavos) : 'el pago'} al cliente. Pedimo lo reintenta cada 10 minutos. Si sigue igual, devuélvelo desde tu cuenta de Mercado Pago.
         </Aviso>
       )}
       <dl className="montos">

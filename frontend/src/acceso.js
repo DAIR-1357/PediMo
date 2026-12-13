@@ -63,14 +63,14 @@ export async function entrarConTelefono(telefono, secreto, { fetch = pedirPorRed
   const numero = telefono.trim()
   if (numero === '') throw new Error('Escribe tu teléfono')
   if (secreto.trim() === '') throw new Error('Escribe tu contraseña')
-  const { token, rol: rolServidor, id } = await pedirSesion(fetch, app, { telefono: numero, secreto: limpiarSecreto(secreto) })
+  const { token, rol: rolServidor, id, empleadoId } = await pedirSesion(fetch, app, { telefono: numero, secreto: limpiarSecreto(secreto) })
   const rol = Object.hasOwn(ROLES, rolServidor) ? ROLES[rolServidor] : null
   if (rol === 'administrador') {
     guardarToken(token, almacenamientoAdmin)
     return rol
   }
   if (rol === null || validarId(id) === null) throw errorServidor()
-  guardarSesion(rol, { id, token }, almacenamiento)
+  guardarSesion(rol, { id, token, empleadoId }, almacenamiento)
   guardarUltimoTelefono(numero, almacenamiento)
   return rol
 }
@@ -86,11 +86,15 @@ export async function entrarComoCliente(telefono, secreto, { fetch = pedirPorRed
   guardarUltimoTelefono(numero, almacenamiento)
 }
 
-/** Renueva con la contraseña la sesión vencida de un repartidor, restaurante o cliente, y la guarda. Devuelve { id, token }. */
-export async function renovar(rol, id, secreto, { fetch = pedirPorRed, app = esApp(), almacenamiento } = {}) {
+/**
+ * Renueva con la contraseña la sesión vencida de un repartidor, restaurante o cliente, y la guarda. Devuelve { id, token }.
+ * @param empleadoId si la sesión es de un empleado del negocio: la contraseña es la suya, no la del dueño
+ */
+export async function renovar(rol, id, secreto, { empleadoId, fetch = pedirPorRed, app = esApp(), almacenamiento } = {}) {
   if (secreto.trim() === '') throw new Error('Escribe tu contraseña')
-  const { token } = await pedirSesion(fetch, app, { rol: rol.toUpperCase(), id, secreto: limpiarSecreto(secreto) })
-  const sesion = { id, token }
+  const quien = empleadoId === undefined ? { rol: rol.toUpperCase(), id } : { rol: 'EMPLEADO', id: empleadoId }
+  const { token } = await pedirSesion(fetch, app, { ...quien, secreto: limpiarSecreto(secreto) })
+  const sesion = { id, token, ...(empleadoId === undefined ? {} : { empleadoId }) }
   guardarSesion(rol, sesion, almacenamiento)
   return sesion
 }

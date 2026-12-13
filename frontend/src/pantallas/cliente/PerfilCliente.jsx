@@ -45,7 +45,7 @@ export default function PerfilCliente({ api, salir }) {
   return (
     <>
       <EstadoConsulta consulta={consulta} />
-      {p?.bloqueadoPorImpago && <Aviso tipo="error">Tienes un pedido sin pagar. Escríbenos a soporte para volver a pedir.</Aviso>}
+      {p?.bloqueadoPorImpago && <Aviso tipo="error">Tienes un pedido sin pagar o que no recibiste. Escríbenos a soporte para volver a pedir.</Aviso>}
       {p && (
         <section className="tarjeta" aria-label="Mis datos">
           {editando ? (

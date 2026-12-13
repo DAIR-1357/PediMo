@@ -37,6 +37,25 @@ export function prepararHorario(horario) {
   return Object.fromEntries(DIAS.map(([dia]) => [dia, rangosDe(horario, dia)]))
 }
 
+/** Agrega o cambia una fecha. @param horario ['09:00', '14:00'], o null: ese día no abre. @throws {Error} con el dato que falta */
+export function agregarFecha(fechas, dia, horario) {
+  if (!dia) throw new Error('Elige la fecha')
+  if (horario === null) return { ...fechas, [dia]: [] }
+  const [abre, cierra] = horario
+  if (!abre || !cierra) throw new Error('Escribe a qué hora abres y cierras ese día')
+  if (abre === cierra) throw new Error('La hora de abrir y la de cerrar son iguales')
+  return { ...fechas, [dia]: [[abre, cierra]] }
+}
+
+/** null cuando ya no queda ninguna: así lo espera el servidor. */
+export function quitarFecha(fechas, dia) {
+  const resto = Object.fromEntries(Object.entries(fechas).filter(([d]) => d !== dia))
+  return Object.keys(resto).length > 0 ? resto : null
+}
+
+/** "Cerrado" o "De 09:00 a 14:00" */
+export const textoRangos = (rangos) => (rangos.length === 0 ? 'Cerrado' : rangos.map(([a, c]) => `De ${a} a ${c}`).join(' y '))
+
 /** "Abre hoy a las 08:00" o "Abre el lunes a las 08:00". null si no se sabe. @param abre { dia, hora, hoy } del servidor */
 export function textoApertura(abre) {
   if (!abre) return null

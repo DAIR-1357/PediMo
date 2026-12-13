@@ -53,7 +53,7 @@ async function reenviarMensaje(tx, { pedidoId, restauranteId, activo, ahora }) {
  * El mensaje anterior pudo llegar a otra persona: su clave y su enlace dejan de servir.
  * @returns el pedido como estaba antes
  */
-async function corregirTelefono(tx, { pedidoId, restauranteId, activo, ahora, telefono }) {
+async function corregirTelefono(tx, { pedidoId, restauranteId, activo, ahora, telefono, usuario = `restaurante:${restauranteId}` }) {
   const { pedido } = await bloquearParaReenviar(tx, { pedidoId, restauranteId, activo });
   if (pedido.clienteTelefono === telefono) throw new ErrorEntrada("Ese es el teléfono que ya tiene el pedido");
   await tx.pedido.update({
@@ -72,7 +72,7 @@ async function corregirTelefono(tx, { pedidoId, restauranteId, activo, ahora, te
       accion: "TELEFONO_CORREGIDO",
       valorAnterior: { clienteTelefono: pedido.clienteTelefono },
       valorNuevo: { clienteTelefono: telefono },
-      usuario: `restaurante:${restauranteId}`,
+      usuario,
     },
   });
   return pedido;

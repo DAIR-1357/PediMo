@@ -51,7 +51,7 @@ test("Mercado Pago: preferencia con el total en pesos, sin efectivo en tienda; c
   assert.equal(cuerpo.notification_url, "https://api.pedimo.mx/api/pagos/webhook");
   assert.deepEqual(cuerpo.payment_methods.excluded_payment_types, [{ id: "ticket" }, { id: "atm" }]);
   assert.equal(llamadas[0].opciones.headers.Authorization, "Bearer tok");
-  assert.deepEqual(await mp.consultarPago("99"), { idPago: "99", estado: "APROBADO", pedidoId: 7, moneda: "MXN", totalCentavos: 32500, comisionCentavos: 1315 });
+  assert.deepEqual(await mp.consultarPago("99"), { idPago: "99", estado: "APROBADO", pedidoId: 7, moneda: "MXN", totalCentavos: 32500, comisionCentavos: 1315, devueltoCentavos: 0 });
   assert.equal(await crearMercadoPago({ token: "tok" }, { consultar: async () => ({ ok: true, json: async () => ({ init_point: "https://mp/pagar" }) }) }).urlDe("pref-1"), "https://mp/pagar");
 });
 

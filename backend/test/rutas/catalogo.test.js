@@ -140,6 +140,22 @@ describe("catálogo de la app del cliente en pedimo_test", () => {
     assert.equal((await pedir(`/catalogo/buscar?q=${"x".repeat(61)}`)).status, 400);
   });
 
+  test("buscar perdona acentos y errores, y encuentra negocios por su categoría", async () => {
+    const farmacia = await prisma.categoria.upsert({ where: { nombre: "Farmacia" }, update: {}, create: { nombre: "Farmacia", icono: "tienda" } });
+    const cafe = await crearNegocio("Café Olé");
+    await crearNegocio("San José", { categoriaId: farmacia.id });
+    await prisma.productoMenu.create({ data: { restauranteId: cafe.id, nombre: "Hamburguesa", precio: "50.00" } });
+    await prisma.productoMenu.create({ data: { restauranteId: cafe.id, nombre: "Hamburguesa vieja", precio: "50.00", activo: false } });
+    const buscar = async (q) => {
+      const { datos } = await pedir(`/catalogo/buscar?q=${encodeURIComponent(q)}`);
+      return [datos.negocios.map((n) => n.nombre), datos.productos.map((p) => p.nombre)];
+    };
+    assert.deepEqual(await buscar("cafe ole"), [["Café Olé"], []]);
+    assert.deepEqual(await buscar("hamburgesa"), [[], ["Hamburguesa"]]);
+    assert.deepEqual(await buscar("farmasia"), [["San José"], []]);
+    assert.deepEqual((await pedir("/catalogo/negocios?q=cafe")).datos.negocios.map((n) => n.nombre), ["Café Olé"]);
+  });
+
   test("el negocio configura su tienda, sube portada y foto de producto, y el catálogo las sirve", async () => {
     const r = await crearNegocio("Fonda", { recibePedidosApp: false, abierto: false });
     const producto = await prisma.productoMenu.create({ data: { restauranteId: r.id, nombre: "Pozole", precio: "90.00" } });

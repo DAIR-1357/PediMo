@@ -88,7 +88,7 @@ describe("registro", () => {
     const cuenta = await crear(registro);
     assert.deepEqual([cuenta.status, cuenta.datos.rol], [201, "SOLICITANTE"]);
     const mia = await llamar("/solicitudes/mia", undefined, { token: cuenta.datos.token });
-    assert.deepEqual(mia.datos, { ok: true, telefono: TELEFONO, solicitud: null });
+    assert.deepEqual(mia.datos, { ok: true, telefono: TELEFONO, pideCodigo: false, solicitud: null });
     const sesion = await llamar("/sesion", { telefono: TELEFONO, secreto: CLAVE });
     assert.deepEqual([sesion.status, sesion.datos.rol, sesion.datos.id], [200, "SOLICITANTE", cuenta.datos.id]);
 

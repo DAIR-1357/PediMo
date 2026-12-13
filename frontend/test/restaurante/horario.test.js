@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { agregarRango, cambiarHora, copiarATodos, horarioInicial, prepararHorario, quitarRango, textoApertura } from '../../src/restaurante/horario.js'
+import { agregarFecha, agregarRango, cambiarHora, copiarATodos, horarioInicial, prepararHorario, quitarFecha, quitarRango, textoApertura, textoRangos } from '../../src/restaurante/horario.js'
 import { separarPedidos, textoEstadoDe } from '../../src/restaurante/textos.js'
 
 test('horario: agregar, cambiar, quitar y copiar no modifican el anterior', () => {
@@ -42,4 +42,16 @@ test('textoEstadoDe: el que recoge el cliente nunca dice "Sin repartidor"', () =
   assert.equal(textoEstadoDe({ ...p, estado: 'ENTREGADO' }), 'Entregado')
   assert.equal(textoEstadoDe({ estado: 'PENDIENTE', tipoEntrega: 'ENVIO' }), 'Sin repartidor')
   assert.equal(textoEstadoDe({ estado: 'PENDIENTE', apartado: true }), 'Programado')
+})
+
+test('fechas especiales: se agregan, se cambian y se quitan', () => {
+  const conNavidad = agregarFecha({}, '2026-12-25', null)
+  assert.deepEqual(conNavidad, { '2026-12-25': [] })
+  const dos = agregarFecha(conNavidad, '2026-12-31', ['09:00', '14:00'])
+  assert.deepEqual(Object.values(dos).map(textoRangos), ['Cerrado', 'De 09:00 a 14:00'])
+  assert.deepEqual(quitarFecha(dos, '2026-12-31'), conNavidad)
+  assert.equal(quitarFecha(conNavidad, '2026-12-25'), null)
+  assert.throws(() => agregarFecha({}, '', null), /Elige la fecha/)
+  assert.throws(() => agregarFecha({}, '2026-12-25', ['09:00', '']), /hora/)
+  assert.throws(() => agregarFecha({}, '2026-12-25', ['09:00', '09:00']), /iguales/)
 })

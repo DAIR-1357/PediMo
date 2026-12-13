@@ -6,7 +6,7 @@ import Confirmacion from '../admin/Confirmacion.jsx'
 import { useAccion } from '../useAccion.js'
 
 /** El cliente pasa por su pedido: avisarle que está listo, entregarlo con su clave o reportar que nadie llegó. */
-export default function EntregarEnLocal({ pedido: p, avisarListo, entregar, noRecogido }) {
+export default function EntregarEnLocal({ pedido: p, avisarListo, entregar, noRecogido, esEmpleado }) {
   const { ocupado, error, ejecutar } = useAccion()
   return (
     <section className="tarjeta" aria-labelledby="titulo-local">
@@ -19,7 +19,7 @@ export default function EntregarEnLocal({ pedido: p, avisarListo, entregar, noRe
         </>
       )}
       {p.claveBloqueada
-        ? <Aviso tipo="error" role="alert">Clave bloqueada por intentos fallidos: <a href={`#/restaurante/soporte/${p.id}`}>avisa a soporte</a>.</Aviso>
+        ? <Aviso tipo="error" role="alert">Clave bloqueada por intentos fallidos: {esEmpleado ? 'avisa al dueño del negocio' : <a href={`#/restaurante/soporte/${p.id}`}>avisa a soporte</a>}.</Aviso>
         : p.listoEn && <FormularioClave alEntregar={entregar} />}
       {p.listoEn && (
         <>

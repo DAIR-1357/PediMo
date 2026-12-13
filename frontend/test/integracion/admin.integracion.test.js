@@ -719,7 +719,7 @@ test('pantallas del administrador en el navegador', (t) =>
         await clic('Reportes')
         await nav.fijarValor('#desde', semanaPasada)
         await nav.fijarValor('#hasta', sumarDias(semanaPasada, 6))
-        await nav.esperarTexto(/Comisión por cobros con tarjeta\s+-\$13\.36/)
+        await nav.esperarTexto(/Comisión por cobros con tarjeta y fichas\s+-\$13\.36/)
 
         await clic('Pedidos')
         await nav.fijarValor('#dia-admin', semanaPasada)

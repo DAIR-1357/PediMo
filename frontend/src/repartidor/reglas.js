@@ -44,7 +44,10 @@ export function prepararCambio(pedido, cola, { a, motivo, causa, claveEntrega })
   if (a === 'CANCELADO') {
     const cancelacion = { pedidoId: pedido.id, a, motivo: validarMotivo(motivo, 'La cancelación requiere motivo') }
     if (causa === undefined) return cancelacion
-    if (!puedeMarcarImpago({ ...pedido, estado: actual })) throw new ErrorCambio('Solo se marca que no pagó en un pedido en efectivo ya recogido')
+    const conEstado = { ...pedido, estado: actual }
+    if (causa === CAUSA_AUSENTE) {
+      if (!puedeEsperar(conEstado) || !pedido.esperaHasta) throw new ErrorCambio('Primero avisa que el cliente no sale')
+    } else if (!puedeMarcarImpago(conEstado)) throw new ErrorCambio('Solo se marca que no pagó en un pedido en efectivo ya recogido')
     return { ...cancelacion, causa }
   }
   if (a === 'PENDIENTE') return { pedidoId: pedido.id, a, motivo: validarMotivo(motivo, 'Escribe por qué no puedes llevarlo') }
@@ -72,6 +75,10 @@ export function notaCupon({ descuentoCuponCentavos: cupon = 0, metodoPago }) {
 /** El cliente no pagó: solo si el repartidor iba a cobrarle, con el pedido ya recogido. */
 export const CAUSA_IMPAGO = 'IMPAGO'
 export const puedeMarcarImpago = (pedido) => pedido.estado === 'RECOGIDO' && pedido.metodoPago !== 'TARJETA'
+
+/** El cliente no salió y ya se le esperó. El plazo lo lleva el servidor. */
+export const CAUSA_AUSENTE = 'AUSENTE'
+export const puedeEsperar = (pedido) => pedido.estado === 'RECOGIDO'
 
 /** Qué puede hacer el repartidor con el pedido, según el estado que ve. */
 export function accionesPermitidas(pedido) {

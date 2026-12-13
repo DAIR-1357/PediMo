@@ -14,7 +14,11 @@ export const EVENTO_PEDIDOS = 'pedimo:pedidos'
 export const EVENTO_DISPONIBLES = 'pedimo:disponibles'
 export const EVENTO_UBICACION = 'pedimo:ubicacion'
 export const EVENTO_CHAT = 'pedimo:chat'
-const EVENTOS = { pedidos: EVENTO_PEDIDOS, disponibles: EVENTO_DISPONIBLES, ubicacion: EVENTO_UBICACION, chat: EVENTO_CHAT }
+/** Se movió el repartidor que va por un pedido. Solo en las pantallas del negocio. */
+export const EVENTO_REPARTIDOR = 'pedimo:repartidor'
+/** Un repartidor tocó su botón de emergencia. Solo en el panel del administrador. */
+export const EVENTO_EMERGENCIA = 'pedimo:emergencia'
+const EVENTOS = { emergencia: EVENTO_EMERGENCIA, pedidos: EVENTO_PEDIDOS, disponibles: EVENTO_DISPONIBLES, ubicacion: EVENTO_UBICACION, chat: EVENTO_CHAT, repartidor: EVENTO_REPARTIDOR }
 
 const SIN_LATIDO_MS = 60_000 // el servidor envía uno cada 25 s
 const AGRUPAR_MS = 300

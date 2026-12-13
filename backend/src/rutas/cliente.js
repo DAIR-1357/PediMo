@@ -55,6 +55,7 @@ function crearRutasCliente(prisma, { ahora, tiempoReal, ubicaciones }) {
         aceptadoEn: p.aceptadoEn?.toISOString() ?? null,
         listoEstimado: p.listoEstimado?.toISOString() ?? null,
         porLlegar: ubicacionRepartidor(ubicaciones, p)?.porLlegar ?? null,
+        esperaHasta: (p.estado === "RECOGIDO" && p.esperaHasta?.toISOString()) || null,
         montoComidaCentavos,
         tarifaClienteCentavos,
         totalCobrarCentavos,

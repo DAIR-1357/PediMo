@@ -70,7 +70,7 @@ export default function AppSolicitante({ sesion: { token }, cerrar }) {
         {!datos && !error && <p className="nota">Cargando…</p>}
         {enRevision && <EnRevision solicitud={solicitud} />}
         {solicitud !== null && !enRevision && !corrigiendo && <Rechazada solicitud={solicitud} alCorregir={() => setCorrigiendo(true)} />}
-        {llenando && <Solicitud telefono={datos.telefono} anterior={solicitud} enviar={enviar} />}
+        {llenando && <Solicitud telefono={datos.telefono} pideCodigo={datos.pideCodigo} anterior={solicitud} enviar={enviar} />}
         <ContactoSoporte className="tarjeta acceso" />
       </main>
     </div>

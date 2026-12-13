@@ -30,6 +30,7 @@ function presentarParaAdmin(r) {
     ...presentarReporte(r),
     diaPedido: r.pedido ? fechaISO(r.pedido.dia) : null,
     autor: presentarAutor(r),
+    ubicacion: r.latitud === null ? null : { latitud: Number(r.latitud), longitud: Number(r.longitud) }, // de una emergencia
     tieneChat: r.pedido !== null && r.pedido._count.chat > 0, // rutas/admin/chat.js
   };
 }
@@ -46,6 +47,12 @@ function registrarSoporteAdmin(router, prisma, { ahora, enviarAviso, avisarCuent
       take: MAX_LISTA,
     });
     res.json({ ok: true, reportes: reportes.map(presentarParaAdmin) });
+  });
+
+  // La franja roja del panel. Aparte de la lista, para pedirla desde cualquier pantalla.
+  router.get("/soporte/emergencias", async (req, res) => {
+    const reportes = await prisma.reporteSoporte.findMany({ where: { estado: "ABIERTO", categoria: "EMERGENCIA" }, include: INCLUIR, orderBy: { id: "asc" } });
+    res.json({ ok: true, emergencias: reportes.map(presentarParaAdmin) });
   });
 
   router.post("/soporte/:id/resolver", async (req, res) => {

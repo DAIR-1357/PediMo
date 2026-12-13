@@ -125,6 +125,21 @@ export function crearSincronizador({
       sincronizar()
     },
 
+    /** "Voy por él": con 3 minutos de plazo, no se guarda para después. Si ya no es suyo, la sincronización lo quita. */
+    async confirmarPedido(pedidoId) {
+      try {
+        await api.confirmarPedido(leerRepartidorId(), pedidoId)
+      } finally {
+        await sincronizar()
+      }
+    },
+
+    /** Avisar que el cliente no sale también necesita señal: el plazo empieza cuando se le avisa. */
+    async avisarEspera(pedidoId) {
+      await api.avisarEspera(leerRepartidorId(), pedidoId)
+      await sincronizar()
+    },
+
     /** Sincroniza al abrir, al recuperar señal, al volver a la app y cada minuto. Devuelve cómo detenerlo. */
     iniciar() {
       activo = true

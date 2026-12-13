@@ -4,10 +4,11 @@ import { ErrorApi } from '../repartidor/api.js'
 
 const BASE = (import.meta.env?.VITE_API_URL ?? '') + '/api/admin'
 const ESPERA_MAXIMA_MS = 15_000
+const ESPERA_ARCHIVO_MS = 60_000
 
 /** alPerderAcceso se llama con cada 401: la sesión ya no sirve. */
 export function crearApiAdmin(token, { alPerderAcceso = () => {}, fetch = (...args) => globalThis.fetch(...args) } = {}) {
-  async function pedir(metodo, ruta, cuerpo) {
+  async function pedir(metodo, ruta, cuerpo, espera = ESPERA_MAXIMA_MS) {
     let respuesta
     let texto
     try {
@@ -15,7 +16,7 @@ export function crearApiAdmin(token, { alPerderAcceso = () => {}, fetch = (...ar
         method: metodo,
         cache: 'no-store',
         headers: { Authorization: `Bearer ${token}`, ...(cuerpo ? { 'Content-Type': 'application/json' } : {}) },
-        signal: AbortSignal.timeout(ESPERA_MAXIMA_MS),
+        signal: AbortSignal.timeout(espera),
         ...(cuerpo ? { body: JSON.stringify(cuerpo) } : {}),
       })
       texto = await respuesta.text()
@@ -78,9 +79,25 @@ export function crearApiAdmin(token, { alPerderAcceso = () => {}, fetch = (...ar
     registrarPagoRepartidor: (id, pago) => pedir('POST', `/repartidores/${id}/pagos`, pago),
     obtenerPagosRepartidores: () => pedir('GET', '/pagos-repartidores'),
 
+    /** @returns { pendientes, resueltos } */
+    obtenerDepositos: () => pedir('GET', '/depositos'),
+    aprobarDeposito: (id, montoCentavos) => pedir('POST', `/depositos/${id}/aprobar`, { montoCentavos }),
+    rechazarDeposito: (id, motivo) => pedir('POST', `/depositos/${id}/rechazar`, { motivo }),
+    /** @returns { datos } null si falta capturarla */
+    /** @returns { seguro, vencido } */
+    obtenerSeguro: () => pedir('GET', '/seguro'),
+    guardarSeguro: (datos) => pedir('PUT', '/seguro', datos),
+    obtenerDatosDeposito: () => pedir('GET', '/datos-deposito'),
+    guardarDatosDeposito: (datos) => pedir('PUT', '/datos-deposito', datos),
+
     obtenerCortes: async (semana) => (await pedir('GET', `/cortes?semana=${encodeURIComponent(semana)}`)).cortes,
     generarCorte: (restauranteId, semana) => pedir('POST', '/cortes', { restauranteId, semana }),
     pagarCorte: (id, comprobante) => pedir('POST', `/cortes/${id}/pagar`, { comprobante }),
+
+    /** @returns { pendientes, listas } */
+    obtenerFacturas: () => pedir('GET', '/facturas'),
+    /** archivos: { pdf, xml } en base64. Si ya tenía, los reemplaza. */
+    subirFactura: (id, archivos) => pedir('POST', `/facturas/${id}`, archivos, ESPERA_ARCHIVO_MS),
 
     obtenerReclamos: async (estado) => (await pedir('GET', `/reclamos${estado ? `?estado=${estado}` : ''}`)).reclamos,
     crearReclamo: (datos) => pedir('POST', '/reclamos', datos),
@@ -88,6 +105,7 @@ export function crearApiAdmin(token, { alPerderAcceso = () => {}, fetch = (...ar
     rechazarReclamo: (id, motivo) => pedir('POST', `/reclamos/${id}/rechazar`, { motivo }),
 
     obtenerReportesSoporte: async (estado) => (await pedir('GET', `/soporte${estado ? `?estado=${estado}` : ''}`)).reportes,
+    obtenerEmergencias: async () => (await pedir('GET', '/soporte/emergencias')).emergencias,
     /** Solo de un pedido con un reporte. */
     obtenerChat: async (pedidoId) => (await pedir('GET', `/pedidos/${pedidoId}/chat`)).mensajes,
     /** @returns { resumen: { promedio, cantidad } | null, recientes } */

@@ -15,6 +15,7 @@ const INCLUIR_DUENO = {
   repartidor: { select: { estado: true } },
   restaurante: { select: { estado: true } },
   cliente: { select: { estado: true } },
+  empleado: { select: { restauranteId: true, restaurante: { select: { estado: true } } } },
 };
 
 const errorDatos = () => new ErrorEntrada("Los datos de acceso no son correctos", 401);
@@ -60,9 +61,9 @@ function reservarIntento(prisma, id, ahora) {
 }
 
 /**
- * @param dueno { telefonoAcceso } | { telefonoCliente } | { rol, repartidorId } | { rol, restauranteId } | { rol, clienteId }
+ * @param dueno { telefonoAcceso } | { telefonoCliente } | { rol, repartidorId } | { rol, restauranteId } | { rol, clienteId } | { rol, empleadoId }
  * @param origen "WEB" | "APP"
- * @returns { token, expiraEn, rol, id }; id es null para el administrador y el de la credencial para un solicitante.
+ * @returns { token, expiraEn, rol, id }; un empleado recibe el rol y el id de su negocio, y además empleadoId. id es null para el administrador y el de la credencial para un solicitante.
  * Lanza ErrorEntrada: 401 (mismo error para teléfono, id, secreto o bloqueo) o 403.
  */
 async function iniciarSesion(prisma, dueno, secreto, ahora, origen = "WEB") {
@@ -78,9 +79,10 @@ async function iniciarSesion(prisma, dueno, secreto, ahora, origen = "WEB") {
     // La contraseña pudo cambiar mientras se comparaba: la anterior ya no debe abrir sesión.
     if (credencial?.secretoHash !== secretoHash) throw errorDatos();
     await tx.credencial.update({ where: { id }, data: { intentosFallidos: 0, bloqueadaHasta: null } });
-    const persona = credencial.repartidor ?? credencial.restaurante ?? credencial.cliente;
+    const persona = credencial.repartidor ?? credencial.restaurante ?? credencial.cliente ?? credencial.empleado?.restaurante;
     if (persona && persona.estado !== "ACTIVO") return null;
-    const { rol, repartidorId, restauranteId, clienteId } = credencial;
+    const { rol, repartidorId, restauranteId, clienteId, empleadoId, empleado } = credencial;
+    if (empleado) return { ...(await crearSesion(tx, credencial, ahora, origen)), rol: "RESTAURANTE", id: empleado.restauranteId, empleadoId };
     const duenoId = rol === "SOLICITANTE" ? id : (repartidorId ?? restauranteId ?? clienteId);
     return { ...(await crearSesion(tx, credencial, ahora, origen)), rol, id: duenoId };
   }).then((sesion) => {
@@ -91,18 +93,24 @@ async function iniciarSesion(prisma, dueno, secreto, ahora, origen = "WEB") {
 }
 
 /** "repartidor número 2", "negocio número 1" o "administrador" */
-function nombrarCuenta({ repartidorId, restauranteId }) {
+function nombrarCuenta({ repartidorId, restauranteId, empleado }) {
   if (repartidorId) return `repartidor número ${repartidorId}`;
+  if (empleado) return `empleado del negocio número ${empleado.restauranteId}`;
   return restauranteId ? `negocio número ${restauranteId}` : "administrador";
 }
 
 /** Lanza 409 si el teléfono ya abre otra cuenta, de cualquier rol. */
-async function rechazarTelefonoRepetido(tx, telefonoAcceso, { repartidorId = null, restauranteId = null }) {
-  const otra = await tx.credencial.findUnique({ where: { telefonoAcceso } });
+async function rechazarTelefonoRepetido(tx, telefonoAcceso, { repartidorId = null, restauranteId = null, empleadoId = null }) {
+  const otra = await tx.credencial.findUnique({ where: { telefonoAcceso }, include: { empleado: true } });
+  // El dueño de un negocio no tiene por qué saber de quién es la otra cuenta.
+  if (empleadoId !== null) {
+    if (!otra || otra.empleadoId === empleadoId) return;
+    throw new ErrorEntrada("Con ese teléfono ya entra otra cuenta de Pedimo. Usa otro", 409);
+  }
   if (otra?.rol === "SOLICITANTE") {
     throw new ErrorEntrada("Con ese teléfono alguien ya se registró para unirse. Pide que envíe su solicitud y apruébala ahí", 409);
   }
-  if (!otra || (otra.repartidorId === repartidorId && otra.restauranteId === restauranteId)) return;
+  if (!otra || (!otra.empleado && otra.repartidorId === repartidorId && otra.restauranteId === restauranteId)) return;
   throw new ErrorEntrada(`Con ese teléfono ya entra el ${nombrarCuenta(otra)}`, 409);
 }
 
@@ -140,14 +148,14 @@ async function prepararActivacion(tx, { rol, ...dueno }, telefonoAcceso, ahora) 
  * @returns el teléfono con el que entra. Lanza 410 con el mismo mensaje si el enlace no existe, ya se usó o venció.
  */
 async function activar(prisma, token, contrasena, ahora) {
-  const errorEnlace = () => new ErrorEntrada("Este enlace ya no sirve. Pide otro al administrador", 410);
+  const errorEnlace = () => new ErrorEntrada("Este enlace ya no sirve. Pide que te envíen otro", 410);
   if (typeof token !== "string" || token === "") throw errorEnlace();
   const activacionHash = resumirToken(token);
   const vigente = (c) => c?.activacionHash === activacionHash && c.activacionVence > ahora;
 
   const encontrada = await prisma.credencial.findUnique({ where: { activacionHash } });
   if (!vigente(encontrada)) throw errorEnlace();
-  const { id, rol, repartidorId, restauranteId, telefonoAcceso } = encontrada;
+  const { id, rol, repartidorId, restauranteId, empleadoId, telefonoAcceso } = encontrada;
   const secretoHash = await hashSecreto(leerContrasena(contrasena, telefonoAcceso));
 
   return prisma.$transaction(async (tx) => {
@@ -157,10 +165,10 @@ async function activar(prisma, token, contrasena, ahora) {
       where: { id },
       data: { secretoHash, activacionHash: null, activacionVence: null, intentosFallidos: 0, bloqueadaHasta: null },
     });
-    const entidadId = String(repartidorId ?? restauranteId);
+    const entidadId = String(repartidorId ?? restauranteId ?? empleadoId);
     await tx.auditoria.create({
       data: {
-        entidad: rol === "REPARTIDOR" ? "Repartidor" : "Restaurante",
+        entidad: { REPARTIDOR: "Repartidor", RESTAURANTE: "Restaurante", EMPLEADO: "Empleado" }[rol],
         entidadId,
         accion: "CONTRASEÑA CREADA",
         usuario: `${rol.toLowerCase()}:${entidadId}`,

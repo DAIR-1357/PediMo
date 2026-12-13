@@ -1,4 +1,4 @@
-// Clientes de la app que no pueden pedir porque un repartidor marcó que no pagaron. El administrador los desbloquea.
+// Clientes de la app que no pueden pedir porque un repartidor marcó que no pagaron, o que no salieron a recibir un pedido en efectivo. El administrador los desbloquea.
 
 const { ErrorEntrada, fechaISO, leerId, leerTexto } = require("../../entrada");
 const { montosPedido } = require("../../calculos/montosPedido");
@@ -6,11 +6,14 @@ const { auditar } = require("./comun");
 
 const MAX_IMPAGOS = 5;
 
+const SIN_PAGAR = { OR: [{ impago: true }, { ausente: true, metodoPago: "EFECTIVO" }] };
+
 const presentarImpago = (p) => ({
   pedidoId: p.id,
   dia: fechaISO(p.dia),
   totalCentavos: montosPedido(p).totalCobrarCentavos,
   motivo: p.motivoCancelacion,
+  ausente: p.ausente,
   restaurante: p.restaurante.nombre,
   repartidor: p.repartidor.nombre,
 });
@@ -24,7 +27,7 @@ function registrarClientes(router, prisma) {
         nombre: true,
         telefono: true,
         pedidos: {
-          where: { impago: true },
+          where: SIN_PAGAR,
           orderBy: { id: "desc" },
           take: MAX_IMPAGOS,
           include: { restaurante: { select: { nombre: true } }, repartidor: { select: { nombre: true } } },

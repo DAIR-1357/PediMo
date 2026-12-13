@@ -4,7 +4,7 @@
 const crypto = require("node:crypto");
 
 function crearSimulado(config = { urlApp: "http://localhost:5173" }) {
-  const preferencias = new Map(); // idPreferencia → { pedidoId, totalCentavos }
+  const preferencias = new Map(); // idPreferencia → { pedidoId o deudaId, totalCentavos }
   const pagos = new Map(); // idPago → { ...pago }
 
   const urlDe = (idPreferencia) => `${config.urlApp}/#/c/pago-simulado/${idPreferencia}`;
@@ -18,6 +18,12 @@ function crearSimulado(config = { urlApp: "http://localhost:5173" }) {
       return { idPreferencia, url: urlDe(idPreferencia) };
     },
 
+    async crearFicha({ deudaId, totalCentavos }) {
+      const idPreferencia = `sim-deuda-${crypto.randomUUID()}`; // la pantalla sabe por el nombre a dónde regresar
+      preferencias.set(idPreferencia, { deudaId, totalCentavos });
+      return { idPreferencia, url: urlDe(idPreferencia) };
+    },
+
     urlDe: async (idPreferencia) => urlDe(idPreferencia),
 
     /** Lo que haría el cliente en la página de Mercado Pago. @returns idPago, o null si la preferencia no existe */
@@ -27,19 +33,21 @@ function crearSimulado(config = { urlApp: "http://localhost:5173" }) {
       const idPago = String(1000000 + pagos.size + 1);
       // Comisión de ejemplo: 3.49% + IVA, redondeada al centavo.
       const comisionCentavos = Math.round((preferencia.totalCentavos * 349 * 116) / 1_000_000);
-      pagos.set(idPago, { idPago, estado: aprobado ? "APROBADO" : "RECHAZADO", pedidoId: preferencia.pedidoId, moneda: "MXN", totalCentavos: preferencia.totalCentavos, comisionCentavos });
+      pagos.set(idPago, { idPago, estado: aprobado ? "APROBADO" : "RECHAZADO", pedidoId: preferencia.pedidoId, ...(preferencia.deudaId ? { deudaId: preferencia.deudaId } : {}), moneda: "MXN", totalCentavos: preferencia.totalCentavos, comisionCentavos });
       return idPago;
     },
 
     async consultarPago(idPago) {
       const pago = pagos.get(idPago);
       if (!pago) throw new Error(`Pago simulado ${idPago} no existe`);
-      return { ...pago, ...(pago.reembolsado ? { estado: "REEMBOLSADO" } : {}) };
+      return { ...pago, devueltoCentavos: pago.devueltoCentavos ?? 0, ...(pago.reembolsado ? { estado: "REEMBOLSADO" } : {}) };
     },
 
-    async reembolsar(idPago) {
-      if (!pagos.has(idPago)) throw new Error(`Pago simulado ${idPago} no existe`);
-      pagos.get(idPago).reembolsado = true;
+    async reembolsar(idPago, centavos = null) {
+      const pago = pagos.get(idPago);
+      if (!pago) throw new Error(`Pago simulado ${idPago} no existe`);
+      pago.devueltoCentavos = centavos === null ? pago.totalCentavos : (pago.devueltoCentavos ?? 0) + centavos;
+      if (pago.devueltoCentavos >= pago.totalCentavos) pago.reembolsado = true;
     },
 
     verificarAviso: () => true,

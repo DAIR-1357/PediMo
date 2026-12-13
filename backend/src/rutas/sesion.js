@@ -27,8 +27,9 @@ function leerDueno({ telefono, rol, id, como }) {
   }
   if (rol === "REPARTIDOR") return { rol, repartidorId: leerId(id, "del repartidor") };
   if (rol === "RESTAURANTE") return { rol, restauranteId: leerId(id, "del negocio") };
+  if (rol === "EMPLEADO") return { rol, empleadoId: leerId(id, "del empleado") };
   if (rol === "CLIENTE") return { rol, clienteId: leerId(id, "del cliente") };
-  throw new ErrorEntrada("rol debe ser REPARTIDOR, RESTAURANTE o CLIENTE");
+  throw new ErrorEntrada("rol debe ser REPARTIDOR, RESTAURANTE, EMPLEADO o CLIENTE");
 }
 
 function crearRutasSesion(prisma, { ahora }) {

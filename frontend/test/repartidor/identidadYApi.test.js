@@ -58,9 +58,9 @@ test('api: consulta y cambia la disponibilidad; rechaza una respuesta incompleta
       return new Response(JSON.stringify({ ok: true, disponibleHasta: body === '{"disponible":false}' ? null : hasta }))
     },
   })
-  assert.deepEqual(await api.obtenerDisponibilidad(2), { disponibleHasta: hasta })
-  assert.deepEqual(await api.cambiarDisponibilidad(2, true), { disponibleHasta: hasta })
-  assert.deepEqual(await api.cambiarDisponibilidad(2, false), { disponibleHasta: null })
+  assert.deepEqual(await api.obtenerDisponibilidad(2), { disponibleHasta: hasta, aceptaAutomatico: false })
+  assert.deepEqual(await api.cambiarDisponibilidad(2, true), { disponibleHasta: hasta, aceptaAutomatico: false })
+  assert.deepEqual(await api.cambiarDisponibilidad(2, false), { disponibleHasta: null, aceptaAutomatico: false })
   assert.deepEqual(llamadas, [
     ['GET', '/api/repartidor/disponibilidad', undefined],
     ['POST', '/api/repartidor/disponibilidad', '{"disponible":true}'],

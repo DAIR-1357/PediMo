@@ -18,7 +18,7 @@ export function leerRuta(hash) {
   return { pantalla: PANTALLAS.includes(nombre) ? nombre : 'pedidos' }
 }
 
-const PANTALLAS_RESTAURANTE = ['pedidos', 'nuevo', 'menu', 'promociones', 'tienda', 'ventas', 'reclamos', 'perfil', 'soporte']
+const PANTALLAS_RESTAURANTE = ['pedidos', 'nuevo', 'menu', 'promociones', 'tienda', 'ventas', 'reclamos', 'perfil', 'soporte', 'equipo', 'analisis', 'opiniones', 'facturas']
 
 /** '#/restaurante/pedidos/7' → { pantalla: 'detalle', pedidoId: 7 }. Devuelve null si no es una ruta del restaurante. */
 export function leerRutaRestaurante(hash) {
@@ -29,7 +29,7 @@ export function leerRutaRestaurante(hash) {
   return { pantalla: PANTALLAS_RESTAURANTE.includes(partes[1]) ? partes[1] : 'pedidos' }
 }
 
-const PANTALLAS_ADMIN = ['pedidos', 'solicitudes', 'restaurantes', 'repartidores', 'clientes', 'tarifas', 'reglas', 'cupones', 'cortes', 'reclamos', 'soporte', 'reportes']
+const PANTALLAS_ADMIN = ['pedidos', 'solicitudes', 'restaurantes', 'repartidores', 'clientes', 'tarifas', 'reglas', 'cupones', 'cortes', 'depositos', 'facturas', 'reclamos', 'soporte', 'reportes']
 
 /** '#/admin/restaurantes/7' → { pantalla: 'restaurantes', id: 7 }. Devuelve null si no es una ruta del administrador. */
 export function leerRutaAdmin(hash) {

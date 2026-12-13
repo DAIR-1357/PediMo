@@ -20,6 +20,7 @@ const NOMBRES = {
   ROSTRO: "de tu rostro",
   VEHICULO: "de tu vehículo",
   REPORTE: "del problema",
+  DEPOSITO: "del comprobante",
 };
 
 /** Para listas: nunca traen el contenido. */
@@ -95,4 +96,4 @@ async function borrarDocumentos(tx, dueno) {
   return (await tx.foto.deleteMany({ where: { ...dueno, tipo: { in: TIPOS_DOCUMENTO } } })).count;
 }
 
-module.exports = { MAXIMO_BYTES, TIPOS_DOCUMENTO, INCLUIR_FOTOS, leerJpeg, leerFotos, abrirFoto, borrarDocumentos };
+module.exports = { MAXIMO_BYTES, TIPOS_DOCUMENTO, INCLUIR_FOTOS, cifrar, descifrar, leerJpeg, leerFotos, abrirFoto, borrarDocumentos };

@@ -1,9 +1,11 @@
 import { useCallback } from 'react'
+import { textoMetodo } from '../../repartidor/depositos.js'
 import { textoCausa } from '../../admin/cancelaciones.js'
 import { formatoFechaHora, formatoPesos } from '../../formato.js'
 import { formatoDia } from '../../restaurante/textos.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
 import ConConsulta from './ConConsulta.jsx'
+import CuentaBancariaRepartidor from './CuentaBancariaRepartidor.jsx'
 import FormularioEntrega from './FormularioEntrega.jsx'
 import FormularioPago from './FormularioPago.jsx'
 
@@ -38,6 +40,12 @@ export default function CuentaRepartidor({ api, id }) {
                   <dd>{formatoPesos(c.descuentosCentavos)}</dd>
                 </>
               )}
+              {c.bonosCentavos > 0 && (
+                <>
+                  <dt>Bonos a su favor</dt>
+                  <dd>{formatoPesos(c.bonosCentavos)}</dd>
+                </>
+              )}
               {c.pagosRecibidosCentavos > 0 && (
                 <>
                   <dt>Pagado por Pedimo</dt>
@@ -52,6 +60,7 @@ export default function CuentaRepartidor({ api, id }) {
             {c.porPagarCentavos > 0 && (
               <p>Por pagar del último corte: <strong>{formatoPesos(c.porPagarCentavos)}</strong>. Plazo: {formatoDia(c.corte.plazoPago)}.</p>
             )}
+            {c.pendienteCentavos < 0 && <CuentaBancariaRepartidor cuenta={c.repartidor.cuentaBancaria} />}
             <FormularioPago
               api={api}
               repartidorId={id}
@@ -92,7 +101,7 @@ export default function CuentaRepartidor({ api, id }) {
                 <ul className="lista">
                   {c.entregas.map((e) => (
                     <li key={e.id} className="fila">
-                      <span>{formatoFechaHora(e.fecha)}</span>
+                      <span>{formatoFechaHora(e.fecha)}<span className="nota nota-producto">{textoMetodo(e.metodo)}</span></span>
                       <strong>{formatoPesos(e.montoEntregadoCentavos)}</strong>
                     </li>
                   ))}

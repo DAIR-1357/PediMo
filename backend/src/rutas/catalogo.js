@@ -13,10 +13,14 @@ const { cargarParametros } = require("../configuracion");
 const { estaAbierto, horasParaProgramar, proximaApertura } = require("../horario");
 const { MINUTOS_TRASLADO } = require("../limites");
 const { urlImagen } = require("../imagenes");
+const { buscarEn } = require("../busqueda");
 
 const MAX_BUSQUEDA = 60;
 const MAX_RESULTADOS = 30;
 const SECCION_SIN_NOMBRE = "Menú";
+
+/** Para src/busqueda.js: por nombre o por categoría ("farmacia"). */
+const negocioBuscable = (r) => ({ nombre: r.nombre, otros: [r.categoria?.nombre ?? null], negocio: r });
 
 const VISIBLE = { estado: "ACTIVO", recibePedidosApp: true, latitud: { not: null }, longitud: { not: null } };
 
@@ -41,7 +45,7 @@ function presentarNegocio(r, instante, { envio, promociones, promedios, conTarje
     portada: urlImagen(r.portadaId),
     logo: urlImagen(r.logoId),
     abierto,
-    abre: abierto ? null : proximaApertura(r.horario, instante),
+    abre: abierto ? null : proximaApertura(r, instante),
     programable: horasParaProgramar(r, instante).length > 0, // para más tarde, hoy mismo; también cerrado
     tiempoMin: r.tiempoPreparacionMin + MINUTOS_TRASLADO,
     tiempoMax: r.tiempoPreparacionMin + MINUTOS_TRASLADO + 10,
@@ -108,14 +112,8 @@ function crearRutasCatalogo(prisma, { ahora, conTarjeta = false }) {
     const categoriaId = req.query.categoria === undefined ? null : leerId(String(req.query.categoria), "de la categoría");
     const q = leerBusqueda(req.query.q);
     const instante = ahora();
-    const negocios = await prisma.restaurante.findMany({
-      where: {
-        ...VISIBLE,
-        ...(categoriaId ? { categoriaId } : {}),
-        ...(q ? { nombre: { contains: q, mode: "insensitive" } } : {}),
-      },
-      include: { categoria: true },
-    });
+    const visibles = await prisma.restaurante.findMany({ where: { ...VISIBLE, ...(categoriaId ? { categoriaId } : {}) }, include: { categoria: true } });
+    const negocios = q ? buscarEn(q, visibles.map(negocioBuscable))[0].map((e) => e.negocio) : visibles;
     const ids = negocios.map((r) => r.id);
     const [envio, promociones, promedios] = await Promise.all([
       envioDesde(instante), promocionesVigentes(prisma, ids, instante), promediosPublicos(prisma, ids),
@@ -147,24 +145,31 @@ function crearRutasCatalogo(prisma, { ahora, conTarjeta = false }) {
     const q = leerBusqueda(req.query.q);
     if (!q) return res.json({ ok: true, negocios: [], productos: [] });
     const instante = ahora();
-    const coincide = { contains: q, mode: "insensitive" };
-    const [negocios, productos, envio] = await Promise.all([
-      prisma.restaurante.findMany({ where: { ...VISIBLE, nombre: coincide }, include: { categoria: true }, take: MAX_RESULTADOS }),
-      prisma.productoMenu.findMany({
-        where: { activo: true, restaurante: VISIBLE, OR: [{ nombre: coincide }, { descripcion: coincide }] },
-        include: { restaurante: { select: { id: true, nombre: true, abierto: true, horario: true } } },
-        orderBy: ORDEN_PRODUCTOS,
-        take: MAX_RESULTADOS,
-      }),
+    const [visibles, menu, envio] = await Promise.all([
+      prisma.restaurante.findMany({ where: VISIBLE, include: { categoria: true } }),
+      prisma.productoMenu.findMany({ where: { activo: true, restaurante: VISIBLE }, select: { id: true, nombre: true, descripcion: true }, orderBy: ORDEN_PRODUCTOS }),
       envioDesde(instante),
     ]);
+    const [porNegocio, porProducto] = buscarEn(q, visibles.map(negocioBuscable), menu.map((p) => ({ id: p.id, nombre: p.nombre, otros: [p.descripcion] })));
+    const negocios = porNegocio.slice(0, MAX_RESULTADOS).map((e) => e.negocio);
+    const idsProductos = porProducto.slice(0, MAX_RESULTADOS).map((e) => e.id);
+    const completos = new Map(
+      (await prisma.productoMenu.findMany({
+        where: { id: { in: idsProductos } },
+        include: { restaurante: { select: { id: true, nombre: true, abierto: true, horario: true, fechasEspeciales: true, pausadoHasta: true } } },
+      })).map((p) => [p.id, p])
+    );
+    const productos = idsProductos.map((id) => completos.get(id)).filter(Boolean); // uno pudo borrarse entre las dos consultas
     const ids = new Set([...negocios.map((r) => r.id), ...productos.map((p) => p.restauranteId)]);
     const [promociones, promedios] = await Promise.all([
       promocionesVigentes(prisma, [...ids], instante), promediosPublicos(prisma, negocios.map((r) => r.id)),
     ]);
     res.json({
       ok: true,
-      negocios: ordenar(negocios.map((r) => presentarNegocio(r, instante, { envio, promociones, promedios, conTarjeta }))),
+      // Abiertos primero; dentro de cada grupo, el que más se parece a lo buscado.
+      negocios: negocios
+        .map((r) => presentarNegocio(r, instante, { envio, promociones, promedios, conTarjeta }))
+        .sort((a, b) => Number(b.abierto) - Number(a.abierto)),
       productos: productos.map((p) => ({
         ...presentarProducto(p, promociones.get(p.restauranteId) ?? []),
         negocio: { id: p.restaurante.id, nombre: p.restaurante.nombre, abierto: estaAbierto(p.restaurante, instante) },

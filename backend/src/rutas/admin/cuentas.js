@@ -5,12 +5,22 @@ const { corteVigente, leerCuenta, presentarCorte, presentarPago } = require("../
 const { aCentavos, aPesos } = require("../../calculos/dinero");
 const { leerCentavos, auditar, bloquearRepartidor } = require("./comun");
 
+const DIAS_CLABE_NUEVA = 7;
+
+/** A dónde transferirle. null si no la ha guardado. reciente: conviene confirmarla con él antes de pagar. */
+const presentarCuentaBancaria = (r, momento) =>
+  r.clabe === null
+    ? null
+    : { clabe: r.clabe, banco: r.banco, titular: r.titularCuenta, reciente: momento - r.clabeCambiadaEn < DIAS_CLABE_NUEVA * 24 * 60 * 60_000 };
+const CAMPOS_BANCARIOS = { clabe: true, banco: true, titularCuenta: true, clabeCambiadaEn: true };
+
 const MAX_ENTREGAS = 50; // las más recientes; los totales cuentan todas
 
 function presentarEntrega(e) {
   return {
     id: e.id,
     idRegistro: e.idRegistro,
+    metodo: e.metodo,
     fecha: e.fecha.toISOString(),
     montoEntregadoCentavos: aCentavos(e.montoEntregado),
     montoPendienteCentavos: aCentavos(e.montoPendiente), // al momento de esta entrega
@@ -22,17 +32,18 @@ function registrarCuentas(router, prisma, { ahora }) {
     const id = leerId(req.params.id, "del repartidor");
     const repartidor = await prisma.repartidor.findUnique({
       where: { id },
-      select: { id: true, nombre: true, estado: true, capitalMaximo: true },
+      select: { id: true, nombre: true, estado: true, capitalMaximo: true, ...CAMPOS_BANCARIOS },
     });
     if (!repartidor) throw new ErrorEntrada("Repartidor no encontrado", 404);
-    const { cuenta, entregas, pagos, cancelaciones, corte } = await leerCuenta(prisma, id, ahora());
-    const { capitalMaximo, ...datos } = repartidor;
+    const { cuenta, entregas, pagos, bonos, cancelaciones, corte } = await leerCuenta(prisma, id, ahora());
+    const { capitalMaximo, nombre, estado } = repartidor;
     res.json({
       ok: true,
-      repartidor: { ...datos, capitalMaximoCentavos: aCentavos(capitalMaximo) },
+      repartidor: { id, nombre, estado, cuentaBancaria: presentarCuentaBancaria(repartidor, ahora()), capitalMaximoCentavos: aCentavos(capitalMaximo) },
       ...cuenta,
       entregas: entregas.slice(0, MAX_ENTREGAS).map(presentarEntrega),
       pagos,
+      bonos,
       cancelaciones,
       corte,
     });
@@ -101,12 +112,13 @@ function registrarCuentas(router, prisma, { ahora }) {
   // A quién le debe Pedimo: cuánto toca pagar del último corte y cuánto se le debe hasta hoy.
   router.get("/pagos-repartidores", async (req, res) => {
     const instante = ahora();
-    const repartidores = await prisma.repartidor.findMany({ select: { id: true, nombre: true, estado: true }, orderBy: [{ nombre: "asc" }, { id: "asc" }] });
+    const repartidores = await prisma.repartidor.findMany({ select: { id: true, nombre: true, estado: true, ...CAMPOS_BANCARIOS }, orderBy: [{ nombre: "asc" }, { id: "asc" }] });
     const porPagar = [];
     for (const repartidor of repartidores) {
       const { cuenta } = await leerCuenta(prisma, repartidor.id, instante);
       if (cuenta.pendienteCentavos >= 0) continue;
-      porPagar.push({ ...repartidor, debeCentavos: -cuenta.pendienteCentavos, porPagarCentavos: cuenta.porPagarCentavos });
+      const { id, nombre, estado } = repartidor;
+      porPagar.push({ id, nombre, estado, cuentaBancaria: presentarCuentaBancaria(repartidor, instante), debeCentavos: -cuenta.pendienteCentavos, porPagarCentavos: cuenta.porPagarCentavos });
     }
     res.json({ ok: true, corte: presentarCorte(corteVigente(instante)), repartidores: porPagar });
   });

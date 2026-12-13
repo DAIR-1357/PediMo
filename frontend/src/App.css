@@ -722,6 +722,8 @@ dd.monto-principal {
 .estado-alerta,
 .estado-exito,
 .estado-error {
+  flex-shrink: 0;
+  white-space: nowrap;
   padding: 2px 10px;
   font-size: var(--letra-chica);
   border-radius: var(--radio-pastilla);
@@ -755,6 +757,14 @@ a.boton {
   place-items: center;
   text-align: center;
   text-decoration: none;
+}
+
+/* Ícono y texto en la misma línea */
+.boton:has(> .icono) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--e2);
 }
 
 .montos-cierre {
@@ -1336,6 +1346,18 @@ figure {
   padding-inline: var(--e2);
 }
 
+.enlaces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--e4);
+}
+
+.pausas {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
 .acciones-horario {
   display: flex;
   flex-wrap: wrap;
@@ -1409,4 +1431,52 @@ figure {
   font-size: var(--letra-chica);
   font-weight: 700;
   border-radius: var(--radio-pastilla);
+}
+
+/* Barras de una sola serie (componentes/Barras.jsx) */
+.barras {
+  display: grid;
+  gap: var(--e2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.barras li {
+  display: grid;
+  grid-template-columns: 6.5rem 1fr auto;
+  gap: var(--e2);
+  align-items: center;
+}
+
+.barras-texto::first-letter {
+  text-transform: uppercase;
+}
+
+.barras-pista {
+  height: 12px;
+}
+
+.barras-pista span {
+  display: block;
+  height: 100%;
+  background: var(--electrico);
+  border-radius: 0 4px 4px 0;
+}
+
+.barras-valor {
+  min-width: 4.5rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Meta de la semana (pantallas/Semana.jsx). El número va escrito debajo. */
+.avance {
+  width: 100%;
+  height: 12px;
+  accent-color: var(--electrico);
+}
+
+.franja-emergencia a {
+  color: inherit;
 }

@@ -7,10 +7,13 @@ import Icono from '../componentes/Icono.jsx'
 import PuntoMapa from '../componentes/PuntoMapa.jsx'
 import Vacio from '../componentes/Vacio.jsx'
 import { formatoHora, formatoPesos, textoEstado } from '../formato.js'
-import { accionesPermitidas, CAUSA_IMPAGO, gananciaPedido, notaCancelar, notaCupon, notaGanancia, notaPago, pagoAlRestaurante, puedeMarcarImpago } from '../repartidor/reglas.js'
+import { enlaceRuta } from '../repartidor/navegacion.js'
+import { accionesPermitidas, CAUSA_IMPAGO, gananciaPedido, notaCancelar, notaCupon, notaGanancia, notaPago, pagoAlRestaurante, puedeEsperar, puedeMarcarImpago } from '../repartidor/reglas.js'
 import { irA } from '../rutas.js'
 import Chat from './Chat.jsx'
+import EsperaCliente from './EsperaCliente.jsx'
 import FormularioMotivo from './FormularioMotivo.jsx'
+import PorConfirmar from './PorConfirmar.jsx'
 import { useAccion } from './useAccion.js'
 
 function ChatCliente({ pedidoId, acciones }) {
@@ -27,7 +30,16 @@ function ChatCliente({ pedidoId, acciones }) {
   )
 }
 
-export default function Detalle({ pedidoId, vista, acciones }) {
+function ComoLlegar({ destino, vehiculo }) {
+  return (
+    <a className="boton boton-secundario" href={enlaceRuta(destino, vehiculo)} target="_blank" rel="noreferrer">
+      <Icono nombre="ruta" />Cómo llegar
+    </a>
+  )
+}
+
+/** @param vehiculo tipo de vehículo del perfil, o null si todavía no se sabe */
+export default function Detalle({ pedidoId, vista, acciones, vehiculo = null }) {
   const { ocupado, error, ejecutar } = useAccion()
   const pedido = vista.pedidos.find((p) => p.id === pedidoId)
 
@@ -61,6 +73,14 @@ export default function Detalle({ pedidoId, vista, acciones }) {
             <p>{pedido.restaurante.nombre}</p>
             <p>{pedido.restaurante.direccion}</p>
             <p>{pedido.restaurante.contacto}</p>
+            {pedido.estado === 'ASIGNADO' && <ComoLlegar destino={pedido.restaurante} vehiculo={vehiculo} />}
+            {pedido.estado === 'ASIGNADO' && pedido.listoEn && <p><strong>Ya está listo desde las {formatoHora(pedido.listoEn)}</strong></p>}
+            {pedido.estado === 'ASIGNADO' && pedido.codigoRecogida && (
+              <>
+                <p className="clave">{pedido.codigoRecogida}</p>
+                <p className="nota">Enséñale este código al negocio: él ve el mismo. No es la clave del cliente.</p>
+              </>
+            )}
           </div>
         )}
         <div>
@@ -76,6 +96,7 @@ export default function Detalle({ pedidoId, vista, acciones }) {
           <p>{pedido.clienteDireccion} ({pedido.distanciaKm} km)</p>
           <p><a href={`tel:${pedido.clienteTelefono}`}>{pedido.clienteTelefono}</a></p>
           {pedido.notas && <p className="texto-libre"><strong>Notas:</strong> {pedido.notas}</p>}
+          {pedido.estado === 'RECOGIDO' && <ComoLlegar destino={{ ubicacion: pedido.destino, direccion: pedido.clienteDireccion }} vehiculo={vehiculo} />}
           {pedido.destino && <PuntoMapa de="entrega" ubicacion={pedido.destino} />}
         </div>
         <dl className="montos">
@@ -98,6 +119,13 @@ export default function Detalle({ pedidoId, vista, acciones }) {
         </Aviso>
       )}
       <a className="volver" href={`#/soporte/${pedido.id}`}><Icono nombre="soporte" />Reportar un problema</a>
+      {puedeEsperar(pedido) && (
+        <EsperaCliente
+          pedido={pedido}
+          avisar={() => acciones.avisarEspera(pedidoId)}
+          cancelar={(motivo, causa) => terminar('CANCELADO', { motivo, causa })}
+        />
+      )}
       {puedeMarcarImpago(pedido) && (
         <FormularioMotivo
           textoAbrir="El cliente no pagó"
@@ -127,7 +155,10 @@ export default function Detalle({ pedidoId, vista, acciones }) {
           alConfirmar={(motivo) => terminar('CANCELADO', { motivo })}
         />
       )}
-      {permitidas.recoger && (
+      {permitidas.recoger && pedido.confirmarAntesDe && (
+        <PorConfirmar hasta={pedido.confirmarAntesDe} confirmar={() => acciones.confirmarPedido(pedidoId)} />
+      )}
+      {permitidas.recoger && !pedido.confirmarAntesDe && (
         <BarraAccion>
           {error && <p className="texto-error" role="alert">{error}</p>}
           <button type="button" className="boton" disabled={ocupado} onClick={() => ejecutar(() => registrar('RECOGIDO'))}>

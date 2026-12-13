@@ -11,6 +11,7 @@ export default function PagoSimulado({ idPreferencia }) {
   const responder = (aprobado) =>
     ejecutar(async () => {
       await responderPagoSimulado(idPreferencia, aprobado)
+      if (idPreferencia.startsWith('sim-deuda-')) return reemplazarRuta('#/cierre') // ficha de un repartidor
       const pago = leerPago()
       reemplazarRuta(pago?.url.endsWith(idPreferencia) ? `#/c/pedido/${pago.pedidoId}` : '#/c/pedidos')
     })

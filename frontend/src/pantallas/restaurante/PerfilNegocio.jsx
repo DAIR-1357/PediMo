@@ -1,4 +1,5 @@
 import Datos from '../../componentes/Datos.jsx'
+import Icono from '../../componentes/Icono.jsx'
 import Identidad from '../../componentes/Identidad.jsx'
 import Secciones from '../../componentes/Secciones.jsx'
 import FotoRemota from '../FotoRemota.jsx'
@@ -26,7 +27,7 @@ function seccionesDe(p, obtenerFoto) {
 }
 
 /** Datos del negocio, de solo lectura. consulta: la del perfil, de useConsulta. */
-export default function PerfilNegocio({ consulta, obtenerFoto }) {
+export default function PerfilNegocio({ consulta, obtenerFoto, esEmpleado }) {
   const p = consulta.datos
   return (
     <>
@@ -35,9 +36,10 @@ export default function PerfilNegocio({ consulta, obtenerFoto }) {
         <section className="tarjeta" aria-label="Mi perfil">
           <Identidad nombre={p.nombre} resumen={p.giro} Nombre="h2" />
           <Secciones etiqueta="Secciones del perfil" secciones={seccionesDe(p, obtenerFoto)} />
-          <p className="nota">Para cambiar estos datos, habla con el administrador.</p>
+          <p className="nota">Para cambiar estos datos, habla con {esEmpleado ? 'el dueño del negocio' : 'el administrador'}.</p>
         </section>
       )}
+      {!esEmpleado && <a className="volver" href="#/restaurante/equipo"><Icono nombre="clientes" />Mi equipo</a>}
     </>
   )
 }

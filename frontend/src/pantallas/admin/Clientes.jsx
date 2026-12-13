@@ -13,6 +13,7 @@ function Cliente({ cliente: c, desbloquear }) {
       {c.impagos.map((i) => (
         <div key={i.pedidoId}>
           <h3>Pedido {i.pedidoId}, {formatoDia(i.dia)}</h3>
+          <p><strong>{i.ausente ? 'No salió a recibirlo' : 'No pagó'}</strong></p>
           <p>{i.restaurante}. Debía pagar {formatoPesos(i.totalCentavos)}</p>
           <p>{i.repartidor} escribió: {i.motivo}</p>
         </div>
@@ -27,7 +28,7 @@ function Cliente({ cliente: c, desbloquear }) {
   )
 }
 
-/** Clientes de la app que no pagaron un pedido. */
+/** Clientes de la app que no pagaron un pedido o no salieron a recibirlo. */
 export default function Clientes({ api }) {
   const consulta = useConsulta(api.obtenerBloqueados)
 
@@ -38,7 +39,7 @@ export default function Clientes({ api }) {
 
   return (
     <>
-      <p className="nota">No pueden pedir en la app porque un repartidor marcó que no pagaron. Llámales antes de desbloquearlos.</p>
+      <p className="nota">No pueden pedir en la app porque un repartidor marcó que no pagaron, o que no salieron a recibir un pedido en efectivo. Llámales antes de desbloquearlos.</p>
       <ConConsulta consulta={consulta}>
         {(clientes) => (
           <>

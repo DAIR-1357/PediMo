@@ -1,8 +1,8 @@
-// Ubicación del repartidor mientras lleva un pedido (RECOGIDO). El servidor la guarda en memoria y sin historial.
+// Ubicación del repartidor desde que toma un pedido hasta que lo entrega. El servidor la guarda en memoria y sin historial.
 // Solo con la app abierta: en segundo plano el sistema detiene el GPS de la página.
 
 export const INTERVALO_ENVIO_MS = 15_000
-export const ESPERA_SIN_PEDIDO_MS = 60_000 // el servidor aún no ve el RECOGIDO (cambio por enviar)
+export const ESPERA_SIN_PEDIDO_MS = 60_000 // el servidor ya no le ve pedidos, o hay un cambio por enviar
 
 const PERMISO_NEGADO = 1 // GeolocationPositionError.PERMISSION_DENIED
 
@@ -19,7 +19,7 @@ function observarNavegador(alPunto, alError) {
 
 /**
  * Manda el último punto en cuanto llega el primero y luego cada INTERVALO_ENVIO_MS, aunque no se mueva:
- * si deja de llegar, el cliente deja de verlo a los 2 minutos.
+ * si deja de llegar, el negocio y el cliente dejan de verlo a los 2 minutos.
  * @param enviar ({latitud, longitud, precision}) => Promise<{compartir: boolean}>
  * @param alNegar se llama una vez si no hay permiso o el teléfono no tiene GPS
  * @returns detener()

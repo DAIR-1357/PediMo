@@ -12,13 +12,14 @@ const TEXTOS = Object.freeze({
   RECOGIDO: "Tu pedido va en camino",
   LISTO: "Tu pedido está listo. Pasa por él y di tu clave de entrega",
   POR_LLEGAR: "Tu pedido ya casi llega. Ten lista tu clave de entrega",
+  ESPERANDO: "El repartidor está afuera y no te encuentra. Sal por tu pedido: si no sales pronto, se cancela",
   ENTREGADO: "Tu pedido fue entregado. ¡Gracias por pedir con Pedimo!",
   CANCELADO: "Tu pedido se canceló. Abre la app para ver el motivo",
 });
 
 /**
  * Nunca lanza, como avisarCuenta. No hace nada si el pedido no es de la app o el momento no tiene aviso.
- * @param momento un estado de TEXTOS, "SIN_REPARTIDOR", "SOLTADO", "LISTO" o "POR_LLEGAR"
+ * @param momento un estado de TEXTOS, "SIN_REPARTIDOR", "SOLTADO", "LISTO", "POR_LLEGAR" o "ESPERANDO"
  */
 async function avisarCliente(prisma, enviar, pedido, momento, { ahora, avisarCuenta = avisarCuentaReal, registrarError = console.error } = {}) {
   const texto = TEXTOS[momento];

@@ -220,6 +220,7 @@ describe("cuentas, entregas y reportes en /api/admin, en pedimo_test", () => {
       reclamosAprobadosCentavos: 1050,
       comisionesProcesadorCentavos: 0,
       perdidasCancelacionCentavos: 0,
+      bonosCentavos: 0,
       utilidadCentavos: 2250,
     });
   });

@@ -8,6 +8,8 @@ const { bloquearCredencial } = require("../credenciales");
 const { ErrorEntrada, leerTexto, leerUuid } = require("../entrada");
 const { INCLUIR_FOTOS, leerFotos } = require("../fotos");
 const { limiteFotos } = require("../limpieza");
+const { leerReferidos } = require("../bonos");
+const { leerInvitacion } = require("./invitacionRepartidor");
 const { exigirSesion } = require("../middleware/leerSesion");
 const { leerGiro, leerSolicitudRepartidor, leerUbicacion, presentarDatosRepartidor, presentarNegocio } = require("../perfiles");
 const { diaMexico } = require("../semana");
@@ -52,7 +54,7 @@ function leerIdsGuardadas(valor = []) {
 const errorGuardadas = () => new ErrorEntrada("Ya no tenemos alguna de tus fotos anteriores. Agrégalas otra vez", 409);
 
 const buscarUltima = (prisma, credencialId) =>
-  prisma.solicitud.findFirst({ where: { credencialId }, orderBy: { id: "desc" }, include: INCLUIR_FOTOS });
+  prisma.solicitud.findFirst({ where: { credencialId }, orderBy: { id: "desc" }, include: { ...INCLUIR_FOTOS, invitadoPor: { select: { codigoInvitacion: true } } } });
 
 /** Las que puede volver a usar: de su última solicitud, si se rechazó hace menos de 30 días. */
 const fotosReutilizables = (s, ahora) => (s?.estado === "RECHAZADA" && s.resueltaEn > limiteFotos(ahora) ? s.fotos : []);
@@ -61,6 +63,7 @@ function presentarPropia(s, ahora) {
   const { tipo, estado, nombre, direccion, contacto, motivoRechazo, creadaEn } = s;
   return {
     tipo, estado, nombre, direccion, contacto, motivo: motivoRechazo, enviadaEn: creadaEn.toISOString(),
+    codigoInvitacion: s.invitadoPor?.codigoInvitacion ?? null,
     ...(tipo === "REPARTIDOR" ? presentarDatosRepartidor(s, diaMexico(ahora)) : presentarNegocio(s)),
     fotos: fotosReutilizables(s, ahora),
   };
@@ -81,7 +84,9 @@ function crearRutasSolicitudes(prisma, { ahora }) {
   router.get("/mia", async (req, res) => {
     const { telefonoAcceso } = await prisma.credencial.findUnique({ where: { id: req.credencialId }, select: { telefonoAcceso: true } });
     const ultima = await buscarUltima(prisma, req.credencialId);
-    res.json({ ok: true, telefono: telefonoAcceso, solicitud: ultima && presentarPropia(ultima, ahora()) });
+    // Sin bono por invitar, el formulario no pide el código.
+    const pideCodigo = (await leerReferidos(prisma, ahora())) !== null;
+    res.json({ ok: true, telefono: telefonoAcceso, pideCodigo, solicitud: ultima && presentarPropia(ultima, ahora()) });
   });
 
   // Repetirla mientras está en revisión no es un error ni la cambia: la respuesta anterior pudo perderse.
@@ -94,6 +99,7 @@ function crearRutasSolicitudes(prisma, { ahora }) {
     if (anterior?.estado === "PENDIENTE") return res.status(202).json({ ok: true });
     const guardadas = fotosReutilizables(anterior, momento).filter((f) => ids.includes(f.id));
     if (guardadas.length !== ids.length) throw errorGuardadas();
+    const invitadoPorId = datos.tipo === "REPARTIDOR" ? await leerInvitacion(prisma, req.body.codigoInvitacion) : null;
     const nuevas = leerFotos(req.body.fotos, limites, guardadas);
 
     await prisma.$transaction(async (tx) => {
@@ -105,7 +111,7 @@ function crearRutasSolicitudes(prisma, { ahora }) {
         throw new ErrorEntrada("Por ahora no podemos recibir más solicitudes. Intenta otro día", 429);
       }
       const { id: solicitudId } = await tx.solicitud.create({
-        data: { ...datos, credencialId, telefono: credencial.telefonoAcceso },
+        data: { ...datos, invitadoPorId, credencialId, telefono: credencial.telefonoAcceso },
         select: { id: true },
       });
       const { count } = await tx.foto.updateMany({ where: { id: { in: ids }, solicitud: { credencialId } }, data: { solicitudId } });

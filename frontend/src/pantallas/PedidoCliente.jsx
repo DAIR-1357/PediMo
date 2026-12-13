@@ -3,6 +3,7 @@ import { obtenerPedidoCliente } from '../cliente.js'
 import Aviso from '../componentes/Aviso.jsx'
 import Icono from '../componentes/Icono.jsx'
 import PasosPedido from '../componentes/PasosPedido.jsx'
+import TeEsperan from '../componentes/TeEsperan.jsx'
 import { etapaCliente } from '../etapas.js'
 import { formatoPesos } from '../formato.js'
 import { useConsulta } from '../restaurante/useConsulta.js'
@@ -13,6 +14,7 @@ function Pedido({ pedido: p }) {
   const etapa = etapaCliente(p)
   return (
     <>
+      {p.esperaHasta && <TeEsperan hasta={p.esperaHasta} />}
       {p.claveEntrega && (
         <section className="tarjeta" aria-label="Tu clave de entrega">
           <h2>Tu clave de entrega</h2>

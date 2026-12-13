@@ -3,14 +3,16 @@
 
 /**
  * Nunca lanza: el cambio ya está guardado y se ve en la app aunque el aviso falle. No se reintenta.
- * @param dueno { clienteId } | { restauranteId } | { repartidorId }
+ * @param dueno { clienteId } | { restauranteId } | { repartidorId }. Al negocio, también a sus empleados: los avisos son de pedidos
+ * @param soloDueno el aviso no es para los empleados
  * @param aviso { titulo, texto, etiqueta, ruta } sin datos personales: sale en la pantalla bloqueada. Etiqueta y ruta, de destinos.js
  */
-async function avisarCuenta(prisma, enviar, dueno, aviso, { ahora, registrarError = console.error } = {}) {
+async function avisarCuenta(prisma, enviar, dueno, aviso, { ahora, soloDueno = false, registrarError = console.error } = {}) {
   if (!enviar) return;
+  const credencial = dueno.restauranteId && !soloDueno ? { OR: [dueno, { empleado: dueno }] } : dueno;
   try {
     const sesiones = await prisma.sesion.findMany({
-      where: { origen: "APP", tokenPush: { not: null }, expiraEn: { gt: ahora }, credencial: dueno },
+      where: { origen: "APP", tokenPush: { not: null }, expiraEn: { gt: ahora }, credencial },
       select: { tokenPush: true },
     });
     const telefonos = sesiones.map((s) => s.tokenPush);

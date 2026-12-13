@@ -20,6 +20,7 @@ const { estadoLlegada } = require("../calculos/llegada");
 const { ErrorFueraDeCobertura } = require("../calculos/tarifas");
 const { aCentavos, aPesos, escalarEntero } = require("../calculos/dinero");
 const { ESTADOS_EN_CURSO, generarClaveEntrega, sinSecretos } = require("../claveEntrega");
+const { cancelacionConCargo, cargoDe, desistio, sinConfirmar } = require("../desistir");
 const { aplicarCupon } = require("../cupones");
 const { motivoSinEfectivo } = require("../efectivoCliente");
 const { estaAbierto, horasParaProgramar } = require("../horario");
@@ -30,7 +31,7 @@ const { urlImagen } = require("../imagenes");
 const { ESTADOS_SIN_COBRO } = require("../pagos");
 const { VISIBLE } = require("./catalogo");
 const { registrarAvisos } = require("./avisosRepartidor");
-const { pedidoNegocio } = require("../avisos/destinos");
+const { CUENTA_REPARTIDOR, pedidoNegocio } = require("../avisos/destinos");
 
 const MAX_PRODUCTOS = 50;
 const MAX_CANTIDAD = 100;
@@ -40,7 +41,7 @@ const MINUTOS_PARA_CONFIRMAR = 10; // la hora que eligió sigue sirviendo aunque
 const MAX_PROPINA_CENTAVOS = 20_000; // $200
 const MONTO_MAXIMO_CENTAVOS = 9_999_999_999;
 const ESTADOS_ESPERANDO = ["PAGO_PENDIENTE", "POR_CONFIRMAR"];
-const CUENTA_BLOQUEADA = "Tu cuenta tiene un pedido sin pagar. Escríbenos a soporte para volver a pedir";
+const CUENTA_BLOQUEADA = "Tu cuenta tiene un pedido sin pagar o que no recibiste. Escríbenos a soporte para volver a pedir";
 const METODOS = ["EFECTIVO", "TARJETA"];
 const TIPOS_ENTREGA = ["ENVIO", "RECOGER"];
 const RECOGER_SIN_EFECTIVO = "Para recoger en el local se paga con tarjeta";
@@ -49,7 +50,7 @@ const INCLUIR_DETALLE = {
   restaurante: { select: { id: true, nombre: true, direccion: true, latitud: true, longitud: true, logoId: true } },
   repartidor: { select: { nombre: true, tipoVehiculo: true, vehiculoColor: true, vehiculoMarca: true } },
   productos: { include: { producto: { select: { nombre: true } }, ...INCLUIR_ELEGIDAS }, orderBy: { id: "asc" } },
-  pago: { select: { estado: true } },
+  pago: { select: { estado: true, montoDevuelto: true } },
   cupon: { select: { codigo: true } },
   calificacion: { select: { negocio: true, entrega: true, comentario: true } },
 };
@@ -58,8 +59,16 @@ const INCLUIR_DETALLE = {
 function estadoDevolucion(p) {
   if (p.porResolver) return "EN_REVISION";
   if (p.causaCancelacion === "CLIENTE") return "NO_APLICA";
+  if (desistio(p)) return p.pago?.montoDevuelto == null ? "PARTE_EN_PROCESO" : "PARTE_DEVUELTA";
   if (!ESTADOS_SIN_COBRO.includes(p.estado)) return null;
   return { APROBADO: "EN_PROCESO", REEMBOLSADO: "DEVUELTA" }[p.pago?.estado] ?? null;
+}
+
+/** Lo que pagó por cancelarlo ya aceptado. null si no fue así. */
+function cargoPagado(p) {
+  if (!desistio(p)) return null;
+  const { cargoCentavos, devolucionCentavos } = cargoDe(p);
+  return { cargoCentavos, devolucionCentavos };
 }
 
 function leerOpcional(valor, nombre, maximo) {
@@ -157,13 +166,17 @@ function presentarPedidoCliente(p, porLlegar = null) {
     calificarHasta: p.calificacion ? null : limiteCalificar(p)?.toISOString() ?? null,
     motivo: p.motivoRechazo ?? p.motivoCancelacion ?? null,
     devolucion: estadoDevolucion(p),
+    cargo: cargoPagado(p),
     sinRepartidor: sinRepartidor(p),
     programadoPara: p.programadoPara?.toISOString() ?? null,
     apartado: estaApartado(p), // aceptado; se busca repartidor poco antes de su hora
-    cancelable: ESTADOS_ESPERANDO.includes(p.estado) || estaApartado(p),
+    cancelable: ESTADOS_ESPERANDO.includes(p.estado) || estaApartado(p), // gratis
+    cancelacionConCargo: cancelacionConCargo(p),
+    ...(sinConfirmar(p) ? { sinConfirmar: true } : {}), // cancelar ahora no cobra el envío
     tipoEntrega: p.tipoEntrega,
-    listoEn: p.listoEn?.toISOString() ?? null,
+    listoEn: (esRecoger(p) && p.listoEn?.toISOString()) || null, // en un envío es solo para el repartidor
     recogerAntesDe: limiteRecoger(p)?.toISOString() ?? null,
+    esperaHasta: (p.estado === "RECOGIDO" && p.esperaHasta?.toISOString()) || null, // el repartidor está afuera
     receptor: p.receptorNombre === null ? null : { nombre: p.receptorNombre, telefono: p.receptorTelefono },
     negocio: {
       id: p.restaurante.id,
@@ -322,6 +335,7 @@ function registrarPedidosCliente(router, prisma, { ahora, rutas, pagos = null, t
       maxPropinaCentavos: MAX_PROPINA_CENTAVOS,
       faltaMinimoCentavos,
       tarjetaDisponible: pagos !== null,
+      cargoCancelacionPorcentaje: parametros.cargoCancelacionPorcentaje, // de los productos; solo con tarjeta
       motivoSinEfectivo: motivo,
     };
   };
@@ -428,6 +442,7 @@ function registrarPedidosCliente(router, prisma, { ahora, rutas, pagos = null, t
             cuotaServicio: aPesos(cuotaServicioCentavos),
             propina: aPesos(propinaCentavos),
             cargoPrioridad: aPesos(cargoPrioridadCentavos),
+            porcentajeCancelacion: metodoPago === "TARJETA" ? parametros.cargoCancelacionPorcentaje : null,
             cuponId: cupon?.id ?? null,
             descuentoCupon: aPesos(cupon?.descuentoCentavos ?? 0),
             productos: {
@@ -525,25 +540,61 @@ function registrarPedidosCliente(router, prisma, { ahora, rutas, pagos = null, t
     tiempoReal.conectar(res, [`pedido:${p.id}`]);
   });
 
-  // Antes de que el negocio lo acepte o, si es programado, hasta que se ofrece a los repartidores. Si ya se pagó con tarjeta, se reembolsa.
+  /**
+   * Con tarjeta y ya aceptado (src/desistir.js). Con la fila bloqueada: un repartidor puede tomarlo o recogerlo a la vez.
+   * @param cargoCentavos el que aceptó el cliente. Si ya es otro, no se cancela y se le dice el nuevo
+   */
+  async function cancelarConCargo(tx, { id, clienteId, cargoCentavos }) {
+    await tx.$queryRaw`SELECT id FROM pedidos WHERE id = ${id} FOR UPDATE`;
+    const p = await tx.pedido.findUnique({ where: { id }, include: INCLUIR_DETALLE });
+    if (desistio(p)) return p; // dos toques a la vez
+    const cargo = pagos === null ? null : cancelacionConCargo(p);
+    if (cargo === null) throw new ErrorEntrada("Tu pedido avanzó y ya no se puede cancelar desde la app", 409);
+    if (cargo.cargoCentavos !== cargoCentavos) {
+      throw new ErrorEntrada(`El cargo cambió: ahora es de $${aPesos(cargo.cargoCentavos)}. Revísalo antes de cancelar`, 409);
+    }
+    const cancelado = await tx.pedido.update({
+      where: { id },
+      data: { estado: "CANCELADO", motivoCancelacion: "Cancelado por el cliente", causaCancelacion: "DESISTIO", confirmarAntesDe: null, ...(sinConfirmar(p) ? { repartidorId: null } : {}) },
+      include: INCLUIR_DETALLE,
+    });
+    await tx.auditoria.create({
+      data: { entidad: "Pedido", entidadId: String(id), accion: "CANCELADO CON CARGO", valorAnterior: { estado: p.estado }, valorNuevo: cargo, usuario: `cliente:${clienteId}` },
+    });
+    return cancelado;
+  }
+
+  // Gratis antes de que el negocio lo acepte o, si es programado, hasta que se ofrece a los repartidores. Después, solo con tarjeta
+  // y con cargo: la app manda cargoCentavos. Sin él (versiones anteriores) nunca se cobra. Lo que toque devolver se reembolsa.
   router.post("/pedidos/:id/cancelar", async (req, res) => {
     const anterior = await buscarPropio(req);
     const { id } = anterior;
+    const { cargoCentavos } = req.body ?? {};
+    if (cargoCentavos !== undefined && (!Number.isInteger(cargoCentavos) || cargoCentavos < 0)) throw new ErrorEntrada("El cargo no es válido");
+    if (cargoCentavos !== undefined && desistio(anterior)) return res.json({ ok: true, pedido: presentarPedidoCliente(anterior) }); // repitió el toque
     const pedido = await prisma.$transaction(async (tx) => {
       const { count } = await tx.pedido.updateMany({
         where: { id, clienteId: req.cliente.id, OR: [{ estado: { in: ESTADOS_ESPERANDO } }, APARTADO] },
         data: { estado: "CANCELADO", motivoCancelacion: "Cancelado por el cliente" },
       });
+      if (count === 0 && cargoCentavos !== undefined) return cancelarConCargo(tx, { id, clienteId: req.cliente.id, cargoCentavos });
       if (count === 0 && anterior.programadoPara) throw new ErrorEntrada("El negocio ya prepara tu pedido; ya no se puede cancelar desde la app", 409);
+      if (count === 0 && cancelacionConCargo(anterior)) throw new ErrorEntrada("El negocio ya aceptó tu pedido; ya no se puede cancelar gratis", 409);
       if (count === 0) throw new ErrorEntrada("El negocio ya aceptó tu pedido; ya no se puede cancelar desde la app", 409);
       await tx.auditoria.create({ data: { entidad: "Pedido", entidadId: String(id), accion: "CANCELADO POR CLIENTE", usuario: `cliente:${req.cliente.id}` } });
       return tx.pedido.findUnique({ where: { id }, include: INCLUIR_DETALLE });
     });
     if (pagos && pedido.metodoPago === "TARJETA") await pagos.reembolsarPedido(pedido.id);
-    res.json({ ok: true, pedido: presentarPedidoCliente(pedido) });
-    tiempoReal.avisarPedido(pedido);
+    res.json({ ok: true, pedido: presentarPedidoCliente(desistio(pedido) ? await buscarPropio(req) : pedido) });
+    // También a quien se le había asignado en automático y no confirmó.
+    const repartidorId = pedido.repartidorId ?? anterior.repartidorId;
+    tiempoReal.avisarPedido({ ...pedido, repartidorId }, { disponibles: desistio(pedido) });
+    if (desistio(pedido) && repartidorId !== null) {
+      const texto = `Lo canceló el cliente: ya no vayas${pedido.repartidorId === null ? "" : ". Te pagamos tu envío"}`;
+      avisarCuenta(prisma, enviarAviso, { repartidorId }, { titulo: `Se canceló el pedido ${id}`, texto, ...CUENTA_REPARTIDOR }, { ahora: ahora() });
+    }
     if (pedido.aceptadoEn) {
-      avisarCuenta(prisma, enviarAviso, { restauranteId: pedido.restauranteId }, { titulo: `Se canceló el pedido ${id}`, texto: "Lo canceló el cliente. Ya no lo prepares", ...pedidoNegocio(id) }, { ahora: ahora() });
+      avisarCuenta(prisma, enviarAviso, { restauranteId: pedido.restauranteId }, { titulo: `Se canceló el pedido ${id}`, texto: desistio(pedido) ? "Lo canceló el cliente. Ya no lo prepares: cobras tu parte en el corte" : "Lo canceló el cliente. Ya no lo prepares", ...pedidoNegocio(id) }, { ahora: ahora() });
     }
   });
 }

@@ -20,7 +20,12 @@ export default function Privacidad() {
       <p>A clientes: nombre, teléfono y dirección de entrega, que nos da el negocio al registrar el pedido.</p>
       <p>Si un cliente pide que otra persona reciba su pedido, guardamos el nombre y el teléfono de esa persona. Solo los ven quien lo pidió, el repartidor que lo lleva y el administrador.</p>
       <p>Si un repartidor, un negocio o un cliente reporta un problema a soporte, guardamos lo que escribió y la respuesta. El cliente puede agregar fotos.</p>
-      <p>Si un cliente califica un pedido, guardamos las estrellas y su comentario. Del negocio se publica solo el promedio, sin nombres; lo demás lo ve el administrador.</p>
+      <p>Si un cliente califica un pedido, guardamos las estrellas y su comentario. Del negocio se publica solo el promedio, sin nombres. El negocio lee los comentarios, pero no le decimos de quién ni de qué pedido son; lo demás lo ve el administrador.</p>
+      <p>De los empleados que un negocio da de alta guardamos su nombre y teléfono.</p>
+      <p>Si un negocio pide facturas, guardamos su RFC, nombre o razón social, régimen y código postal fiscal. Solo los ven el dueño y el administrador, y los usamos para hacer la factura.</p>
+      <p>Si un repartidor guarda su CLABE, la usamos solo para pagarle. Completa solo la ve el administrador.</p>
+      <p>Si un repartidor manda el comprobante de un pago, guardamos su foto, el folio y el monto. Solo los ve el administrador.</p>
+      <p>Si alguien se registra con el código de invitación de un repartidor, guardamos quién lo invitó. A quien invita solo le decimos cuántos se registraron, sin nombres.</p>
       <p>Si un cliente y su repartidor se escriben en el chat de un pedido, guardamos sus mensajes.</p>
       <h3>Para qué los usamos</h3>
       <p>
@@ -33,6 +38,7 @@ export default function Privacidad() {
         Si tu solicitud se rechaza, guardamos tus fotos 30 días para que puedas corregirla sin tomarlas otra vez, y después las borramos.
         Si se aprueba, conservamos tus documentos mientras tengas cuenta y los borramos al darte de baja. Las copias de respaldo pueden tardar más en eliminarse.
       </p>
+      <p>Las fotos de los comprobantes de pago las borramos 90 días después de revisarlas. El folio y el monto se conservan en su cuenta.</p>
       <p>Las fotos de un reporte solo las ve el administrador y las borramos 30 días después de resolverlo.</p>
       <p>Los mensajes del chat solo los ven el cliente y el repartidor que llevaba el pedido. El administrador puede leerlos si alguien reporta ese pedido, y cada consulta queda registrada. Los borramos a los 30 días.</p>
       <p>Para comprobar que el teléfono es tuyo, al crear tu cuenta te enviamos un código por WhatsApp, de Meta, que recibe tu número.</p>
@@ -46,10 +52,15 @@ export default function Privacidad() {
         cliente ni lo que se escribe en el chat.
       </p>
       <p>
-        Mientras un repartidor lleva un pedido, su teléfono envía su ubicación cada 15 segundos. Solo la ve en el mapa el cliente
-        que hizo ese pedido desde su cuenta; quien abre el enlace de WhatsApp solo ve si ya casi llega. Guardamos únicamente
-        la última ubicación, sin historial de recorridos, y la borramos al entregar o a los 2 minutos sin recibir otra.
+        Desde que un repartidor toma un pedido hasta que lo entrega, su teléfono envía su ubicación cada 15 segundos. La ve en el
+        mapa el negocio mientras va por el pedido y, desde que lo recoge, solo el cliente que lo hizo desde su cuenta; quien abre el enlace de WhatsApp solo ve si ya casi llega. Guardamos únicamente
+        la última ubicación, sin historial de recorridos, y la borramos al terminar sus pedidos o a los 2 minutos sin recibir otra.
       </p>
+      <p>
+        Si un repartidor toca su botón de emergencia, guardamos dónde estaba y su pedido para que Pedimo lo ayude. Solo lo ve el administrador, y borramos la
+        ubicación 30 días después de resolver el reporte.
+      </p>
+      <p>Cuando el repartidor toca "Cómo llegar" se abre Google Maps, que recibe el punto o la dirección del negocio o de la entrega, sin el nombre ni el teléfono.</p>
       <p>El mapa es de OpenStreetMap: al mostrarlo, tu navegador le pide las imágenes de la zona que ves.</p>
       <h3>Tus derechos</h3>
       <p>Puedes pedir ver, corregir o borrar tus datos, u oponerte a su uso, con el medio de contacto del responsable.</p>

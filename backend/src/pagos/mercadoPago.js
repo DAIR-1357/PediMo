@@ -8,6 +8,11 @@ const API = "https://api.mercadopago.com";
 const ESPERA_MS = 15000;
 const MINUTOS_PREFERENCIA = 30; // Igual que el vencimiento de PAGO_PENDIENTE (src/vencimientos.js)
 
+/** Referencia de la ficha de un repartidor. La de un pedido es solo su número. */
+const REFERENCIA_DEUDA = /^deuda-([1-9]\d{0,9})$/;
+// En una ficha solo se paga en tienda.
+const SIN_FICHA = ["credit_card", "debit_card", "prepaid_card", "bank_transfer", "atm"];
+
 const ESTADOS = Object.freeze({ approved: "APROBADO", rejected: "RECHAZADO", cancelled: "RECHAZADO", refunded: "REEMBOLSADO" });
 
 class ErrorProcesador extends Error {
@@ -79,27 +84,59 @@ function crearMercadoPago(config, { consultar = fetch } = {}) {
       return { idPreferencia: p.id, url: p.init_point };
     },
 
+    /** Ficha para pagar en tienda lo que debe un repartidor. @returns { idPreferencia, url } */
+    async crearFicha({ deudaId, totalCentavos, venceEn }) {
+      const volver = `${config.urlApp}/#/cierre`;
+      const p = await llamar("/checkout/preferences", {
+        metodo: "POST",
+        idempotencia: `ficha-${deudaId}`,
+        cuerpo: {
+          items: [{ id: `deuda-${deudaId}`, title: "Pago de tu cuenta de repartidor en Pedimo", quantity: 1, currency_id: "MXN", unit_price: Number(aPesos(totalCentavos)) }],
+          external_reference: `deuda-${deudaId}`,
+          notification_url: `${config.urlApi}/api/pagos/webhook`,
+          back_urls: { success: volver, failure: volver, pending: volver },
+          payment_methods: { excluded_payment_types: SIN_FICHA.map((id) => ({ id })), installments: 1 },
+          expires: true,
+          expiration_date_to: venceEn.toISOString(),
+          date_of_expiration: venceEn.toISOString(), // la de la ficha ya generada
+        },
+      });
+      return { idPreferencia: p.id, url: p.init_point };
+    },
+
     /** Página de pago de una preferencia ya creada. */
     async urlDe(idPreferencia) {
       return (await llamar(`/checkout/preferences/${encodeURIComponent(idPreferencia)}`)).init_point;
     },
 
-    /** @returns { idPago, estado: "APROBADO"|"RECHAZADO"|"REEMBOLSADO"|"PENDIENTE", pedidoId, totalCentavos, comisionCentavos } */
+    /**
+     * @returns { idPago, estado: "APROBADO"|"RECHAZADO"|"REEMBOLSADO"|"PENDIENTE", pedidoId, totalCentavos, comisionCentavos, devueltoCentavos }
+     *   y deudaId solo si es la ficha de un repartidor
+     */
     async consultarPago(idPago) {
       const p = await llamar(`/v1/payments/${encodeURIComponent(idPago)}`);
       const estado = ESTADOS[p.status] ?? "PENDIENTE";
+      const deuda = REFERENCIA_DEUDA.exec(p.external_reference ?? "");
       return {
         idPago: String(p.id),
         estado,
         pedidoId: Number(p.external_reference),
+        ...(deuda ? { deudaId: Number(deuda[1]) } : {}),
         moneda: p.currency_id,
         totalCentavos: aCentavos(Number(p.transaction_amount).toFixed(2)),
         comisionCentavos: comisionDe(p),
+        devueltoCentavos: aCentavos(Number(p.transaction_amount_refunded ?? 0).toFixed(2)),
       };
     },
 
-    async reembolsar(idPago) {
-      await llamar(`/v1/payments/${encodeURIComponent(idPago)}/refunds`, { metodo: "POST", cuerpo: {}, idempotencia: `reembolso-${idPago}` });
+    /** @param centavos sin él se devuelve todo. El monto va en pesos, como unit_price */
+    async reembolsar(idPago, centavos = null) {
+      const parcial = centavos !== null;
+      await llamar(`/v1/payments/${encodeURIComponent(idPago)}/refunds`, {
+        metodo: "POST",
+        cuerpo: parcial ? { amount: Number(aPesos(centavos)) } : {},
+        idempotencia: parcial ? `reembolso-${idPago}-${centavos}` : `reembolso-${idPago}`,
+      });
     },
 
     verificarAviso(req) {

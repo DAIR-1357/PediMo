@@ -30,7 +30,7 @@ describe("ubicación del repartidor en pedimo_test", () => {
     prisma = crearClientePrueba();
     await verificarBase(prisma);
     const tiempoReal = crearTiempoReal();
-    tiempoReal.avisarUbicacion = (ids) => avisos.push(ids);
+    tiempoReal.avisarUbicacion = (pedidoIds, restauranteIds) => avisos.push([pedidoIds, restauranteIds]);
     const reloj = () => ahora;
     servidor = crearApp(prisma, {
       ahora: reloj,
@@ -97,7 +97,7 @@ describe("ubicación del repartidor en pedimo_test", () => {
     const r = await mandar({ ...LEJOS, precision: 15.4 });
     assert.equal(r.status, 200, r.texto);
     assert.deepEqual(r.datos, { ok: true, compartir: true });
-    assert.deepEqual(avisos, [[pedido.id]]);
+    assert.deepEqual(avisos, [[[pedido.id], []]]);
 
     const u = await verComoAna("/ubicacion");
     assert.equal(u.status, 200, u.texto);
@@ -119,8 +119,28 @@ describe("ubicación del repartidor en pedimo_test", () => {
     assert.equal((await verComoAna("/ubicacion")).datos.ubicacion.latitud, LEJOS.latitud);
   });
 
-  test("sin pedido RECOGIDO responde 409 con compartir:false; coordenadas inválidas, 400", async () => {
+  test("mientras va por el pedido lo ve el negocio y no el cliente; desde que lo recoge, al revés", async () => {
+    const verComoNegocio = async () => (await llamar(`/restaurante/pedidos/${pedido.id}/ubicacion`, { rol: "RESTAURANTE", id: pedido.restauranteId })).datos;
+    await prisma.restaurante.update({ where: { id: pedido.restauranteId }, data: { latitud: "17.666000", longitud: "-99.380000" } });
     await prisma.pedido.update({ where: { id: pedido.id }, data: { estado: "ASIGNADO" } });
+    assert.equal((await verComoNegocio()).ubicacion, null);
+    assert.equal((await mandar(LEJOS)).status, 200);
+    assert.deepEqual(avisos, [[[], [pedido.restauranteId]]]);
+    assert.deepEqual(await verComoNegocio(), {
+      ok: true, negocio: { latitud: 17.666, longitud: -99.38 }, ubicacion: { ...LEJOS, actualizadaEn: ahora.toISOString(), metros: 556 },
+    });
+    assert.equal((await verComoAna("/ubicacion")).datos.ubicacion, null);
+
+    await prisma.pedido.update({ where: { id: pedido.id }, data: { estado: "RECOGIDO" } });
+    assert.equal((await verComoNegocio()).ubicacion, null);
+    assert.equal((await verComoAna("/ubicacion")).datos.ubicacion.latitud, LEJOS.latitud);
+
+    const otro = await prisma.restaurante.create({ data: { nombre: "Otro", direccion: "Centro 2", contacto: "7471110002" } });
+    assert.equal((await llamar(`/restaurante/pedidos/${pedido.id}/ubicacion`, { rol: "RESTAURANTE", id: otro.id })).status, 404);
+  });
+
+  test("sin pedido activo responde 409 con compartir:false; coordenadas inválidas, 400", async () => {
+    await prisma.pedido.update({ where: { id: pedido.id }, data: { estado: "ENTREGADO" } });
     const r = await mandar(LEJOS);
     assert.equal(r.status, 409);
     assert.equal(r.datos.compartir, false);

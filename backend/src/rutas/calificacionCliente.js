@@ -21,6 +21,8 @@ function registrarCalificacion(router, prisma, { ahora }) {
     const c = req.body ?? {};
     const negocio = leerEstrellas(c.negocio, "el negocio");
     const comentario = leerComentario(c.comentario);
+    // Las versiones anteriores de la app no lo mandan: ahí decía que solo lo lee Pedimo.
+    const comentarioVisible = comentario !== null && c.comentarioVisible === true;
     const pedido = await prisma.pedido.findFirst({ where: { id, clienteId: req.cliente.id } });
     if (!pedido) throw new ErrorEntrada("Pedido no encontrado", 404);
     const entrega = pedido.repartidorId === null ? null : leerEstrellas(c.entrega, "la entrega");
@@ -30,7 +32,7 @@ function registrarCalificacion(router, prisma, { ahora }) {
     if (instante > limite) throw new ErrorEntrada(`Solo se puede calificar durante los ${DIAS_PARA_CALIFICAR} días después de la entrega`, 409);
     const { restauranteId, repartidorId } = pedido;
     try {
-      await prisma.calificacion.create({ data: { pedidoId: id, restauranteId, repartidorId, negocio, entrega, comentario, creadaEn: instante } });
+      await prisma.calificacion.create({ data: { pedidoId: id, restauranteId, repartidorId, negocio, entrega, comentario, comentarioVisible, creadaEn: instante } });
     } catch (error) {
       if (error.code === "P2002") throw new ErrorEntrada("Ya calificaste este pedido", 409);
       throw error;

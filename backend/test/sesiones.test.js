@@ -46,7 +46,7 @@ describe("credenciales y sesiones", () => {
       assert.ok(!JSON.stringify(guardada).includes(token));
 
       const encontrada = await buscarCredencial(prisma, token, new Date(expiraEn - 1));
-      assert.deepEqual(encontrada, { id: credencial.id, rol: datos.rol, repartidorId: datos.repartidorId ?? null, restauranteId: datos.restauranteId ?? null, clienteId: null, origen: "WEB" });
+      assert.deepEqual(encontrada, { id: credencial.id, rol: datos.rol, repartidorId: datos.repartidorId ?? null, restauranteId: datos.restauranteId ?? null, clienteId: null, empleado: null, origen: "WEB" });
       assert.equal(await buscarCredencial(prisma, token, expiraEn), null);
       assert.equal(await buscarCredencial(prisma, guardada.tokenHash, AHORA), null); // el resumen robado no sirve
     }

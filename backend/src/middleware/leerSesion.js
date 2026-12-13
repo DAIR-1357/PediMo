@@ -8,6 +8,7 @@ function leerToken(req) {
 }
 
 /**
+ * @param rol uno o una lista
  * Devuelve la credencial si la sesión vale y es del rol pedido. Si no, responde 401 (sesión inválida o vencida)
  * o 403 (sesión válida de otro rol) y devuelve null.
  */
@@ -18,7 +19,7 @@ async function exigirSesion(prisma, req, res, rol, ahora) {
     res.status(401).json({ ok: false, error: "Tu sesión no es válida o ya venció. Vuelve a entrar" });
     return null;
   }
-  if (credencial.rol !== rol) {
+  if (![].concat(rol).includes(credencial.rol)) {
     res.status(403).json({ ok: false, error: "Tu sesión no tiene permiso para esto" });
     return null;
   }

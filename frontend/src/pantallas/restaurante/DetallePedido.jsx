@@ -13,13 +13,29 @@ import { useConsulta } from '../../restaurante/useConsulta.js'
 import FormularioMotivo from '../FormularioMotivo.jsx'
 import EntregarEnLocal from './EntregarEnLocal.jsx'
 import EstadoConsulta from './EstadoConsulta.jsx'
+import ImprimirTicket from './ImprimirTicket.jsx'
+import Boton from '../admin/Boton.jsx'
+import { useAccion } from '../useAccion.js'
 import MensajeCliente from './MensajeCliente.jsx'
+import RepartidorEnCamino from './RepartidorEnCamino.jsx'
 import ResponderPedido from './ResponderPedido.jsx'
 
 const EN_CURSO = ['PENDIENTE', 'ASIGNADO', 'RECOGIDO']
 const CANCELABLES = ['PENDIENTE', 'ASIGNADO'] // el servidor lo vuelve a validar
 
-function Pedido({ pedido, alCancelar, mensaje, responder, enLocal }) {
+/** En los envíos, avisarle al repartidor es opcional: si el negocio no lo toca, todo sigue igual. */
+function ListoParaRepartidor({ listoEn, avisarListo }) {
+  const { ocupado, error, ejecutar } = useAccion()
+  if (listoEn) return <p className="nota">Avisaste a las {formatoHora(listoEn)} que ya está listo.</p>
+  return (
+    <>
+      {error && <Aviso tipo="error" role="alert">{error}</Aviso>}
+      <Boton clase="boton-secundario" disabled={ocupado} onClick={() => ejecutar(avisarListo)}>{ocupado ? 'Avisando…' : 'Avisar al repartidor que está listo'}</Boton>
+    </>
+  )
+}
+
+function Pedido({ pedido, alCancelar, mensaje, responder, enLocal, obtenerUbicacion, imprimir, esEmpleado }) {
   const recoge = esRecoger(pedido)
   const enCurso = EN_CURSO.includes(pedido.estado)
   const entregado = pedido.estado === 'ENTREGADO'
@@ -37,7 +53,8 @@ function Pedido({ pedido, alCancelar, mensaje, responder, enLocal }) {
           <p className="nota">Díctasela solo al cliente. El repartidor se la pide al entregar.</p>
         </section>
       )}
-      {recoge && pedido.estado === 'PENDIENTE' && <EntregarEnLocal pedido={pedido} {...enLocal} />}
+      {recoge && pedido.estado === 'PENDIENTE' && <EntregarEnLocal pedido={pedido} {...enLocal} esEmpleado={esEmpleado} />}
+      {pedido.repartidor && <RepartidorEnCamino pedidoId={pedido.id} repartidor={pedido.repartidor} obtenerUbicacion={obtenerUbicacion} />}
       <article className="tarjeta">
         <div className="fila">
           <h2>Pedido {pedido.id}</h2>
@@ -81,7 +98,7 @@ function Pedido({ pedido, alCancelar, mensaje, responder, enLocal }) {
           <dt className="monto-principal">Total del cliente</dt>
           <dd className="monto-principal">{formatoPesos(pedido.totalClienteCentavos)}</dd>
           {/* Un pedido cancelado no genera comisión, salvo que Pedimo lo pague igual. */}
-          {(enCurso || entregado || pedido.canceladoCobrado) && (
+          {pedido.comisionRestauranteCentavos !== null && (enCurso || entregado || pedido.canceladoCobrado) && (
             <>
               <dt>{entregado || pedido.canceladoCobrado ? 'Tu comisión a Pedimo' : 'Tu comisión al entregarse'}</dt>
               <dd>{formatoPesos(pedido.comisionRestauranteCentavos)}</dd>
@@ -89,12 +106,19 @@ function Pedido({ pedido, alCancelar, mensaje, responder, enLocal }) {
           )}
         </dl>
       </article>
+      {enCurso && <ImprimirTicket pedir={(ancho) => imprimir(pedido.id, ancho)} />}
+      {!recoge && cancelable && !pedido.apartado && <ListoParaRepartidor listoEn={pedido.listoEn} avisarListo={enLocal.avisarListo} />}
       {pedido.pagadoAnticipado && (cancelable || pedido.estado === 'CANCELADO') && (
         <Aviso role="status">
           {cancelable ? 'Si cancelas, la' : 'La'} transferencia debe devolverse fuera del sistema.
         </Aviso>
       )}
-      {pedido.canceladoCobrado && <Aviso tipo="exito" role="status">{recoge ? 'Nadie pasó por él' : 'El repartidor ya lo había recogido'}: Pedimo te lo paga en tu corte, menos tu comisión.</Aviso>}
+      {pedido.cargoProductosCentavos !== null && (
+        <Aviso tipo="exito" role="status">
+          El cliente lo canceló después de que lo aceptaste. Ya no lo prepares: pagó {formatoPesos(pedido.cargoProductosCentavos)} de los productos, y Pedimo te los paga en tu corte, menos tu comisión.
+        </Aviso>
+      )}
+      {pedido.canceladoCobrado && pedido.cargoProductosCentavos === null && <Aviso tipo="exito" role="status">{recoge ? 'Nadie pasó por él' : 'El repartidor ya lo había recogido'}: Pedimo te lo paga en tu corte, menos tu comisión.</Aviso>}
       {pedido.sinRepartidor && (
         <Aviso role="status">
           Ningún repartidor lo ha tomado. Seguimos buscando: si puedes, espera para prepararlo.
@@ -103,7 +127,7 @@ function Pedido({ pedido, alCancelar, mensaje, responder, enLocal }) {
       )}
       {pedido.estado === 'POR_CONFIRMAR' && <ResponderPedido {...responder} programadoPara={pedido.programadoPara} />}
       {conTarjeta && cancelable && <Aviso role="status">Si cancelas, se devuelve el pago al cliente.</Aviso>}
-      <a className="volver" href={`#/restaurante/soporte/${pedido.id}`}><Icono nombre="soporte" />Reportar un problema</a>
+      {!esEmpleado && <a className="volver" href={`#/restaurante/soporte/${pedido.id}`}><Icono nombre="soporte" />Reportar un problema</a>}
       {cancelable && (
         <FormularioMotivo
           textoAbrir="Cancelar pedido"
@@ -116,7 +140,7 @@ function Pedido({ pedido, alCancelar, mensaje, responder, enLocal }) {
   )
 }
 
-export default function DetallePedido({ api, pedidoId }) {
+export default function DetallePedido({ api, pedidoId, esEmpleado }) {
   const consulta = useConsulta(useCallback(() => api.obtenerPedido(pedidoId), [api, pedidoId]), { enVivo: true })
 
   async function cancelar(motivo) {
@@ -171,7 +195,7 @@ export default function DetallePedido({ api, pedidoId }) {
     <>
       <a className="volver" href="#/restaurante/pedidos"><Icono nombre="volver" />Volver a los pedidos</a>
       <EstadoConsulta consulta={consulta} />
-      {consulta.datos && <Pedido pedido={consulta.datos} alCancelar={cancelar} mensaje={mensaje} responder={responder} enLocal={enLocal} />}
+      {consulta.datos && <Pedido pedido={consulta.datos} alCancelar={cancelar} mensaje={mensaje} responder={responder} enLocal={enLocal} obtenerUbicacion={api.obtenerUbicacion} imprimir={api.imprimirPedido} esEmpleado={esEmpleado} />}
     </>
   )
 }

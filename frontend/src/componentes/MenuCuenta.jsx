@@ -5,6 +5,7 @@ import Identidad from './Identidad.jsx'
 
 /**
  * Nombre de quien usa la app. Al tocarlo muestra su resumen, los enlaces a su perfil y a soporte, y cómo salir.
+ * @param rutaSoporte null: no se muestra
  * @param children avisos antes de cerrar la sesión
  */
 export default function MenuCuenta({ nombre, resumen, rutaPerfil, rutaSoporte, alSalir, children }) {
@@ -54,7 +55,7 @@ export default function MenuCuenta({ nombre, resumen, rutaPerfil, rutaSoporte, a
           {children}
           <div className="opciones-cuenta">
             <a href={rutaPerfil} onClick={() => setAbierto(false)}><Icono nombre="perfil" />Mi perfil</a>
-            <a href={rutaSoporte} onClick={() => setAbierto(false)}><Icono nombre="soporte" />Ayuda y soporte</a>
+            {rutaSoporte && <a href={rutaSoporte} onClick={() => setAbierto(false)}><Icono nombre="soporte" />Ayuda y soporte</a>}
             <button type="button" onClick={alSalir}><Icono nombre="salir" />Cerrar sesión</button>
           </div>
         </div>

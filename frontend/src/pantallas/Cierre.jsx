@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import { avisoNoIncluidos, diaLocal, lineaEfectivo } from '../cierre.js'
 import Aviso from '../componentes/Aviso.jsx'
+import Secciones from '../componentes/Secciones.jsx'
 import { formatoPesos } from '../formato.js'
 import CuentaPedimo from './CuentaPedimo.jsx'
+import Semana from './Semana.jsx'
 
-export default function Cierre({ vista, estado, acciones }) {
+function Dia({ vista, estado, acciones }) {
   const [dia, setDia] = useState(() => diaLocal(new Date()))
   const [cierre, setCierre] = useState(null)
   const [error, setError] = useState(null)
@@ -71,7 +73,21 @@ export default function Cierre({ vista, estado, acciones }) {
           </dl>
         </section>
       )}
-      <CuentaPedimo acciones={acciones} sinConexion={sinConexion} version={vista.ultimaSincronizacion} />
     </>
+  )
+}
+
+/** Su dinero: el cierre de un día, lo que ganó en la semana y su cuenta con Pedimo. */
+export default function Cierre({ vista, estado, acciones }) {
+  const { sinConexion } = estado
+  return (
+    <Secciones
+      etiqueta="Tu dinero"
+      secciones={[
+        ['dia', 'Día', <Dia vista={vista} estado={estado} acciones={acciones} />],
+        ['semana', 'Semana', <Semana obtener={acciones.obtenerGanancias} sinConexion={sinConexion} />],
+        ['saldo', 'Mi saldo', <CuentaPedimo acciones={acciones} sinConexion={sinConexion} version={vista.ultimaSincronizacion} />],
+      ]}
+    />
   )
 }

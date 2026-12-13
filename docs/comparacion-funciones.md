@@ -18,7 +18,7 @@ En Pedimo, la tarjeta solo se ha probado simulada, y WhatsApp espera la cuenta d
 |---|---|---|---|---|
 | Ver negocios y menú | Sí, sin cuenta | Sí [U1] | Sí [R1] | Sí [D1] |
 | Giros además de comida | Sí | Sí [U1] | Sí [R1] | Sí, DiDi Shop [D15] |
-| Buscar negocios y productos | Sí | Sin dato | Sí, con IA [R1] | Sin dato |
+| Buscar negocios y productos | Sí, aunque falten acentos o haya errores al escribir | Sin dato | Sí, con IA [R1] | Sin dato |
 | Ordenar por tiempo de entrega | Sí, abiertos primero | Sin dato | Sin dato | Sí [D1] |
 | Horario y próxima apertura | Sí | Sin dato | Sin dato | Sin dato |
 | Tiempo estimado | Sí, aproximado | Sí [U1] | Sin dato | Sí [D1] |
@@ -41,10 +41,10 @@ En Pedimo, la tarjeta solo se ha probado simulada, y WhatsApp espera la cuenta d
 | Repartidor en el mapa | Sí, con su app abierta | Sí [U1] | Parcial: "tiempo real" [R1] | Sin dato |
 | Aviso de "ya casi llega" | Sí, a 300 m | Parcial: avisa al llegar [U1] | Sin dato | Sin dato |
 | Clave para recibir el pedido | Sí, en todos | Parcial: en algunos; México sin confirmar [U12] | Parcial: fuente de Perú [R11] | Parcial: en DiDi Entrega; en comida, sin confirmar [D12] |
-| Cancelar | Sí, gratis hasta que el negocio acepta | Sí, y después con reembolso parcial [U13] | Sin dato | Sí [D2] |
+| Cancelar | Sí, gratis hasta que el negocio acepta; después, con cargo y solo con tarjeta | Sí, y después con reembolso parcial [U13] | Sin dato | Sí [D2] |
 | Pedir reembolso con fotos | Sí, reporte con hasta 3 fotos; el dinero se resuelve aparte | Sin dato | Sin dato | Sí [D2] |
 | Chat o llamada con el repartidor | Sí, chat mientras lleva el pedido; sin llamada | Parcial: fuentes de 2018 y Argentina [U10] [U11] | Sin dato | Sí [D10] |
-| Calificaciones y reseñas | Parcial: estrellas a negocio y repartidor; comentarios privados | Parcial: fuente de Chile [U8] | Sí [R4] | Sí, por platillo y con fotos [D17] |
+| Calificaciones y reseñas | Parcial: estrellas a negocio y repartidor; los comentarios los leen Pedimo y el negocio, no se publican | Parcial: fuente de Chile [U8] | Sí [R4] | Sí, por platillo y con fotos [D17] |
 | Volver a pedir con un toque | Sí, llena el carrito para revisarlo | Sin dato | Sin dato | Sin dato |
 | Programar para después | Parcial: solo para el mismo día | Sí [U1] | Sí [R1] | Parcial: algunas tiendas de DiDi Shop [D15] |
 | Recoger en el local | Sí, solo con tarjeta y si el negocio lo activa | Sí [U1] | Parcial [R7] | Parcial: algunas ciudades, solo con tarjeta [D7] |
@@ -65,27 +65,27 @@ En Pedimo, la tarjeta solo se ha probado simulada, y WhatsApp espera la cuenta d
 | Menú, precios, secciones y fotos | Sí | Sí [U8] | Sí [R4] | Sí [D2] |
 | Desactivar un producto agotado | Sí, se reactiva a mano | Sí [U9] | Sí [R3] | Sin dato |
 | Horario semanal | Sí | Sí [U8] | Sí [R3] | Parcial: fuente de Colombia [D16] |
-| Horarios de días festivos | No | Sin dato | Sí [R3] | Sin dato |
-| Cerrar o pausar la tienda | Sí, sin reapertura automática | Sin dato | Sí, por un rato o todo el día [R7] | Parcial: 10 min, fuente de Colombia [D16] |
+| Horarios de días festivos | Sí, por fecha: cerrado u otro horario | Sin dato | Sí [R3] | Sin dato |
+| Cerrar o pausar la tienda | Sí: 15, 30 o 60 min, o por hoy, y se abre sola | Sin dato | Sí, por un rato o todo el día [R7] | Parcial: 10 min, fuente de Colombia [D16] |
 | Tiempo de preparación | Sí, y se ajusta al aceptar | Sí [U8] | Sin dato | Sí [D2] |
 | Aceptar o rechazar | Sí, con motivo | Sí [U9] | Sí [R8] | Sí [D8] |
 | Límite para aceptar | 10 min, editable | Sin dato | 7 min [R6] | 5 min [D8] |
 | Cierre por no responder | Sí, con 2 seguidos | Parcial: fuente de Australia [U14] | Sí [R6] | Sin dato |
-| Botón de "pedido listo" | No | Sin dato | Sin dato | Sí [D2] |
-| Ver cuánto falta para que llegue el repartidor | No | Parcial: sigue las entregas [U9] | Sin dato | Sí, y su teléfono [D2] |
-| Código entre tienda y repartidor | No | Sin dato | Sin dato | Sí [D4] |
+| Botón de "pedido listo" | Sí, opcional; avisa al repartidor | Sin dato | Sin dato | Sí [D2] |
+| Ver cuánto falta para que llegue el repartidor | Sí, en un mapa | Parcial: sigue las entregas [U9] | Sin dato | Sí, y su teléfono [D2] |
+| Código entre tienda y repartidor | Sí, se compara a la vista | Sin dato | Sin dato | Sí [D4] |
 | Enviar pedidos de teléfono o WhatsApp | Sí, incluido | Sí, Uber Direct: $49 más impuestos hasta 3 km en 2023 [U3] | Parcial: Rappi Cargo, Colombia [R13] | Parcial: DiDi Entrega Business; su página no se pudo leer [D18] |
 | Reparto con personal propio | No | Sin dato | Sí [R7] | Sin dato |
 | Crear promociones | Sí, porcentaje por producto o menú | Sí [U8] | Sí, también envío gratis y cupones [R4] | Parcial: combos [D2] |
 | Anuncios pagados | No | Sí [U4] | Sí, RappiAds [R4] | Sin dato |
 | Ventas | Sí, por día y semana | Sí [U8] | Sí [R3] | Sí [D6] |
-| Análisis de desempeño | No | Sí [U8] | Sí [R4] | Sin dato |
+| Análisis de desempeño | Parcial: más vendidos, horas, promedio y rechazados por semana | Sí [U8] | Sí [R4] | Sin dato |
 | Corte semanal | Sí: domingo, plazo martes | Parcial: lunes, fuente de Chile [U8] | Sí: pago miércoles o jueves [R5] | Sí: domingo, pago martes [D6] |
-| Descargar reportes | No | Sí [U8] | Sí [R5] | Sí [D2] |
-| Facturas e impuestos | No | Sí [U8] | Sin dato | Parcial: calcula IVA e ISR [D6] |
-| Varios usuarios | No | Sí [U8] | Sí [R3] | Sí [D2] |
-| Impresora o caja | No | Parcial: caja, fuente de Australia [U9] | Sin dato | Sí, terminal que imprime [D11] |
-| Atender comentarios de clientes | No | Sí [U8] | Sí [R3] | Sin dato |
+| Descargar reportes | Sí: pedidos en CSV y corte en PDF | Sí [U8] | Sí [R5] | Sí [D2] |
+| Facturas e impuestos | Parcial: pide la factura de su comisión; el administrador la hace aparte | Sí [U8] | Sin dato | Parcial: calcula IVA e ISR [D6] |
+| Varios usuarios | Sí: dueño y empleados | Sí [U8] | Sí [R3] | Sí [D2] |
+| Impresora o caja | Parcial: ticket de 58 u 80 mm desde el navegador | Parcial: caja, fuente de Australia [U9] | Sin dato | Sí, terminal que imprime [D11] |
+| Atender comentarios de clientes | Parcial: los lee sin saber de quién son; no responde | Sí [U8] | Sí [R3] | Sin dato |
 | Asistente de IA | No | Sin dato | Sí, LINA [R14] | Sí, DiMi [D11] |
 | Soporte | Sí, reporte por pedido con respuesta | Sí [U3] | Sí [R3] | Sí [D2] |
 
@@ -97,24 +97,24 @@ En Pedimo, la tarjeta solo se ha probado simulada, y WhatsApp espera la cuenta d
 | Documentos revisados | Sí | Sí [U7] | Sí [R2] | Sí [D9] |
 | Seguro obligatorio en moto | Sí | Sin dato | Sin dato | No aparece en su lista [D9] |
 | Conectarse cuando quiera | Sí, se apaga a las 4 horas | Sí [U7] | Sí [R2] | Sí [D14] |
-| Cómo recibe pedidos | Elige de una lista | Se le ofrecen [U3] | Le llegan [R2] | Le llegan; puede aceptar en automático [D3] |
+| Cómo recibe pedidos | Elige de una lista; puede aceptar en automático | Se le ofrecen [U3] | Le llegan [R2] | Le llegan; puede aceptar en automático [D3] |
 | Ver ganancia y propina antes de tomar | Sí | Sin dato | Sin dato | Sin dato |
 | Varios pedidos a la vez | Sí, máximo 2 | Parcial: solo se menciona [U10] | Sin dato | Sí, los combina [D14] |
 | Pagar en la tienda y cobrar al cliente | Sí | No: queda como deuda [U2] | Parcial: Rappi le da dinero para comprar [R2] | Sí [D5] |
 | Si no le alcanza el dinero | No lo puede tomar | No aplica | "No necesitas ninguna base de dinero" [R2] | Lo reporta y se reasigna [D5] |
 | Soltar un pedido | Sí, antes de recoger | Sin dato | Sin dato | Parcial: por falta de efectivo [D5] |
 | Reportar que el cliente no pagó | Sí | Sí [U2] | Sin dato | Sin dato |
-| Cliente ausente | Parcial: cancela con motivo | Parcial: temporizador, fuente de Argentina [U10] | Sin dato | Sí: 10 min y dos llamadas [D10] |
+| Cliente ausente | Sí: avisa, espera 10 min y cancela | Parcial: temporizador, fuente de Argentina [U10] | Sin dato | Sí: 10 min y dos llamadas [D10] |
 | Trabajar sin señal | Sí, se envía después | Sin dato | Sin dato | Sin dato |
-| Navegación y rutas | No: solo el punto en el mapa | Sí [U7] | Sin dato | Sí [D14] |
-| Ganancias e historial | Parcial: cierre por día y saldo | Sí [U7] | Sin dato | Sí [D14] |
-| Pago semanal | Sí, manual | Sí, y retiro inmediato [U7] | Sí [R2] | Parcial: transferencia, sin decir cada cuánto [D13] |
-| Pagar su deuda en Oxxo o en línea | No: la registra el administrador | Sí [U2] | Sin dato | Sí [D13] |
-| Metas, bonos y referidos | No | Sin dato | Sí [R2] | Sí [D19] |
-| Niveles | No | Parcial: conductores [U17] | Sin dato | Sí [D3] |
-| Zonas de demanda | No | Sin dato | Sin dato | Sí [D19] |
-| Botón de emergencia | No: enlace al 911 en soporte | Sí [U7] | Sin dato | Sí [D20] |
-| Seguro de accidentes de la plataforma | No | Sí [U7] | Sí [R2] | Parcial [D3] |
+| Navegación y rutas | Sí, abre Google Maps | Sí [U7] | Sin dato | Sí [D14] |
+| Ganancias e historial | Sí, por día y semana, con cada pedido | Sí [U7] | Sin dato | Sí [D14] |
+| Pago semanal | Sí, manual, a su CLABE | Sí, y retiro inmediato [U7] | Sí [R2] | Parcial: transferencia, sin decir cada cuánto [D13] |
+| Pagar su deuda en Oxxo o en línea | Parcial: transferencia o depósito con foto; la ficha de Oxxo, sin activar | Sí [U2] | Sin dato | Sí [D13] |
+| Metas, bonos y referidos | Parcial: una meta semanal y bono por invitar, apagados | Sin dato | Sí [R2] | Sí [D19] |
+| Niveles | No (descartado) | Parcial: conductores [U17] | Sin dato | Sí [D3] |
+| Zonas de demanda | Sí: horas y negocios activos, sin cantidades | Sin dato | Sin dato | Sí [D19] |
+| Botón de emergencia | Sí: llama al 911 y avisa a Pedimo | Sí [U7] | Sin dato | Sí [D20] |
+| Seguro de accidentes de la plataforma | No: la pantalla está lista, falta contratarlo | Sí [U7] | Sí [R2] | Parcial [D3] |
 
 ## 4. Dinero
 
@@ -126,8 +126,8 @@ En Pedimo, la tarjeta solo se ha probado simulada, y WhatsApp espera la cuenta d
 | Propina para el repartidor | 100% | Sin dato | 100% [R2] | 100% de "Agradecimientos" [D3] |
 | Tarifa de envío | Fija por distancia: de $20 a $55, hasta 4.5 km | Sin dato | Según zona y demanda [R9] | Sin dato |
 | Cliente nuevo en efectivo | Tope de $300 y un pedido a la vez | Sin dato | Sin dato | Sin dato |
-| Cliente que no paga | Bloqueado hasta revisión | Sin dato | Sin dato | Sin dato |
-| Deuda máxima del repartidor | No hay bloqueo | $1,500 [U2] | Sin dato | Según ciudad y nivel [D13] |
+| Cliente que no paga | Bloqueado hasta revisión, también si no sale | Sin dato | Sin dato | Sin dato |
+| Deuda máxima del repartidor | $300, editable: ya no toma pedidos en efectivo | $1,500 [U2] | Sin dato | Según ciudad y nivel [D13] |
 | Pedidos cancelados | Con tarjeta y ya recogido, el negocio cobra menos su 10% | Sin dato | Cubre 35% en la mayoría de los casos [R5] | Paga quien cancela [D8] |
 
 Las tarifas de Pedimo son las de la carga inicial; el administrador las puede cambiar.
@@ -138,9 +138,9 @@ Las plataformas no publican sus paneles internos: no se puede comparar.
 
 - **Altas:** solicitudes, documentos cifrados, aprobar, rechazar con motivo, suspender y dar de baja.
 - **Pedidos:** los del día, los que necesitan atención, desbloquear la clave y decidir quién causó una cancelación.
-- **Dinero:** cortes, reclamos, entregas de efectivo, pagos a repartidores y reporte de utilidad.
+- **Dinero:** cortes, reclamos, entregas de efectivo, comprobantes de depósito, pagos y bonos a repartidores y reporte de utilidad.
 - **Reglas:** tarifas, cuota, plazos y tope de cliente nuevo, con historial.
-- **Control:** clientes bloqueados, soporte y auditoría.
+- **Control:** clientes bloqueados, soporte, emergencias y auditoría.
 
 ## 6. Lo que no se encontró en las otras
 
@@ -160,12 +160,18 @@ Sin confirmar: si alguna de las tres da servicio en Atliaca. Se revisa poniendo 
 ## 7. Qué agregar primero (propuesta, sin aprobar)
 
 1. Opciones por producto, con precio. Hecho el 12 de diciembre de 2026.
-2. Que el cliente pueda llamar al repartidor, y un botón para abrir la ruta en Google Maps.
+2. Un botón para que el repartidor abra la ruta en Google Maps. Hecho el 13 de diciembre de 2026. Que el cliente pueda llamarle: descartado el 13 de diciembre de 2026.
 3. Que el cliente reporte un problema desde el pedido, con foto. Hecho el 12 de diciembre de 2026.
 4. Calificaciones. Hecho el 12 de diciembre de 2026.
-5. Volver a pedir (hecho el 12 de diciembre de 2026), y pausar la tienda por un rato.
+5. Volver a pedir (hecho el 12 de diciembre de 2026), y pausar la tienda por un rato (hecho el 13 de diciembre de 2026).
 
-Cupones: hecho el 13 de diciembre de 2026. Programar para el mismo día: hecho el 13 de diciembre de 2026. Recoger en el local y que lo reciba otra persona, solo con tarjeta: hecho el 13 de diciembre de 2026. Por ahora no: pedidos grupales, anuncios, niveles ni IA. Mandados y membresías siguen descartados.
+Funciones del negocio, hechas el 13 de diciembre de 2026: las 11 de [plan-negocio.md](plan-negocio.md). Reparto con personal propio: por ahora no.
+
+Funciones del repartidor, hechas el 13 de diciembre de 2026: las 13 de [plan-repartidor.md](plan-repartidor.md). Auto, niveles y pago anticipado: no.
+
+Cupones: hecho el 13 de diciembre de 2026. Programar para el mismo día: hecho el 13 de diciembre de 2026. Recoger en el local y que lo reciba otra persona, solo con tarjeta: hecho el 13 de diciembre de 2026. Cancelar con cargo después de aceptado, y buscar con errores al escribir: hecho el 13 de diciembre de 2026. Por ahora no: pedidos grupales, dos tiendas con un solo envío, anuncios, niveles ni IA. Mandados y membresías siguen descartados.
+
+También se decidió no agregar, el 13 de diciembre de 2026: dejar en la puerta, llamar al repartidor, reseñas públicas, programar para otros días, envío gratis pagado por el negocio y cuentas de menores.
 
 ## Fuentes
 

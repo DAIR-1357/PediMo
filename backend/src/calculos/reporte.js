@@ -3,7 +3,7 @@
 const { calcularCierreDia } = require("./cierre");
 const { resumirPedidos } = require("./corte");
 const { totalCliente } = require("./montosPedido");
-const { repartidorCobra, repartirCancelacion } = require("./cancelacion");
+const { CAUSAS, repartidorCobra, repartirCancelacion } = require("./cancelacion");
 
 function sumarMontos(montos, nombre) {
   return montos.reduce((total, monto) => {
@@ -28,23 +28,25 @@ function sumarEnvios(entregados) {
 
 /**
  * Cuenta acumulada de un repartidor. Dan ganancia y comisión los pedidos ENTREGADO, y los pagados con tarjeta que
- * no se entregaron por causa del cliente (calculos/cancelacion.js).
+ * no se entregaron por causa del cliente o que el cliente canceló con cargo (calculos/cancelacion.js).
  * - descuentosCentavos: productos de pedidos con tarjeta que no se entregaron por causa del repartidor.
  * - pagosRecibidosCentavos: lo que Pedimo ya le pagó.
+ * - bonosCentavos: lo que Pedimo le da de más (src/bonos.js). No son parte de gananciaCentavos, que es la de sus pedidos.
  * - capitalUsadoCentavos: comida de los pedidos RECOGIDO, que ya pagó y todavía no cobra.
  * - comisionGeneradaCentavos: lo que sus pedidos le dejan a Pedimo (comisión de envío y cuota de servicio, menos cupones).
- * - pendienteCentavos: comisión generada, más descuentos y pagos recibidos, menos la entregada. Negativo si la plataforma le debe
+ * - pendienteCentavos: comisión generada, más descuentos y pagos recibidos, menos la entregada y los bonos. Negativo si la plataforma le debe
  *   (comisiones de envío negativas, decisión de E1, cupones en efectivo, o pedidos con tarjeta: ahí no cobró y Pedimo le debe su pago).
  * Los pedidos con pagadoConTarjeta deben venir con montoComidaCentavos 0: no usan su capital.
  * @param {{pedidos: Array<{id?:number, estado:string, montoComidaCentavos:number, tarifaClienteCentavos:number,
  *   pagoRepartidorCentavos:number, comisionEnvioCentavos:number, causaCancelacion?:string|null, descuentoCentavos?:number}>,
- *   entregasCentavos: number[], pagosCentavos?: number[]}} datos
+ *   entregasCentavos: number[], pagosCentavos?: number[], bonosCentavos?: number[]}} datos
  */
-function calcularCuentaRepartidor({ pedidos, entregasCentavos, pagosCentavos = [] }) {
+function calcularCuentaRepartidor({ pedidos, entregasCentavos, pagosCentavos = [], bonosCentavos: bonos = [] }) {
   const entregados = pedidos.filter((p) => p.estado === "ENTREGADO");
   const envios = sumarEnvios(pedidos.filter(repartidorCobra));
   const descuentosCentavos = sumarMontos(pedidos.map((p) => p.descuentoCentavos ?? 0), "Cada descuento");
   const pagosRecibidosCentavos = sumarMontos(pagosCentavos, "Cada pago");
+  const bonosCentavos = sumarMontos(bonos, "Cada bono");
   const comisionEntregadaCentavos = sumarMontos(entregasCentavos, "Cada entrega");
   return {
     pedidosEntregados: entregados.length,
@@ -54,7 +56,8 @@ function calcularCuentaRepartidor({ pedidos, entregasCentavos, pagosCentavos = [
     comisionEntregadaCentavos,
     descuentosCentavos,
     pagosRecibidosCentavos,
-    pendienteCentavos: envios.efectivoAEntregarCentavos + descuentosCentavos + pagosRecibidosCentavos - comisionEntregadaCentavos,
+    bonosCentavos,
+    pendienteCentavos: envios.efectivoAEntregarCentavos + descuentosCentavos + pagosRecibidosCentavos - comisionEntregadaCentavos - bonosCentavos,
     capitalUsadoCentavos: sumarMontos(
       pedidos.filter((p) => p.estado === "RECOGIDO").map((p) => p.montoComidaCentavos),
       "El monto de la comida"
@@ -74,20 +77,20 @@ function porPagarEnCorte(saldoAlCorteCentavos, saldoHoyCentavos) {
 }
 
 /**
- * Reporte de un periodo. Cuentan los pedidos ENTREGADO y los que no se entregaron por causa del cliente: se cobraron igual.
+ * Reporte de un periodo. Cuentan los pedidos ENTREGADO, los que no se entregaron por causa del cliente y los que canceló con cargo: se cobraron.
  * Los demás con causaCancelacion no son venta: solo cuenta lo que Pedimo perdió al pagarle al negocio.
  * Utilidad = comisiones de restaurante + comisiones de envío + cuotas de servicio - reclamos aprobados - comisiones del procesador de tarjeta
- *   - pérdidas por cancelaciones - cupones.
+ *   - pérdidas por cancelaciones - cupones - bonos de repartidores.
  * No incluye otros gastos.
  * @param {{pedidos: Array<{id?:number, estado:string, montoComidaCentavos:number, comisionCentavos:number,
  *   tarifaClienteCentavos:number, pagoRepartidorCentavos:number, comisionEnvioCentavos:number}>,
  *   reclamosCentavos: number[]}} datos comisionCentavos: la del restaurante. reclamosCentavos: solo aprobados
  */
-function calcularReporte({ pedidos, reclamosCentavos, procesadorCentavos = [] }) {
+function calcularReporte({ pedidos, reclamosCentavos, procesadorCentavos = [], bonosCentavos: bonos = [] }) {
   const cobrados = pedidos.filter(repartidorCobra);
   const { entregados } = resumirPedidos(cobrados);
   const perdidasCancelacionCentavos = sumarMontos(
-    pedidos.filter((p) => (p.causaCancelacion ?? null) !== null).map((p) => repartirCancelacion({ ...p, causa: p.causaCancelacion }).perdidaPedimoCentavos),
+    pedidos.filter((p) => CAUSAS.includes(p.causaCancelacion)).map((p) => repartirCancelacion({ ...p, causa: p.causaCancelacion }).perdidaPedimoCentavos),
     "Cada pérdida"
   );
   // La comisión de envío es de la plataforma aunque el cliente pague con tarjeta: aquí no importa quién cobró.
@@ -98,6 +101,7 @@ function calcularReporte({ pedidos, reclamosCentavos, procesadorCentavos = [] })
   // Los paga Pedimo, en efectivo o con tarjeta. El de un pedido que se devolvió no costó nada.
   const cuponesCentavos = sumarMontos(cobrados.map((p) => p.descuentoCuponCentavos ?? 0), "Cada cupón");
   const reclamosAprobadosCentavos = sumarMontos(reclamosCentavos, "Cada reclamo");
+  const bonosCentavos = sumarMontos(bonos, "Cada bono");
   const comisionesProcesadorCentavos = sumarMontos(procesadorCentavos, "Cada comisión del procesador");
   return {
     pedidosEntregados: cobrados.filter((p) => p.estado === "ENTREGADO").length,
@@ -111,8 +115,9 @@ function calcularReporte({ pedidos, reclamosCentavos, procesadorCentavos = [] })
     reclamosAprobadosCentavos,
     comisionesProcesadorCentavos,
     perdidasCancelacionCentavos,
+    bonosCentavos,
     utilidadCentavos:
-      entregados.comisionCentavos + comisionesEnvioCentavos + cuotasServicioCentavos - reclamosAprobadosCentavos - comisionesProcesadorCentavos - perdidasCancelacionCentavos - cuponesCentavos,
+      entregados.comisionCentavos + comisionesEnvioCentavos + cuotasServicioCentavos - reclamosAprobadosCentavos - comisionesProcesadorCentavos - perdidasCancelacionCentavos - cuponesCentavos - bonosCentavos,
   };
 }
 

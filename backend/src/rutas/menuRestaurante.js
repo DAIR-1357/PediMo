@@ -174,7 +174,7 @@ function registrarMenu(router, prisma) {
         accion: "EDICION",
         valorAnterior: presentarProducto(anterior),
         valorNuevo: editado,
-        usuario: `restaurante:${restauranteId}`,
+        usuario: req.usuario,
       });
       return editado;
     });

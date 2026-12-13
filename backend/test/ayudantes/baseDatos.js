@@ -28,6 +28,8 @@ const TABLAS = [
   "credenciales",
   "verificaciones_telefono",
   "imagenes",
+  "datos_deposito",
+  "informacion_seguro",
   "clientes",
 ];
 

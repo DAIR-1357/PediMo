@@ -4,6 +4,8 @@
 
 const { aCentavos, aPesos } = require("../calculos/dinero");
 const { montosPedido } = require("../calculos/montosPedido");
+const { cargoDe, desistio } = require("../desistir");
+const { crearDeudas } = require("./deudas");
 const { crearMercadoPago } = require("./mercadoPago");
 const { crearSimulado } = require("./simulado");
 
@@ -11,7 +13,8 @@ const { crearSimulado } = require("./simulado");
 const ESTADOS_SIN_COBRO = ["CANCELADO", "RECHAZADO"];
 /** Salvo si se canceló ya recogido y falta resolverlo, o si fue por causa del cliente (calculos/cancelacion.js). */
 const pagoRetenido = (pedido) => pedido.porResolver || pedido.causaCancelacion === "CLIENTE";
-const debeReembolsarse = (pedido) => ESTADOS_SIN_COBRO.includes(pedido.estado) && !pagoRetenido(pedido);
+/** @param pago el aprobado del pedido. Si el cliente desistió solo se le devuelve una parte, una vez. */
+const debeReembolsarse = (pedido, pago) => ESTADOS_SIN_COBRO.includes(pedido.estado) && !pagoRetenido(pedido) && !(desistio(pedido) && pago.montoDevuelto !== null);
 
 /**
  * @param config lo que devuelve leerPagos(). Con modo apagado devuelve null: la app solo acepta efectivo.
@@ -32,11 +35,31 @@ function crearPagos(config, prisma, { procesador = null, alAprobar = () => {}, r
     }
   }
 
+  /** Devuelve una parte. Primero ve cuánto se ha devuelto: si se perdió la respuesta anterior, no la repite. */
+  async function devolverParte(idPago, centavos) {
+    const { devueltoCentavos } = await p.consultarPago(idPago);
+    if (devueltoCentavos < centavos) await p.reembolsar(idPago, centavos - devueltoCentavos);
+  }
+
+  /** El cliente canceló con cargo: el pago sigue APROBADO y se anota lo que se le devolvió. */
+  async function devolverDesistido({ id, idPago, pedido }) {
+    const { devolucionCentavos } = cargoDe(pedido);
+    await devolverParte(idPago, devolucionCentavos);
+    const { count } = await prisma.pago.updateMany({ where: { id, montoDevuelto: null }, data: { montoDevuelto: aPesos(devolucionCentavos) } });
+    if (count === 0) return; // Otro intento a la vez ya lo guardó
+    await prisma.auditoria.create({
+      data: { entidad: "Pago", entidadId: String(id), accion: "REEMBOLSO PARCIAL", valorNuevo: { pedidoId: pedido.id, idPago, devolucionCentavos }, usuario: "sistema" },
+    });
+  }
+
+  const deudas = crearDeudas(prisma, p, { registrarError });
   const totalDe = (pedido) => montosPedido(pedido).totalClienteCentavos;
 
   return {
     modo: config.modo,
     procesador: p,
+    /** Ficha para que un repartidor pague en tienda lo que debe (deudas.js). */
+    crearFicha: deudas.crearFicha,
 
     /** Crea el cobro del pedido recién guardado. @returns la URL donde el cliente paga */
     async iniciar(pedido, ahora = new Date()) {
@@ -51,10 +74,17 @@ function crearPagos(config, prisma, { procesador = null, alAprobar = () => {}, r
      * Revisa un pago con el procesador y actualiza el pedido. Idempotente: el mismo aviso dos veces no cambia nada.
      * Un rechazo no es definitivo: en la misma página de pago el cliente puede intentar con otra tarjeta.
      * Lanza si no pudo devolver un cobro de más: así el procesador repite el aviso.
+     * Si es la ficha de un repartidor, se cuenta en su cuenta y no toca ningún pedido.
+     * @param opciones.alPagarDeuda ({ repartidorId, montoCentavos }) => void
      * @returns el pedido si pasó a POR_CONFIRMAR con este aviso; null si no cambió
      */
-    async confirmarPago(idPago) {
+    async confirmarPago(idPago, { alPagarDeuda = () => {}, ahora = new Date() } = {}) {
       const info = await p.consultarPago(idPago);
+      if (info.deudaId !== undefined) {
+        const pagada = await deudas.confirmar(info, ahora);
+        if (pagada) alPagarDeuda(pagada);
+        return null;
+      }
       if (!Number.isInteger(info.pedidoId) || info.pedidoId <= 0) return null;
       const resultado = await prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM pagos WHERE "pedidoId" = ${info.pedidoId} FOR UPDATE`;
@@ -99,14 +129,18 @@ function crearPagos(config, prisma, { procesador = null, alAprobar = () => {}, r
     },
 
     /**
-     * Devuelve el pago aprobado de un pedido. Nunca lanza: si el procesador falla, el pago queda APROBADO
+     * Devuelve el pago aprobado de un pedido: completo o, si el cliente desistió, lo que pasa del cargo. Nunca lanza: si el procesador falla, el pago queda APROBADO
      * con el pedido cancelado o rechazado, reintentarReembolsos() lo repite y el administrador lo ve en Pedidos.
-     * @returns true si quedó reembolsado
+     * @returns true si quedó devuelto
      */
     async reembolsarPedido(pedidoId) {
       try {
         const pago = await prisma.pago.findUnique({ where: { pedidoId }, include: { pedido: true } });
         if (!pago || pago.estado !== "APROBADO" || !pago.idPago || pagoRetenido(pago.pedido)) return false;
+        if (desistio(pago.pedido)) {
+          if (pago.montoDevuelto === null) await devolverDesistido(pago);
+          return true;
+        }
         await devolver(pago.idPago);
         const { count } = await prisma.pago.updateMany({ where: { id: pago.id, estado: "APROBADO" }, data: { estado: "REEMBOLSADO" } });
         if (count === 0) return true; // Otro intento a la vez ya lo guardó
@@ -127,7 +161,7 @@ function crearPagos(config, prisma, { procesador = null, alAprobar = () => {}, r
         include: { pedido: true },
         orderBy: { id: "asc" },
       });
-      for (const { pedidoId, pedido } of pendientes) if (debeReembolsarse(pedido)) await this.reembolsarPedido(pedidoId);
+      for (const pago of pendientes) if (debeReembolsarse(pago.pedido, pago)) await this.reembolsarPedido(pago.pedidoId);
     },
   };
 }

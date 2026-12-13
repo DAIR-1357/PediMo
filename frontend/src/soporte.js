@@ -21,8 +21,11 @@ export const CATEGORIAS_CLIENTE = [
 ]
 export const MAX_FOTOS_REPORTE = 3 // el mismo límite del servidor
 
+/** No se elige en el formulario: la pone el botón de emergencia. */
+const EMERGENCIA = ['EMERGENCIA', 'Emergencia']
+
 export const textoCategoria = (categoria, categorias = [...CATEGORIAS, ...CATEGORIAS_CLIENTE]) =>
-  categorias.find(([valor]) => valor === categoria)?.[1] ?? categoria
+  [...categorias, EMERGENCIA].find(([valor]) => valor === categoria)?.[1] ?? categoria
 
 const ESTADOS = { ABIERTO: 'En revisión', RESUELTO: 'Resuelto' }
 export const textoEstadoReporte = (estado) => ESTADOS[estado] ?? estado

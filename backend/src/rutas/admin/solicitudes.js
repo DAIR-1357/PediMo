@@ -15,6 +15,7 @@ const presentarSolicitud = (s, hoy) => {
   const { id, tipo, nombre, telefono, direccion, contacto, creadaEn, fotos } = s;
   return {
     id, tipo, nombre, telefono, direccion, contacto, creadaEn: creadaEn.toISOString(), fotos,
+    invitadoPor: s.invitadoPor ?? null, // { id, nombre } del repartidor que lo invitó
     conCuenta: s.credencialId !== null, // las anteriores a las cuentas no se pueden aprobar
     ...(tipo === "REPARTIDOR" ? presentarDatosRepartidor(s, hoy) : presentarNegocio(s)),
   };
@@ -23,8 +24,8 @@ const presentarSolicitud = (s, hoy) => {
 /** Lo que la cuenta nueva toma de la solicitud; lo demás lo revisa y manda el administrador. */
 function datosParaCuenta(s) {
   if (s.tipo === "RESTAURANTE") return { giro: s.giro, latitud: s.latitud, longitud: s.longitud };
-  const { fechaNacimiento, tipoVehiculo, vehiculoPropio, placas, licenciaVence, seguroVence } = s;
-  return { fechaNacimiento, tipoVehiculo, vehiculoPropio, placas, licenciaVence, seguroVence, perfilPendiente: true };
+  const { fechaNacimiento, tipoVehiculo, vehiculoPropio, placas, licenciaVence, seguroVence, invitadoPorId } = s;
+  return { fechaNacimiento, tipoVehiculo, vehiculoPropio, placas, licenciaVence, seguroVence, invitadoPorId, perfilPendiente: true };
 }
 
 /** El seguro o la licencia pudieron vencer mientras esperaba. */
@@ -92,7 +93,7 @@ function registrarSolicitudes(router, prisma, { ahora }) {
     const pendientes = await prisma.solicitud.findMany({
       where: { estado: "PENDIENTE" },
       orderBy: [{ creadaEn: "asc" }, { id: "asc" }],
-      include: INCLUIR_FOTOS,
+      include: { ...INCLUIR_FOTOS, invitadoPor: { select: { id: true, nombre: true } } },
     });
     res.json({ ok: true, solicitudes: pendientes.map((s) => presentarSolicitud(s, hoy)) });
   });

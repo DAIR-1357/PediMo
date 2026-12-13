@@ -1,8 +1,10 @@
 // Aviso de pedido nuevo a los repartidores que pueden tomarlo.
 
+const { puedeTomarPorDeuda } = require("../calculos/deuda");
 const { aPesos } = require("../calculos/dinero");
 const { montosPedido } = require("../calculos/montosPedido");
 const { CAMPOS_CAPITAL, calcularDisponible, capitalRequerido } = require("../capitalRepartidor");
+const { leerDeuda } = require("../deudaRepartidor");
 const { ESTADOS_ACTIVOS, MAX_PEDIDOS_ACTIVOS } = require("../limites");
 
 /** Teléfonos con sesión vigente en la app, de repartidores que ahora mismo podrían tomar este pedido. */
@@ -16,12 +18,18 @@ async function buscarTelefonos(prisma, pedido, ahora, excepto) {
     },
     select: {
       tokenPush: true,
-      credencial: { select: { repartidor: { select: { capitalMaximo: true, pedidos: { where: { estado: { in: ESTADOS_ACTIVOS } }, select: CAMPOS_CAPITAL } } } } },
+      credencial: { select: { repartidor: { select: { id: true, capitalMaximo: true, pedidos: { where: { estado: { in: ESTADOS_ACTIVOS } }, select: CAMPOS_CAPITAL } } } } },
     },
   });
   const puedeTomarlo = ({ capitalMaximo, pedidos }) =>
     pedidos.length < MAX_PEDIDOS_ACTIVOS && capitalRequerido(pedido) <= calcularDisponible(capitalMaximo, pedidos);
-  return sesiones.filter((s) => puedeTomarlo(s.credencial.repartidor)).map((s) => s.tokenPush);
+  const telefonos = [];
+  for (const { tokenPush, credencial: { repartidor } } of sesiones) {
+    if (!puedeTomarlo(repartidor)) continue;
+    if (pedido.metodoPago !== "TARJETA" && !puedeTomarPorDeuda(pedido, await leerDeuda(prisma, repartidor.id, ahora))) continue;
+    telefonos.push(tokenPush);
+  }
+  return telefonos;
 }
 
 /**

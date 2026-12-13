@@ -3,7 +3,8 @@
 
 const { ErrorEntrada } = require("../entrada");
 const { leerCambios, auditar, bloquearRestaurante } = require("./admin/comun");
-const { leerHorario, estaAbierto, proximaApertura } = require("../horario");
+const { Prisma } = require("@prisma/client");
+const { estaAbierto, estaPausado, finDePausa, leerFechasEspeciales, leerHorario, proximaApertura } = require("../horario");
 const { guardarImagen, borrarSiHuerfana, urlImagen } = require("../imagenes");
 
 const { aCentavos, aPesos } = require("../calculos/dinero");
@@ -16,12 +17,18 @@ const booleano = (campo) => (v) => {
   return { [campo]: v };
 };
 
+/** Prisma distingue el null de JSON del de la columna. */
+const jsonONull = (valor) => valor ?? Prisma.DbNull;
+
 const LECTORES = {
   // Lo decidió el negocio: deja de contar como cerrado por no responder.
   abierto: (v) => ({ ...booleano("abierto")(v), cerradoSinRespuestaEn: null }),
   recibePedidosApp: booleano("recibePedidosApp"),
   aceptaRecoger: booleano("aceptaRecoger"),
-  horario: (v) => ({ horario: leerHorario(v) }),
+  // Las dos dependen de la hora: se resuelven en resolverTiempos().
+  pausa: (v) => ({ pausa: v }),
+  fechasEspeciales: (v) => ({ fechasEspeciales: v }),
+  horario: (v) => ({ horario: jsonONull(leerHorario(v)) }),
   tiempoPreparacionMin: (v) => {
     if (!Number.isInteger(v) || v < 5 || v > 120) throw new ErrorEntrada("El tiempo de preparación debe ser de 5 a 120 minutos");
     return { tiempoPreparacionMin: v };
@@ -36,14 +43,31 @@ const LECTORES = {
   },
 };
 
+/**
+ * Abrir termina la pausa. Termina "ahora" y no null: los pedidos programados que llegaron durante ella conservan su
+ * plazo completo para responderse (inicioDeRespuesta).
+ */
+function resolverTiempos({ pausa, ...cambios }, anterior, instante) {
+  const { abierto, fechasEspeciales } = cambios;
+  if (fechasEspeciales !== undefined) cambios.fechasEspeciales = jsonONull(leerFechasEspeciales(fechasEspeciales, instante));
+  if (pausa != null) {
+    if (abierto !== undefined) throw new ErrorEntrada("Elige abrir, cerrar o pausar");
+    if (!anterior.abierto) throw new ErrorEntrada("Tu negocio ya está cerrado en la app", 409);
+    cambios.pausadoHasta = finDePausa(pausa, anterior, instante);
+  } else if ((pausa === null || abierto === true) && estaPausado(anterior, instante)) cambios.pausadoHasta = instante;
+  return cambios;
+}
+
 /** @param conTarjeta si Pedimo cobra con tarjeta: sin ella no se ofrece recoger en el local */
 function presentarTienda(r, instante, conTarjeta) {
   return {
     abierto: r.abierto,
     cerradoSinRespuesta: !r.abierto && r.cerradoSinRespuestaEn !== null,
     abiertoAhora: estaAbierto(r, instante),
-    abre: proximaApertura(r.horario, instante),
+    abre: proximaApertura(r, instante),
+    pausadoHasta: estaPausado(r, instante) ? r.pausadoHasta.toISOString() : null,
     horario: r.horario,
+    fechasEspeciales: r.fechasEspeciales,
     recibePedidosApp: r.recibePedidosApp,
     aceptaRecoger: r.aceptaRecoger,
     puedeRecoger: conTarjeta,
@@ -68,11 +92,13 @@ function registrarTienda(router, prisma, { ahora, conTarjeta }) {
 
   router.patch("/tienda", async (req, res) => {
     const restauranteId = req.restaurante.id;
-    const cambios = leerCambios(req.body, LECTORES);
-    if (cambios.aceptaRecoger && !conTarjeta) throw new ErrorEntrada("Todavía no se puede: recoger en el local se paga con tarjeta, y Pedimo aún no la acepta", 409);
+    const leidos = leerCambios(req.body, LECTORES);
+    if (leidos.aceptaRecoger && !conTarjeta) throw new ErrorEntrada("Todavía no se puede: recoger en el local se paga con tarjeta, y Pedimo aún no la acepta", 409);
     const tienda = await prisma.$transaction(async (tx) => {
       await bloquearRestaurante(tx, restauranteId);
       const anterior = await tx.restaurante.findUnique({ where: { id: restauranteId } });
+      const instante = ahora();
+      const cambios = resolverTiempos(leidos, anterior, instante);
       const nuevo = { ...anterior, ...cambios };
       if (nuevo.recibePedidosApp && (nuevo.latitud === null || nuevo.longitud === null)) {
         throw new ErrorEntrada("Para aparecer en la app falta tu ubicación en el mapa. Pídela al administrador", 409);
@@ -82,19 +108,19 @@ function registrarTienda(router, prisma, { ahora, conTarjeta }) {
         if (!existe) throw new ErrorEntrada("Esa categoría no existe", 404);
       }
       const editado = await tx.restaurante.update({ where: { id: restauranteId }, data: cambios });
-      // Abrir y cerrar se hace varias veces al día: solo se audita lo demás.
-      const { abierto, cerradoSinRespuestaEn, ...auditables } = cambios;
+      // Abrir, cerrar y pausar se hace varias veces al día: solo se audita lo demás.
+      const { abierto, cerradoSinRespuestaEn, pausadoHasta, ...auditables } = cambios;
       if (Object.keys(auditables).length > 0) {
         await auditar(tx, {
           entidad: "Restaurante",
           entidadId: restauranteId,
           accion: "TIENDA",
           valorAnterior: Object.fromEntries(Object.keys(auditables).map((k) => [k, anterior[k]])),
-          valorNuevo: auditables,
+          valorNuevo: Object.fromEntries(Object.keys(auditables).map((k) => [k, editado[k]])),
           usuario: `restaurante:${restauranteId}`,
         });
       }
-      return presentarTienda(editado, ahora(), conTarjeta);
+      return presentarTienda(editado, instante, conTarjeta);
     });
     res.json({ ok: true, tienda });
   });

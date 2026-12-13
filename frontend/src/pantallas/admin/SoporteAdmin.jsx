@@ -2,6 +2,7 @@ import { useCallback, useId, useRef, useState } from 'react'
 import Estado from '../../componentes/Estado.jsx'
 import Vacio from '../../componentes/Vacio.jsx'
 import { formatoFechaHora } from '../../formato.js'
+import { enlacePunto } from '../../repartidor/navegacion.js'
 import { formatoDia } from '../../restaurante/textos.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
 import { enlaceRespuesta, textoCategoria, textoEstadoReporte } from '../../soporte.js'
@@ -50,6 +51,7 @@ function Reporte({ reporte: r, resolver, api }) {
         {r.pedidoId && <p>Pedido {r.pedidoId}, {formatoDia(r.diaPedido)}</p>}
       </div>
       <p className="texto-libre">{r.descripcion}</p>
+      {r.ubicacion && <a className="boton boton-secundario" href={enlacePunto(r.ubicacion)} target="_blank" rel="noreferrer">Ver dónde estaba</a>}
       <Fotos fotos={r.fotos} api={api} />
       {r.tieneChat && <ChatPedido pedidoId={r.pedidoId} obtener={api.obtenerChat} />}
       <p className="nota">Enviado el {formatoFechaHora(r.creadoEn)}</p>

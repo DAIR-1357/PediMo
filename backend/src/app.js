@@ -7,6 +7,7 @@ const { crearRutasAdmin } = require("./rutas/admin");
 const { crearRutasCatalogo } = require("./rutas/catalogo");
 const { crearRutasCliente } = require("./rutas/cliente");
 const { crearRutasClienteCuenta } = require("./rutas/clienteCuenta");
+const { crearRutasDescargas } = require("./rutas/descargas");
 const { crearRutasRegistro } = require("./rutas/registro");
 const { crearRutasRepartidor } = require("./rutas/repartidor");
 const { crearRutasRestaurante } = require("./rutas/restaurante");
@@ -14,11 +15,14 @@ const { crearRutasSesion } = require("./rutas/sesion");
 const { crearRutasSolicitudes } = require("./rutas/solicitudes");
 const { crearWebhookWhatsapp } = require("./rutas/webhookWhatsapp");
 const { MENSAJES_APAGADOS } = require("./mensajes/configuracion");
+const { crearDescargas } = require("./descargas");
+const { crearReparto } = require("./repartir");
 const { crearTiempoReal } = require("./tiempoReal");
 const { crearUbicaciones } = require("./ubicaciones");
 const { crearRutas } = require("./rutasMapa");
 const { avisarCuenta } = require("./avisos/avisarCuenta");
-const { pedidoNegocio } = require("./avisos/destinos");
+const { CUENTA_REPARTIDOR, pedidoNegocio } = require("./avisos/destinos");
+const { aPesos } = require("./calculos/dinero");
 const { registrarPedidosCliente } = require("./rutas/pedidosCliente");
 const { crearRutasPagos } = require("./rutas/pagos");
 
@@ -49,11 +53,17 @@ function crearApp(
 ) {
   const app = express();
   ubicaciones ??= crearUbicaciones({ ahora });
+  const descargas = crearDescargas({ ahora });
+  const reparto = crearReparto(prisma, { tiempoReal, enviarAviso, avisarCuenta });
 
   app.use(cors());
   if (mensajes.modo === "meta") app.use("/api/whatsapp/webhook", crearWebhookWhatsapp(prisma, mensajes));
   // Estas rutas reciben fotos: hasta 5 de 500 KB en base64. Las demás conservan el límite normal.
   app.use(["/api/solicitudes", "/api/repartidor/perfil", "/api/cliente/cuenta/soporte"], express.json({ limit: "4mb" }));
+  // Comprobante de pago del repartidor: una foto.
+  app.use("/api/repartidor/depositos", express.json({ limit: "1mb" }));
+  // Factura que sube el administrador: PDF y XML de hasta 1 MB cada uno, en base64.
+  app.use("/api/admin/facturas", express.json({ limit: "3mb" }));
   // Imágenes del catálogo: una de 500 KB por petición.
   app.use(["/api/restaurante/imagenes", "/api/restaurante/productos"], express.json({ limit: "1mb" }));
   app.use(express.json());
@@ -76,8 +86,9 @@ function crearApp(
   app.use("/api/sesion", crearRutasSesion(prisma, { ahora }));
   app.use("/api/registro", crearRutasRegistro(prisma, { ahora, enviar: enviarCodigo }));
   app.use("/api/solicitudes", crearRutasSolicitudes(prisma, { ahora }));
-  app.use("/api/repartidor", crearRutasRepartidor(prisma, { ahora, mensajes, soloApp: aplicacion.soloApp, tiempoReal, ubicaciones, enviarAviso, avisarCuenta, pagos }));
-  app.use("/api/restaurante", crearRutasRestaurante(prisma, { ahora, mensajes, enviarAviso, tiempoReal, pagos, avisarCuenta }));
+  app.use("/api/repartidor", crearRutasRepartidor(prisma, { ahora, reparto, mensajes, soloApp: aplicacion.soloApp, tiempoReal, ubicaciones, enviarAviso, avisarCuenta, pagos }));
+  app.use("/api/restaurante", crearRutasRestaurante(prisma, { ahora, reparto, mensajes, enviarAviso, tiempoReal, ubicaciones, pagos, avisarCuenta, descargas }));
+  app.use("/api/descargas", crearRutasDescargas(descargas));
   const registrarPedidos = (router) =>
     registrarPedidosCliente(router, prisma, { ahora, rutas, pagos, tiempoReal, ubicaciones, enviarAviso, avisarCuenta });
   app.use("/api/cliente/cuenta", crearRutasClienteCuenta(prisma, { ahora, registrarPedidos, tiempoReal, enviarAviso, avisarCuenta }));
@@ -88,7 +99,9 @@ function crearApp(
       tiempoReal.avisarPedido(pedido);
       avisarCuenta(prisma, enviarAviso, { restauranteId: pedido.restauranteId }, { titulo: "Pedido por aceptar", texto: `Pedido ${pedido.id} pagado con tarjeta`, ...pedidoNegocio(pedido.id) }, { ahora: ahora() });
     };
-    app.use("/api/pagos", crearRutasPagos(pagos, { alAprobar }));
+    const alPagarDeuda = ({ repartidorId, montoCentavos }) =>
+      avisarCuenta(prisma, enviarAviso, { repartidorId }, { titulo: "Recibimos tu pago", texto: `Ya contamos $${aPesos(montoCentavos)} en tu cuenta`, ...CUENTA_REPARTIDOR }, { ahora: ahora() });
+    app.use("/api/pagos", crearRutasPagos(pagos, { ahora, alAprobar, alPagarDeuda }));
   }
   app.use("/api/admin", crearRutasAdmin(prisma, { ahora, tiempoReal, pagos, enviarAviso, avisarCuenta }));
 

@@ -76,11 +76,13 @@ function Lista({ estado, acciones, sinSesion }) {
             <strong>{formatoPesos(pagoAlRestaurante(p))}</strong>
           </p>
           {p.programadoPara && <p><strong>Entregar a las {formatoHora(p.programadoPara)}</strong></p>}
+          {p.listoEn && <p><strong>Ya está listo</strong></p>}
           {notaGanancia(p) && <p className="nota">{notaGanancia(p)}</p>}
           {notaCupon(p) && <p className="nota">{notaCupon(p)}</p>}
           {notaPago(p) && <p className="nota">{notaPago(p)}</p>}
           {p.alcanzaCapital === false && <p className="nota">No te alcanza tu capital para pagar los productos.</p>}
-          <button type="button" className="boton" disabled={ocupado || sinConexion || p.alcanzaCapital === false} onClick={() => tomar(p.id)}>
+          {p.bloqueadoPorDeuda && <p className="nota">Llegaste al límite de lo que puedes deber a Pedimo. <a href="#/cierre">Paga en Tu dinero</a> para tomarlo.</p>}
+          <button type="button" className="boton" disabled={ocupado || sinConexion || p.alcanzaCapital === false || p.bloqueadoPorDeuda === true} onClick={() => tomar(p.id)}>
             Tomar pedido {p.id}
           </button>
         </TarjetaPedido>

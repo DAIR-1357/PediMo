@@ -1,4 +1,4 @@
-// Última ubicación de cada repartidor mientras lleva un pedido (RECOGIDO). Solo en memoria y sin historial:
+// Última ubicación de cada repartidor desde que toma un pedido hasta que lo entrega. Solo en memoria y sin historial:
 // no queda registro de sus recorridos (LFPDPPP). Como tiempoReal.js, sirve con un solo proceso de Node.
 // Si el servidor se reinicia, el teléfono la vuelve a mandar en unos segundos.
 
@@ -10,6 +10,7 @@ function crearUbicaciones({ ahora = () => new Date() } = {}) {
   const avisados = new Map(); // repartidorId → Set de pedidos a cuyo cliente ya se avisó "ya casi llega"
 
   return {
+
     /** Devuelve false si llegó antes del intervalo mínimo y no se guardó. */
     guardar(repartidorId, { latitud, longitud, precision = null }) {
       const instante = ahora();

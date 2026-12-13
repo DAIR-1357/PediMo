@@ -45,14 +45,24 @@ function crearTiempoReal({ latidoMs = LATIDO_MS, duracionMs = DURACION_MS } = {}
       if (disponibles) enviar("disponibles", ["disponibles"]);
     },
 
-    /** El repartidor de estos pedidos mandó un punto nuevo. Solo lo oyen las pantallas de esos pedidos. */
-    avisarUbicacion(pedidoIds) {
+    /**
+     * El repartidor mandó un punto nuevo.
+     * @param pedidoIds los que lleva: lo oyen las pantallas de esos clientes
+     * @param restauranteIds negocios a los que va a recoger. Es otro aviso, para que sus listas no se vuelvan a consultar
+     */
+    avisarUbicacion(pedidoIds, restauranteIds = []) {
       if (pedidoIds.length > 0) enviar("ubicacion", pedidoIds.map((id) => `pedido:${id}`));
+      if (restauranteIds.length > 0) enviar("repartidor", restauranteIds.map((id) => `restaurante:${id}`));
     },
 
     /** Mensaje nuevo o leído en el chat del pedido. Solo a las pantallas del cliente y de su repartidor. */
     avisarChat({ id, repartidorId }) {
       enviar("chat", [`pedido:${id}`, `repartidor:${repartidorId}`]);
+    },
+
+    /** Un repartidor tocó su botón de emergencia. Solo al administrador. */
+    avisarEmergencia() {
+      enviar("emergencia", ["admin"]);
     },
 
     contarConexiones: () => conexiones.size,

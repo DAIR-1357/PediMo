@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import './App.css'
 import Aviso from './componentes/Aviso.jsx'
 import ContactoSoporte from './componentes/ContactoSoporte.jsx'
+import BotonEmergencia from './componentes/BotonEmergencia.jsx'
 import Disponibilidad from './componentes/Disponibilidad.jsx'
 import Encabezado from './componentes/Encabezado.jsx'
 import EstadoConexion from './componentes/EstadoConexion.jsx'
@@ -13,6 +14,10 @@ import { AccesoUnico, RenovarAcceso } from './pantallas/Acceso.jsx'
 import Activar from './pantallas/Activar.jsx'
 import AppSolicitante from './pantallas/AppSolicitante.jsx'
 import Cierre from './pantallas/Cierre.jsx'
+import Demanda from './pantallas/Demanda.jsx'
+import Seguro from './pantallas/Seguro.jsx'
+import CuentaBancaria from './pantallas/CuentaBancaria.jsx'
+import Invitar from './pantallas/Invitar.jsx'
 import Detalle from './pantallas/Detalle.jsx'
 import Disponibles from './pantallas/Disponibles.jsx'
 import PedidoCliente from './pantallas/PedidoCliente.jsx'
@@ -42,7 +47,7 @@ const TITULOS = {
   pedidos: 'Mis pedidos',
   detalle: 'Pedido',
   disponibles: 'Disponibles',
-  cierre: 'Cierre del día',
+  cierre: 'Tu dinero',
   perfil: 'Mi perfil',
   soporte: 'Ayuda y soporte',
 }
@@ -63,15 +68,20 @@ function SoloEnApp() {
   )
 }
 
-function Pantalla({ ruta, vista, estado, acciones, sinSesion, disponible, soloApp }) {
+function Pantalla({ ruta, vista, estado, acciones, sinSesion, disponible, soloApp, vehiculo }) {
   if (ruta.pantalla === 'disponibles') {
     if (soloApp) return <SoloEnApp />
-    return <Disponibles estado={estado} acciones={acciones} sinSesion={sinSesion} disponible={disponible} />
+    return (
+      <>
+        <Disponibles estado={estado} acciones={acciones} sinSesion={sinSesion} disponible={disponible} />
+        <Demanda obtener={acciones.obtenerDemanda} sinConexion={estado.sinConexion || sinSesion} />
+      </>
+    )
   }
   if (vista === null) return <p className="nota">Cargando…</p>
   if (ruta.pantalla === 'cierre') return <Cierre vista={vista} estado={estado} acciones={acciones} />
   if (ruta.pantalla === 'detalle') {
-    return <Detalle key={ruta.pedidoId} pedidoId={ruta.pedidoId} vista={vista} acciones={acciones} />
+    return <Detalle key={ruta.pedidoId} pedidoId={ruta.pedidoId} vista={vista} acciones={acciones} vehiculo={vehiculo} />
   }
   return <Pedidos vista={vista} estado={estado} acciones={acciones} />
 }
@@ -103,8 +113,9 @@ function AppRepartidor({ sesion, ruta, releer, cerrar }) {
   const incompleto = perfil?.pendiente === true
   const pendientes = vista?.cola.filter((c) => c.estado === 'PENDIENTE').length ?? 0
   const porResolver = vista?.cola.some((c) => c.estado === 'ERROR') || vista?.rechazos.length > 0
-  const llevando = vista?.pedidos.some((p) => p.estado === 'RECOGIDO') === true
-  const ubicacion = useCompartirUbicacion(llevando && !sinSesion, acciones.enviarUbicacion)
+  const conPedido = vista?.pedidos.some((p) => ['ASIGNADO', 'RECOGIDO'].includes(p.estado)) === true
+  const porConfirmar = vista?.pedidos.find((p) => p.estado === 'ASIGNADO' && p.confirmarAntesDe)
+  const ubicacion = useCompartirUbicacion(conPedido && !sinSesion, acciones.enviarUbicacion)
 
   useEffect(() => {
     const alCambiar = () => acciones.sincronizar()
@@ -165,12 +176,16 @@ function AppRepartidor({ sesion, ruta, releer, cerrar }) {
           />
         )}
         {errorLocal && <Aviso tipo="error" role="alert">{errorLocal}</Aviso>}
-        {llevando && !sinSesion && (ubicacion.negado ? (
-          <Aviso>Permite la ubicación de Pedimo en los ajustes para que el cliente vea que vas en camino. El pedido funciona igual.</Aviso>
+        {conPedido && !sinSesion && (ubicacion.negado ? (
+          <Aviso>Permite la ubicación de Pedimo en los ajustes para que el negocio y el cliente vean que vas en camino. El pedido funciona igual.</Aviso>
         ) : (
-          <p className="nota">Compartes tu ubicación con el cliente solo mientras llevas su pedido.</p>
+          <p className="nota">Compartes tu ubicación con el negocio mientras vas por el pedido y con el cliente mientras se lo llevas.</p>
         ))}
         {estado.error && !estado.sinConexion && !sinSesion && <Aviso tipo="error" role="alert">{estado.error}</Aviso>}
+        {/* En Pedidos ya lo dice su tarjeta. */}
+        {porConfirmar && !['pedidos', 'detalle'].includes(ruta.pantalla) && (
+          <Aviso role="alert">Te asignamos el pedido {porConfirmar.id}. <a href={`#/pedidos/${porConfirmar.id}`}>Ábrelo y confirma que vas</a></Aviso>
+        )}
         {/* Antes que el perfil incompleto: quien no puede completarlo también necesita ayuda. */}
         {ruta.pantalla === 'soporte' ? (
           <Soporte key={ruta.pedidoId} obtener={acciones.obtenerReportes} enviar={acciones.enviarReporte} pedidoId={ruta.pedidoId} />
@@ -178,7 +193,12 @@ function AppRepartidor({ sesion, ruta, releer, cerrar }) {
           <CompletarPerfil perfil={perfil} guardar={guardarPerfil} />
         ) : ruta.pantalla === 'perfil' ? (
           perfil ? (
-            <Perfil perfil={perfil} resumen={resumen} guardar={guardarPerfil} obtenerFoto={acciones.obtenerFoto} />
+            <>
+              <Perfil perfil={perfil} resumen={resumen} guardar={guardarPerfil} obtenerFoto={acciones.obtenerFoto} />
+              <Seguro obtener={acciones.obtenerSeguro} />
+              <CuentaBancaria obtener={acciones.obtenerClabe} guardar={acciones.guardarClabe} />
+              <Invitar obtener={acciones.obtenerInvitacion} />
+            </>
           ) : (
             <p className="nota">Tu perfil se muestra cuando hay señal.</p>
           )
@@ -188,15 +208,17 @@ function AppRepartidor({ sesion, ruta, releer, cerrar }) {
               <Disponibilidad
                 consulta={disponibilidad}
                 cambiar={acciones.cambiarDisponibilidad}
+                cambiarAutomatico={acciones.cambiarAutomatico}
                 bloqueado={estado.sinConexion || sinSesion}
               />
             )}
             {avisosBloqueados && disponible && ruta.pantalla === 'disponibles' && (
               <Aviso>No te avisaremos de pedidos nuevos: permite las notificaciones de Pedimo en los ajustes del teléfono.</Aviso>
             )}
-            <Pantalla ruta={ruta} vista={vista} estado={estado} acciones={acciones} sinSesion={sinSesion} disponible={disponible} soloApp={soloApp} />
+            <Pantalla ruta={ruta} vista={vista} estado={estado} acciones={acciones} sinSesion={sinSesion} disponible={disponible} soloApp={soloApp} vehiculo={perfil?.tipoVehiculo} />
           </>
         )}
+        {conPedido && <BotonEmergencia avisar={acciones.avisarEmergencia} />}
       </main>
       <Navegacion secciones={soloApp ? SECCIONES.filter(([s]) => s !== 'disponibles') : SECCIONES} base="#/" activa={ruta.pantalla === 'detalle' ? 'pedidos' : ruta.pantalla} />
     </div>
@@ -286,7 +308,7 @@ export default function App() {
   }
   const comunes = { sesion, releer, cerrar: () => salirDe(rol) }
   return rol === 'restaurante' ? (
-    <AppRestaurante key={sesion.id} ruta={leerRutaRestaurante(hash)} {...comunes} />
+    <AppRestaurante key={`${sesion.id}-${sesion.empleadoId ?? 'dueno'}`} ruta={leerRutaRestaurante(hash)} {...comunes} />
   ) : (
     <AppRepartidor key={sesion.id} ruta={leerRuta(hash)} {...comunes} />
   )

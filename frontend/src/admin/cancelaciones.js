@@ -6,6 +6,7 @@ const CAUSAS = {
   CLIENTE: 'El cliente no apareció o no lo recibió',
   REPARTIDOR: 'Falla del repartidor',
   SIN_RESPONSABLE: 'Accidente o causa sin aclarar',
+  DESISTIO: 'El cliente lo canceló ya aceptado y pagó un cargo', // no se elige: la pone el servidor
 }
 
 export const textoCausa = (causa) => CAUSAS[causa] ?? causa

@@ -3,6 +3,9 @@
 
 const express = require("express");
 const { registrarMenu } = require("./menuRestaurante");
+const { registrarEmpleados } = require("./empleadosRestaurante");
+const { registrarInformes } = require("./informesRestaurante");
+const { registrarFacturacion } = require("./facturacionRestaurante");
 const { registrarSoporte } = require("./soporte");
 const { registrarAvisos } = require("./avisosRepartidor");
 const { identificarRestaurante } = require("../middleware/identificarRestaurante");
@@ -15,13 +18,13 @@ const { registrarTienda } = require("./tiendaRestaurante");
 const { registrarPedidosApp } = require("./pedidosAppRestaurante");
 const { registrarRecoger } = require("./recogerRestaurante");
 const { generarClaveEntrega, generarTokenCliente, sinSecretos } = require("../claveEntrega");
-const { avisarPedidoNuevo } = require("../avisos/pedidoNuevo");
 const { encolarMensaje } = require("../mensajes/cola");
 const { INCLUIR_MENSAJE, corregirTelefono, leerEstadoMensaje, reenviarMensaje } = require("../mensajes/reenvio");
 const { cancelarPedido, ErrorEstadoPedido } = require("../estadosRestaurante");
 const { CAMPOS_PEDIDO, paraResumen, consultarCorte } = require("../cortes");
 const { esLunes, lunesDelDia, razonDiaRechazado, fechaLarga } = require("../semana");
 const { calcularPedido } = require("../calculos/pedido");
+const { estadoLlegada } = require("../calculos/llegada");
 const { calcularMontoComida } = require("../calculos/montoComida");
 const { descuentoDelPedido, preciosGuardados } = require("../promociones");
 const { INCLUIR_ELEGIDAS, presentarElegidas } = require("../opciones");
@@ -29,6 +32,7 @@ const { montosPedido } = require("../calculos/montosPedido");
 const { sinRepartidor } = require("../limites");
 const { estaApartado } = require("../programados");
 const { limiteRecoger } = require("../recoger");
+const { desistio, montosCobrados } = require("../desistir");
 const { negocioCobra } = require("../calculos/cancelacion");
 const { resumirPedidos } = require("../calculos/corte");
 const { ErrorFueraDeCobertura } = require("../calculos/tarifas");
@@ -42,6 +46,7 @@ const AVISO_ANTICIPADO = "la transferencia debe devolverse fuera del sistema";
 
 const INCLUIR_PRODUCTOS = {
   productos: { include: { producto: { select: { nombre: true } }, ...INCLUIR_ELEGIDAS }, orderBy: { id: "asc" } },
+  repartidor: { select: { nombre: true } },
 };
 
 /** Máximo 2 decimales, igual que la columna: la tarifa cobrada corresponde a la distancia guardada. */
@@ -97,9 +102,10 @@ function leerRegistro(cuerpo) {
   };
 }
 
-/** Lista blanca de campos para el restaurante dueño. Nunca incluye claveEntrega ni tokenCliente. */
-function presentarPedido(p) {
+/** Lista blanca de campos para el negocio. Nunca incluye claveEntrega ni tokenCliente. @param req quién lo pide: un empleado no ve la comisión */
+function presentarPedido(p, { empleado }) {
   const montos = montosPedido(p);
+  const cobrado = montosCobrados(p);
   return {
     id: p.id,
     idRegistro: p.idRegistro,
@@ -112,6 +118,7 @@ function presentarPedido(p) {
     pagadoAnticipado: p.pagadoAnticipado,
     // Se pagó con tarjeta y se canceló ya recogido, o nadie pasó por él: Pedimo se lo paga igual.
     canceladoCobrado: p.estado !== "ENTREGADO" && negocioCobra(p),
+    cargoProductosCentavos: desistio(p) ? cobrado.montoComidaCentavos : null, // el cliente desistió: solo cobra esta parte
     motivoCancelacion: p.motivoCancelacion,
     // Pedidos de la app del cliente.
     origen: p.origen,
@@ -123,6 +130,8 @@ function presentarPedido(p) {
     tipoEntrega: p.tipoEntrega,
     listoEn: p.listoEn?.toISOString() ?? null,
     noRecogidoDesde: limiteRecoger(p)?.toISOString() ?? null, // desde cuándo puede reportar que nadie pasó por él
+    // Solo mientras va por él: para reconocerlo al entregarle los productos.
+    repartidor: p.estado === "ASIGNADO" && p.repartidor ? { nombre: p.repartidor.nombre, codigo: p.codigoRecogida } : null,
     claveBloqueada: p.claveBloqueada,
     motivoRechazo: p.motivoRechazo,
     sinRepartidor: sinRepartidor(p),
@@ -135,7 +144,7 @@ function presentarPedido(p) {
     cargoPrioridadCentavos: montos.cargoPrioridadCentavos,
     descuentoCuponCentavos: montos.descuentoCuponCentavos,
     totalClienteCentavos: montos.totalClienteCentavos,
-    comisionRestauranteCentavos: aCentavos(p.comisionRestaurante),
+    comisionRestauranteCentavos: empleado ? null : cobrado.comisionCentavos,
     productos: p.productos.map((x) => ({
       productoId: x.productoId,
       nombre: x.producto.nombre,
@@ -194,7 +203,7 @@ async function cotizar(prisma, restaurante, registro) {
   return { productos, montos };
 }
 
-async function guardarPedido(prisma, restauranteId, registro, { productos, montos }, { conMensaje, ahora }) {
+async function guardarPedido(prisma, restauranteId, registro, { productos, montos }, { conMensaje, ahora, usuario }) {
   return prisma.$transaction(async (tx) => {
     const pedido = await tx.pedido.create({
       data: {
@@ -217,7 +226,7 @@ async function guardarPedido(prisma, restauranteId, registro, { productos, monto
         entidadId: String(pedido.id),
         accion: "REGISTRO",
         valorNuevo: sinSecretos(pedido),
-        usuario: `restaurante:${restauranteId}`,
+        usuario,
       },
     });
     if (conMensaje) await encolarMensaje(tx, pedido.id, "REGISTRO", ahora);
@@ -225,7 +234,7 @@ async function guardarPedido(prisma, restauranteId, registro, { productos, monto
   });
 }
 
-function crearRutasRestaurante(prisma, { ahora, mensajes, enviarAviso, tiempoReal, pagos = null, avisarCuenta = async () => {} }) {
+function crearRutasRestaurante(prisma, { ahora, reparto, mensajes, enviarAviso, tiempoReal, ubicaciones, descargas, pagos = null, avisarCuenta = async () => {} }) {
   const router = express.Router();
   const mensajesActivos = mensajes.modo !== "apagado";
   router.use(identificarRestaurante(prisma, { ahora }));
@@ -239,8 +248,8 @@ function crearRutasRestaurante(prisma, { ahora, mensajes, enviarAviso, tiempoRea
   router.get("/perfil", async (req, res) => {
     const r = await prisma.restaurante.findUnique({ where: { id: req.restaurante.id }, include: INCLUIR_FOTOS });
     const { nombre, direccion, contacto } = r;
-    const fotos = r.fotos.filter((f) => f.tipo === "NEGOCIO");
-    res.json({ ok: true, perfil: { nombre, direccion, contacto, ...presentarNegocio(r), fotos } });
+    const fotos = req.empleado ? [] : r.fotos.filter((f) => f.tipo === "NEGOCIO");
+    res.json({ ok: true, perfil: { nombre, direccion, contacto, ...presentarNegocio(r), fotos, empleado: req.empleado && { nombre: req.empleado.nombre } } });
   });
 
   router.get("/perfil/fotos/:id", async (req, res) => {
@@ -248,10 +257,13 @@ function crearRutasRestaurante(prisma, { ahora, mensajes, enviarAviso, tiempoRea
     res.json({ ok: true, imagen });
   });
 
+  registrarEmpleados(router, prisma, { ahora });
+  registrarInformes(router, prisma, { ahora, descargas, presentar: presentarPedido, incluir: INCLUIR_PRODUCTOS });
+  registrarFacturacion(router, prisma, { ahora });
   registrarMenu(router, prisma);
   registrarTienda(router, prisma, { ahora, conTarjeta: pagos !== null });
   registrarPromociones(router, prisma, { ahora });
-  registrarPedidosApp(router, prisma, { ahora, tiempoReal, enviarAviso, pagos, avisarCuenta, presentar: presentarPedido, incluir: INCLUIR_PRODUCTOS });
+  registrarPedidosApp(router, prisma, { ahora, reparto, tiempoReal, enviarAviso, pagos, avisarCuenta, presentar: presentarPedido, incluir: INCLUIR_PRODUCTOS });
   registrarRecoger(router, prisma, { ahora, tiempoReal, enviarAviso, avisarCuenta, presentar: presentarPedido, incluir: INCLUIR_PRODUCTOS });
   registrarAvisos(router, prisma);
   registrarSoporte(router, prisma, { ahora, leerDueno: (req) => ({ restauranteId: req.restaurante.id }) });
@@ -284,7 +296,7 @@ function crearRutasRestaurante(prisma, { ahora, mensajes, enviarAviso, tiempoRea
         montoComidaCentavos: montos.montoComida,
         tarifaClienteCentavos: montos.tarifaCliente,
         totalClienteCentavos: montos.totalCliente,
-        comisionRestauranteCentavos: montos.comisionRestaurante,
+        comisionRestauranteCentavos: req.empleado ? null : montos.comisionRestaurante,
       });
     } catch (error) {
       next(error);
@@ -296,7 +308,7 @@ function crearRutasRestaurante(prisma, { ahora, mensajes, enviarAviso, tiempoRea
     try {
       const registro = leerRegistro(req.body);
       const restauranteId = req.restaurante.id;
-      const repetido = (pedido) => res.json({ ok: true, repetido: true, pedido: presentarPedido(pedido) });
+      const repetido = (pedido) => res.json({ ok: true, repetido: true, pedido: presentarPedido(pedido, req) });
 
       // Antes de validar el día y cotizar: un reintento debe responder igual aunque ya haya corte o cambie el menú.
       const previo = await buscarRegistro(restauranteId, registro.idRegistro);
@@ -306,7 +318,7 @@ function crearRutasRestaurante(prisma, { ahora, mensajes, enviarAviso, tiempoRea
       const cotizacion = await cotizar(prisma, req.restaurante, registro);
       let pedido;
       try {
-        pedido = await guardarPedido(prisma, restauranteId, registro, cotizacion, { conMensaje: mensajesActivos, ahora: ahora() });
+        pedido = await guardarPedido(prisma, restauranteId, registro, cotizacion, { conMensaje: mensajesActivos, ahora: ahora(), usuario: req.usuario });
       } catch (error) {
         if (error.code !== "P2002") throw error;
         // Otra petición con el mismo idRegistro ganó la carrera.
@@ -314,10 +326,10 @@ function crearRutasRestaurante(prisma, { ahora, mensajes, enviarAviso, tiempoRea
         if (ganador) return repetido(ganador);
         throw new ErrorEntrada("idRegistro no disponible; genera uno nuevo", 409);
       }
-      res.status(201).json({ ok: true, repetido: false, pedido: presentarPedido(pedido) });
+      res.status(201).json({ ok: true, repetido: false, pedido: presentarPedido(pedido, req) });
       tiempoReal.avisarPedido(pedido, { disponibles: true });
       // Después de responder: el negocio no espera a Firebase.
-      if (enviarAviso) avisarPedidoNuevo(prisma, enviarAviso, { pedido, negocio: req.restaurante.nombre, ahora: ahora() });
+      reparto.ofrecer({ pedido, negocio: req.restaurante.nombre, ahora: ahora() });
     } catch (error) {
       next(error);
     }
@@ -331,7 +343,7 @@ function crearRutasRestaurante(prisma, { ahora, mensajes, enviarAviso, tiempoRea
         include: INCLUIR_PRODUCTOS,
         orderBy: { id: "asc" },
       });
-      res.json({ ok: true, dia: fechaISO(dia), pedidos: pedidos.map(presentarPedido) });
+      res.json({ ok: true, dia: fechaISO(dia), pedidos: pedidos.map((p) => presentarPedido(p, req)) });
     } catch (error) {
       next(error);
     }
@@ -352,15 +364,33 @@ function crearRutasRestaurante(prisma, { ahora, mensajes, enviarAviso, tiempoRea
       if (pedido.origen === "NEGOCIO") {
         aviso = pedido.tokenCliente === null ? { claveEntrega: pedido.claveEntrega } : { mensaje: leerEstadoMensaje(pedido) };
       }
-      res.json({ ok: true, pedido: { ...presentarPedido(pedido), ...aviso } });
+      res.json({ ok: true, pedido: { ...presentarPedido(pedido, req), ...aviso } });
     } catch (error) {
       next(error);
     }
   });
 
+  // Dónde viene el repartidor. Solo mientras va por el pedido: desde que lo recoge, lo sigue viendo el cliente.
+  router.get("/pedidos/:id/ubicacion", async (req, res) => {
+    const pedido = await prisma.pedido.findFirst({
+      where: { id: leerId(req.params.id, "del pedido"), restauranteId: req.restaurante.id },
+      select: { estado: true, repartidorId: true, restaurante: { select: { latitud: true, longitud: true } } },
+    });
+    if (!pedido) throw new ErrorEntrada("Pedido no encontrado", 404);
+    const { latitud, longitud } = pedido.restaurante;
+    const negocio = latitud === null || longitud === null ? null : { latitud: Number(latitud), longitud: Number(longitud) };
+    const punto = pedido.estado === "ASIGNADO" ? ubicaciones.leer(pedido.repartidorId) : null;
+    res.set("Cache-Control", "no-store").json({
+      ok: true,
+      negocio,
+      ubicacion: punto && { latitud: punto.latitud, longitud: punto.longitud, actualizadaEn: punto.actualizadaEn.toISOString(), metros: estadoLlegada(punto, negocio).metros },
+    });
+  });
+
   const leerReenvio = (req) => ({
     pedidoId: leerId(req.params.id, "del pedido"),
     restauranteId: req.restaurante.id,
+    usuario: req.usuario,
     activo: mensajesActivos,
     ahora: ahora(),
   });
@@ -387,7 +417,7 @@ function crearRutasRestaurante(prisma, { ahora, mensajes, enviarAviso, tiempoRea
       const restauranteId = req.restaurante.id;
 
       const pedido = await prisma.$transaction(async (tx) => {
-        const cancelado = await cancelarPedido(tx, { pedidoId, restauranteId, motivo });
+        const cancelado = await cancelarPedido(tx, { pedidoId, restauranteId, motivo, usuario: req.usuario });
         return cancelado && tx.pedido.findUnique({ where: { id: pedidoId }, include: INCLUIR_PRODUCTOS });
       });
       if (!pedido) throw new ErrorEntrada("Pedido no encontrado", 404);
@@ -395,7 +425,7 @@ function crearRutasRestaurante(prisma, { ahora, mensajes, enviarAviso, tiempoRea
       if (pagos && pedido.metodoPago === "TARJETA") await pagos.reembolsarPedido(pedido.id);
       res.json({
         ok: true,
-        pedido: presentarPedido(pedido),
+        pedido: presentarPedido(pedido, req),
         ...(pedido.pagadoAnticipado ? { aviso: AVISO_ANTICIPADO } : {}),
       });
       tiempoReal.avisarPedido(pedido, { disponibles: true });

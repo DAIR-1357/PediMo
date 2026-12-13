@@ -8,6 +8,7 @@ const HORA_MS = 60 * 60 * 1000;
 const DURACION_MS = Object.freeze({
   REPARTIDOR: 30 * 24 * HORA_MS,
   RESTAURANTE: 30 * 24 * HORA_MS,
+  EMPLEADO: 30 * 24 * HORA_MS,
   ADMINISTRADOR: 12 * HORA_MS,
   SOLICITANTE: 30 * 24 * HORA_MS,
   CLIENTE: 90 * 24 * HORA_MS, // Como en las apps de comida: no se le pide la contraseña seguido
@@ -29,7 +30,7 @@ async function crearSesion(prisma, credencial, ahora = new Date(), origen = "WEB
 async function buscarCredencial(prisma, token, ahora = new Date()) {
   const sesion = await prisma.sesion.findUnique({
     where: { tokenHash: resumirToken(token) },
-    select: { origen: true, expiraEn: true, credencial: { select: { id: true, rol: true, repartidorId: true, restauranteId: true, clienteId: true } } },
+    select: { origen: true, expiraEn: true, credencial: { select: { id: true, rol: true, repartidorId: true, restauranteId: true, clienteId: true, empleado: { select: { id: true, restauranteId: true, nombre: true } } } } },
   });
   return sesion && sesion.expiraEn > ahora ? { ...sesion.credencial, origen: sesion.origen } : null;
 }

@@ -2,6 +2,7 @@ import { formatoPesos } from '../../formato.js'
 import { formatoDia } from '../../restaurante/textos.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
 import ConConsulta from './ConConsulta.jsx'
+import CuentaBancariaRepartidor from './CuentaBancariaRepartidor.jsx'
 
 /** A quién le debe Pedimo por envíos con tarjeta. El pago se registra en la cuenta de cada repartidor. */
 export default function PagosRepartidores({ api }) {
@@ -26,6 +27,7 @@ export default function PagosRepartidores({ api }) {
                       <dt>Total que se le debe hoy</dt>
                       <dd>{formatoPesos(r.debeCentavos)}</dd>
                     </dl>
+                    <CuentaBancariaRepartidor cuenta={r.cuentaBancaria} />
                     <a className="boton boton-secundario" href={`#/admin/repartidores/${r.id}`}>Ver su cuenta y pagar</a>
                   </li>
                 ))}
