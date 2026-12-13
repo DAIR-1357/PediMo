@@ -1,5 +1,7 @@
 import { useCallback, useState } from 'react'
 import { camposRestaurante, prepararRestaurante, textoEstadoAlta } from '../../admin/datos.js'
+import Estado from '../../componentes/Estado.jsx'
+import Vacio from '../../componentes/Vacio.jsx'
 import { useConsulta } from '../../restaurante/useConsulta.js'
 import { irA } from '../../rutas.js'
 import ConConsulta from './ConConsulta.jsx'
@@ -32,13 +34,13 @@ export default function Restaurantes({ api }) {
       <ConConsulta consulta={consulta}>
         {(restaurantes) => (
           <>
-            {restaurantes.length === 0 && <p className="vacio">Todavía no hay negocios.</p>}
+            {restaurantes.length === 0 && <Vacio icono="restaurantes">Todavía no hay negocios.</Vacio>}
             <div className="rejilla">
               {restaurantes.map((r) => (
                 <a key={r.id} className="tarjeta tarjeta-enlace" href={`#/admin/restaurantes/${r.id}`}>
                   <span className="fila">
                     <strong>{r.nombre}</strong>
-                    <span className={r.estado === 'ACTIVO' ? 'estado' : 'estado estado-inactivo'}>{textoEstadoAlta(r.estado)}</span>
+                    <Estado valor={r.estado}>{textoEstadoAlta(r.estado)}</Estado>
                   </span>
                   <span>{r.direccion}</span>
                   <span className="nota">Número {r.id}. Comisión {r.comisionPorcentaje}%</span>

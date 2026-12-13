@@ -1,0 +1,17 @@
+{
+  "appId": "com.pedimo.app",
+  "appName": "Pedimo",
+  "webDir": "dist-app",
+  "backgroundColor": "#071F50",
+  "plugins": {
+    "SystemBars": {
+      "style": "DARK"
+    },
+    "PushNotifications": {
+      "presentationOptions": [
+        "alert",
+        "sound"
+      ]
+    }
+  }
+}

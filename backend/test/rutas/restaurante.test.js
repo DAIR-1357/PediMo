@@ -104,7 +104,7 @@ describe("rutas /api/restaurante en pedimo_test", () => {
     const alta = await pedir("/productos", a.id, { nombre: "Taco", precioCentavos: 1550, restauranteId: b.id });
     assert.equal(alta.status, 201);
     const { id } = alta.datos.producto;
-    assert.deepEqual(alta.datos.producto, { id, nombre: "Taco", precioCentavos: 1550, activo: true });
+    assert.deepEqual(alta.datos.producto, { id, nombre: "Taco", precioCentavos: 1550, activo: true, descripcion: null, seccion: null, orden: 0, imagen: null });
     assert.equal((await prisma.productoMenu.findUnique({ where: { id } })).restauranteId, a.id);
     assert.equal((await enMenu(id)).precioCentavos, 1550);
 

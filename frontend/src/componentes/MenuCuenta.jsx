@@ -4,10 +4,10 @@ import Icono from './Icono.jsx'
 import Identidad from './Identidad.jsx'
 
 /**
- * Nombre de quien usa la app. Al tocarlo muestra su resumen, el enlace a su perfil y cómo salir.
+ * Nombre de quien usa la app. Al tocarlo muestra su resumen, los enlaces a su perfil y a soporte, y cómo salir.
  * @param children avisos antes de cerrar la sesión
  */
-export default function MenuCuenta({ nombre, resumen, rutaPerfil, alSalir, children }) {
+export default function MenuCuenta({ nombre, resumen, rutaPerfil, rutaSoporte, alSalir, children }) {
   const [abierto, setAbierto] = useState(false)
   const contenedor = useRef(null)
   const boton = useRef(null)
@@ -53,7 +53,8 @@ export default function MenuCuenta({ nombre, resumen, rutaPerfil, alSalir, child
           <Identidad nombre={nombre} resumen={resumen} />
           {children}
           <div className="opciones-cuenta">
-            <a href={rutaPerfil} onClick={() => setAbierto(false)}><Icono nombre="cuenta" />Mi perfil</a>
+            <a href={rutaPerfil} onClick={() => setAbierto(false)}><Icono nombre="perfil" />Mi perfil</a>
+            <a href={rutaSoporte} onClick={() => setAbierto(false)}><Icono nombre="soporte" />Ayuda y soporte</a>
             <button type="button" onClick={alSalir}><Icono nombre="salir" />Cerrar sesión</button>
           </div>
         </div>

@@ -63,13 +63,15 @@ function leerJpeg(imagen, nombre) {
  * Valida y cifra las fotos recibidas.
  * @param lista [{ tipo, imagen }] imagen: JPEG en base64
  * @param limites { [tipo]: [mínimo, máximo] }; no se aceptan otros tipos
- * @returns filas para la tabla, sin dueño
+ * @param guardadas [{ tipo }] fotos que ya están en la base y cuentan para los límites
+ * @returns filas para la tabla, sin dueño; solo las recibidas
  */
-function leerFotos(lista, limites) {
+function leerFotos(lista, limites, guardadas = []) {
   if (!Array.isArray(lista)) throw new ErrorEntrada("Faltan las fotos");
-  if (lista.some((f) => !Object.hasOwn(limites, f?.tipo))) throw new ErrorEntrada("Hay una foto que no corresponde");
+  const todas = [...lista, ...guardadas];
+  if (todas.some((f) => !Object.hasOwn(limites, f?.tipo))) throw new ErrorEntrada("Hay una foto que no corresponde");
   for (const [tipo, [minimo, maximo]] of Object.entries(limites)) {
-    const cuantas = lista.filter((f) => f.tipo === tipo).length;
+    const cuantas = todas.filter((f) => f.tipo === tipo).length;
     if (cuantas < minimo) throw new ErrorEntrada(`Falta la foto ${NOMBRES[tipo]}`);
     if (cuantas > maximo) throw new ErrorEntrada(`Máximo ${maximo} foto(s) ${NOMBRES[tipo]}`);
   }
@@ -92,4 +94,4 @@ async function borrarDocumentos(tx, dueno) {
   return (await tx.foto.deleteMany({ where: { ...dueno, tipo: { in: TIPOS_DOCUMENTO } } })).count;
 }
 
-module.exports = { MAXIMO_BYTES, TIPOS_DOCUMENTO, INCLUIR_FOTOS, leerFotos, abrirFoto, borrarDocumentos };
+module.exports = { MAXIMO_BYTES, TIPOS_DOCUMENTO, INCLUIR_FOTOS, leerJpeg, leerFotos, abrirFoto, borrarDocumentos };

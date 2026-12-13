@@ -14,6 +14,7 @@ test('recorrido del repartidor con el build', (t) =>
     const { crearPedidoEjemplo, crearPedido, CLAVE_PRUEBA } = ayudantes
     const dia = diaLocal(new Date())
     const { restaurante, repartidor, pedido } = await crearPedidoEjemplo(prisma, { estado: 'ASIGNADO', asignado: true })
+    await prisma.repartidor.update({ where: { id: repartidor.id }, data: { capitalMaximo: '2000.00' } }) // alcanza para dos pedidos
     const disponible = await crearPedido(prisma, { restauranteId: restaurante.id, dia })
     await darPin(prisma, { repartidorId: repartidor.id })
     const estadoEnServidor = async ({ id }) => (await prisma.pedido.findUnique({ where: { id } })).estado
@@ -100,7 +101,7 @@ test('recorrido del repartidor con el build', (t) =>
         await servidores.encender()
         await nav.sinSenal(false)
         await nav.esperarTexto(/No tienes pedidos asignados/)
-        assert.doesNotMatch(await nav.evaluar('() => document.body.innerText'), /por enviar|Sin conexión/)
+        await nav.esperarTexto(/por enviar|Sin conexión/, false) // cada consulta se repite por su lado
         assert.equal(await estadoEnServidor(pedido), 'ENTREGADO')
         assert.equal(await prisma.cambioSincronizado.count({ where: { pedidoId: pedido.id, resultado: 'APLICADO' } }), 2)
       })

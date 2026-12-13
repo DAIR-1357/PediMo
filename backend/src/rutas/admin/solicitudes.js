@@ -1,7 +1,8 @@
-// Solicitudes de incorporación: aprobar crea la cuenta y su enlace de acceso; rechazar pide un motivo.
+// Solicitudes de incorporación: aprobar convierte la cuenta del solicitante en repartidor o negocio; rechazar pide un motivo.
+// Al rechazar se conservan las fotos 30 días, para que la persona corrija sin tomarlas otra vez (src/limpieza.js).
 // Las rechazadas se listan con su motivo y si ya se avisó a la persona.
 
-const { conTelefonoUnico, nombrarCuenta, prepararActivacion } = require("../../credenciales");
+const { bloquearCredencial } = require("../../credenciales");
 const { ErrorEntrada, leerId, leerTexto } = require("../../entrada");
 const { INCLUIR_FOTOS } = require("../../fotos");
 const { exigirVigentes, presentarDatosRepartidor, presentarNegocio } = require("../../perfiles");
@@ -14,6 +15,7 @@ const presentarSolicitud = (s, hoy) => {
   const { id, tipo, nombre, telefono, direccion, contacto, creadaEn, fotos } = s;
   return {
     id, tipo, nombre, telefono, direccion, contacto, creadaEn: creadaEn.toISOString(), fotos,
+    conCuenta: s.credencialId !== null, // las anteriores a las cuentas no se pueden aprobar
     ...(tipo === "REPARTIDOR" ? presentarDatosRepartidor(s, hoy) : presentarNegocio(s)),
   };
 };
@@ -25,22 +27,29 @@ function datosParaCuenta(s) {
   return { fechaNacimiento, tipoVehiculo, vehiculoPropio, placas, licenciaVence, seguroVence, perfilPendiente: true };
 }
 
-/** Las solicitudes anteriores a los documentos no los tienen. El seguro o la licencia pudieron vencer mientras esperaba. */
+/** El seguro o la licencia pudieron vencer mientras esperaba. */
 async function exigirDocumentos(tx, solicitud, hoy) {
   const documentos = await tx.foto.count({ where: { solicitudId: solicitud.id, tipo: { in: ["INE_FRENTE", "INE_REVERSO"] } } });
-  if (documentos < 2) throw new ErrorEntrada("Esta solicitud no trae fotos de la INE. Recházala y pide que envíe otra", 409);
+  if (documentos < 2) throw new ErrorEntrada("Esta solicitud no trae fotos de la INE. Recházala y pide que la corrija", 409);
   if (solicitud.tipoVehiculo === "MOTOCICLETA") exigirVigentes(solicitud, hoy, 409);
 }
 
+/** La cuenta del solicitante pasa a ser del repartidor o negocio, con su mismo teléfono y contraseña. Debe volver a entrar. */
+async function entregarCuenta(tx, credencialId, rol, dueno) {
+  if ((await bloquearCredencial(tx, credencialId))?.rol !== "SOLICITANTE") throw new ErrorEntrada("Esa cuenta ya se aprobó", 409);
+  await tx.credencial.update({ where: { id: credencialId }, data: { rol, ...dueno } });
+  await tx.sesion.deleteMany({ where: { credencialId } });
+}
+
 /**
- * Un rechazo por teléfono y tipo: el de su última solicitud resuelta. Si esa se aprobó, no aparece.
- * @param solicitudes ordenadas por id. Solo hay una pendiente por teléfono y tipo, así que es el orden en que se resolvieron.
+ * Un rechazo por teléfono: el de su última solicitud resuelta. Si esa se aprobó, no aparece.
+ * @param solicitudes ordenadas por id. Solo hay una pendiente por cuenta, así que es el orden en que se resolvieron.
  * @returns el último rechazo, con veces (rechazos desde la última aprobación) y otraPendiente; el más reciente primero
  */
 function rechazosVigentes(solicitudes) {
   const grupos = new Map();
   for (const s of solicitudes) {
-    const llave = `${s.tipo}:${s.telefono}`;
+    const llave = s.telefono; // al corregir puede cambiar de repartidor a negocio
     const grupo = grupos.get(llave);
     if (s.estado === "APROBADA") grupos.delete(llave);
     else if (s.estado === "RECHAZADA") grupos.set(llave, { ...s, veces: (grupo?.veces ?? 0) + 1, otraPendiente: false });
@@ -72,7 +81,7 @@ async function bloquearPendiente(tx, id) {
   if (estado === "RECHAZADA") throw new ErrorEntrada("Esa solicitud ya se rechazó", 409);
   if (estado === "APROBADA") {
     const cuenta = repartidorId ? `repartidor número ${repartidorId}` : `negocio número ${restauranteId}`;
-    throw new ErrorEntrada(`Esa solicitud ya se aprobó: es el ${cuenta}. Envíale su enlace desde su detalle`, 409);
+    throw new ErrorEntrada(`Esa solicitud ya se aprobó: es el ${cuenta}`, 409);
   }
   return solicitud;
 }
@@ -85,16 +94,7 @@ function registrarSolicitudes(router, prisma, { ahora }) {
       orderBy: [{ creadaEn: "asc" }, { id: "asc" }],
       include: INCLUIR_FOTOS,
     });
-    const cuentas = await prisma.credencial.findMany({
-      where: { telefonoAcceso: { in: pendientes.map((s) => s.telefono) } },
-      select: { telefonoAcceso: true, repartidorId: true, restauranteId: true },
-    });
-    const cuentaDe = new Map(cuentas.map((c) => [c.telefonoAcceso, nombrarCuenta(c)]));
-    // cuentaExistente: quién entra ya con ese teléfono; con ella no se puede aprobar.
-    res.json({
-      ok: true,
-      solicitudes: pendientes.map((s) => ({ ...presentarSolicitud(s, hoy), cuentaExistente: cuentaDe.get(s.telefono) ?? null })),
-    });
+    res.json({ ok: true, solicitudes: pendientes.map((s) => presentarSolicitud(s, hoy)) });
   });
 
   router.get("/solicitudes/rechazadas", async (req, res) => {
@@ -107,27 +107,28 @@ function registrarSolicitudes(router, prisma, { ahora }) {
     res.json({ ok: true, solicitudes: rechazosVigentes(solicitudes).map(presentarRechazo) });
   });
 
-  // Recibe los mismos datos que un alta, ya revisados por el administrador. Entra con el teléfono de la solicitud.
+  // Recibe los mismos datos que un alta, ya revisados por el administrador.
   router.post("/solicitudes/:id/aprobar", async (req, res) => {
     const id = leerId(req.params.id, "de la solicitud");
     const { tipo } = await buscarSolicitud(prisma, id); // no cambia
     const esRepartidor = tipo === "REPARTIDOR";
     const datos = esRepartidor ? leerAltaRepartidor(req.body) : await leerAltaRestaurante(prisma, req.body);
-    const respuesta = await conTelefonoUnico(() =>
-      prisma.$transaction(async (tx) => {
-        const solicitud = await bloquearPendiente(tx, id);
-        const { telefono } = solicitud;
-        await exigirDocumentos(tx, solicitud, diaMexico(ahora()));
-        const alta = { ...datosParaCuenta(solicitud), ...datos }; // lo que corrigió el administrador va primero
-        const cuenta = esRepartidor ? await crearRepartidor(tx, alta) : await crearRestaurante(tx, alta);
-        const dueno = esRepartidor ? { repartidorId: cuenta.id } : { restauranteId: cuenta.id };
-        await tx.foto.updateMany({ where: { solicitudId: id }, data: { solicitudId: null, ...dueno } });
-        const activacion = await prepararActivacion(tx, { rol: tipo, ...dueno }, telefono, ahora());
-        await tx.solicitud.update({ where: { id }, data: { estado: "APROBADA", resueltaEn: ahora(), ...dueno } });
-        await auditar(tx, { entidad: "Solicitud", entidadId: id, accion: "APROBADA", valorNuevo: dueno });
-        return { tipo, id: cuenta.id, nombre: cuenta.nombre, activacion };
-      })
-    );
+    const respuesta = await prisma.$transaction(async (tx) => {
+      const solicitud = await bloquearPendiente(tx, id);
+      const { credencialId, telefono } = solicitud;
+      if (credencialId === null) {
+        throw new ErrorEntrada("Esta solicitud se envió sin verificar el teléfono. Recházala y pide que se registre", 409);
+      }
+      await exigirDocumentos(tx, solicitud, diaMexico(ahora()));
+      const alta = { ...datosParaCuenta(solicitud), ...datos }; // lo que corrigió el administrador va primero
+      const cuenta = esRepartidor ? await crearRepartidor(tx, alta) : await crearRestaurante(tx, alta);
+      const dueno = esRepartidor ? { repartidorId: cuenta.id } : { restauranteId: cuenta.id };
+      await tx.foto.updateMany({ where: { solicitudId: id }, data: { solicitudId: null, ...dueno } });
+      await entregarCuenta(tx, credencialId, tipo, dueno);
+      await tx.solicitud.update({ where: { id }, data: { estado: "APROBADA", resueltaEn: ahora(), ...dueno } });
+      await auditar(tx, { entidad: "Solicitud", entidadId: id, accion: "APROBADA", valorNuevo: dueno });
+      return { tipo, id: cuenta.id, nombre: cuenta.nombre, telefono };
+    });
     res.status(201).json({ ok: true, ...respuesta });
   });
 
@@ -136,7 +137,6 @@ function registrarSolicitudes(router, prisma, { ahora }) {
     const motivoRechazo = leerTexto(req.body?.motivo, "el motivo", 300);
     await prisma.$transaction(async (tx) => {
       await bloquearPendiente(tx, id);
-      await tx.foto.deleteMany({ where: { solicitudId: id } });
       await tx.solicitud.update({ where: { id }, data: { estado: "RECHAZADA", motivoRechazo, resueltaEn: ahora() } });
       await auditar(tx, { entidad: "Solicitud", entidadId: id, accion: "RECHAZADA", valorNuevo: { motivo: motivoRechazo } });
     });

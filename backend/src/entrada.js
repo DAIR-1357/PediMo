@@ -44,12 +44,25 @@ function leerTexto(valor, nombre, maximo) {
   return texto;
 }
 
-/** Teléfono para entrar. Acepta espacios, guiones, paréntesis y +52; devuelve solo los 10 dígitos. */
-function leerTelefono(valor) {
+/** Acepta espacios, guiones, paréntesis y +52; devuelve solo los 10 dígitos. Para entrar basta esto. */
+function leerDigitosTelefono(valor) {
   const limpio = typeof valor === "string" ? valor.replace(/[\s().+-]/g, "") : "";
   const partes = /^(?:521?)?(\d{10})$/.exec(limpio);
   if (!partes) throw new ErrorEntrada("El teléfono debe tener 10 dígitos");
   return partes[1];
 }
 
-module.exports = { ID_MAXIMO, ErrorEntrada, fechaISO, leerDia, leerId, leerUuid, leerTexto, leerTelefono };
+/** Para guardarlo. También rechaza los que no pueden existir: empiezan con 0 o repiten un solo dígito. */
+function leerTelefono(valor) {
+  const telefono = leerDigitosTelefono(valor);
+  if (/^0|^(\d)\1{9}$/.test(telefono)) throw new ErrorEntrada("Ese teléfono no existe. Revisa el número");
+  return telefono;
+}
+
+/** Desde dónde se entra. Sin origen es la web: así entran las versiones anteriores. */
+function leerOrigen(origen = "WEB") {
+  if (origen !== "WEB" && origen !== "APP") throw new ErrorEntrada("origen debe ser WEB o APP");
+  return origen;
+}
+
+module.exports = { ID_MAXIMO, ErrorEntrada, fechaISO, leerDia, leerId, leerUuid, leerTexto, leerDigitosTelefono, leerTelefono, leerOrigen };

@@ -1,13 +1,18 @@
 import { useState } from 'react'
 import { camposProducto, prepararProducto, soloCambios } from '../../admin/datos.js'
+import BarraAccion from '../../componentes/BarraAccion.jsx'
+import Estado from '../../componentes/Estado.jsx'
+import Vacio from '../../componentes/Vacio.jsx'
 import { formatoPesos } from '../../formato.js'
+import { urlCatalogo } from '../../imagenes.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
 import Boton from '../admin/Boton.jsx'
 import ConConsulta from '../admin/ConConsulta.jsx'
 import Confirmacion from '../admin/Confirmacion.jsx'
 import FormularioDatos from '../admin/FormularioDatos.jsx'
+import FotoCatalogo from './FotoCatalogo.jsx'
 
-function Producto({ producto: p, editar }) {
+function Producto({ producto: p, editar, cambiarFoto }) {
   const [editando, setEditando] = useState(false)
 
   if (editando) {
@@ -22,15 +27,19 @@ function Producto({ producto: p, editar }) {
           }}
           alCancelar={() => setEditando(false)}
         />
+        <FotoCatalogo id={`foto-${p.id}`} etiqueta={`Foto de ${p.nombre}`} ruta={p.imagen} guardar={(imagen) => cambiarFoto(p.id, imagen)} />
       </li>
     )
   }
   return (
     <li className="tarjeta">
       <div className="fila">
-        <strong>{p.nombre}</strong>
-        <span className={p.activo ? 'estado' : 'estado estado-inactivo'}>{p.activo ? formatoPesos(p.precioCentavos) : 'Desactivado'}</span>
+        {p.imagen && <img className="miniatura" src={urlCatalogo(p.imagen)} alt="" loading="lazy" />}
+        <strong className="crece">{p.nombre}</strong>
+        {p.activo ? <strong>{formatoPesos(p.precioCentavos)}</strong> : <Estado valor="BAJA">Desactivado</Estado>}
       </div>
+      {p.seccion && <p className="nota">{p.seccion}</p>}
+      {p.descripcion && <p>{p.descripcion}</p>}
       <Boton clase="boton-secundario" onClick={() => setEditando(true)}>Editar {p.nombre}</Boton>
       <Confirmacion
         key={String(p.activo)} // se cierra cuando el cambio ya se ve
@@ -54,11 +63,21 @@ export default function MenuNegocio({ api }) {
     recargar()
   }
 
+  async function cambiarFoto(id, imagen) {
+    await api.cambiarFotoProducto(id, imagen)
+    recargar()
+  }
+
+  function abrirAlta() {
+    setAlta(true)
+    window.scrollTo(0, 0) // el formulario se abre arriba de la lista
+  }
+
   return (
     <ConConsulta consulta={consulta}>
       {(productos) => (
         <>
-          {alta ? (
+          {alta && (
             <section className="tarjeta" aria-labelledby="titulo-alta">
               <h2 id="titulo-alta">Nuevo producto</h2>
               <FormularioDatos
@@ -72,13 +91,16 @@ export default function MenuNegocio({ api }) {
                 alCancelar={() => setAlta(false)}
               />
             </section>
-          ) : (
-            <Boton onClick={() => setAlta(true)}>Nuevo producto</Boton>
           )}
-          {productos.length === 0 && <p className="vacio">Agrega tu primer producto para poder registrar pedidos.</p>}
+          {productos.length === 0 && <Vacio icono="menu">Agrega tu primer producto para poder registrar pedidos.</Vacio>}
           <ul className="lista rejilla">
-            {productos.map((p) => <Producto key={p.id} producto={p} editar={editar} />)}
+            {productos.map((p) => <Producto key={p.id} producto={p} editar={editar} cambiarFoto={cambiarFoto} />)}
           </ul>
+          {!alta && (
+            <BarraAccion>
+              <Boton onClick={abrirAlta}>Nuevo producto</Boton>
+            </BarraAccion>
+          )}
         </>
       )}
     </ConConsulta>

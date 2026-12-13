@@ -1,6 +1,11 @@
 import { useCallback, useState } from 'react'
+import { enlaceAprobada } from '../../admin/activacion.js'
 import { camposRepartidor, camposRestaurante, prepararRepartidor, prepararRestaurante } from '../../admin/datos.js'
+import Aviso from '../../componentes/Aviso.jsx'
+import Estado from '../../componentes/Estado.jsx'
+import Vacio from '../../componentes/Vacio.jsx'
 import { formatoFechaHora } from '../../formato.js'
+import { ubicacionWeb } from '../../plataforma.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
 import FormularioMotivo from '../FormularioMotivo.jsx'
 import Mapa from '../Mapa.jsx'
@@ -8,7 +13,6 @@ import AvisoRechazo from './AvisoRechazo.jsx'
 import Boton from './Boton.jsx'
 import ConConsulta from './ConConsulta.jsx'
 import DatosVehiculo from './DatosVehiculo.jsx'
-import EnlaceWhatsApp from './EnlaceWhatsApp.jsx'
 import FormularioDatos from './FormularioDatos.jsx'
 import Fotos from './Fotos.jsx'
 import Rechazadas from './Rechazadas.jsx'
@@ -29,7 +33,7 @@ function Solicitud({ api, solicitud: s, aprobar, rechazar }) {
     <section className="tarjeta" aria-label={`Solicitud de ${s.nombre}`}>
       <p className="fila">
         <strong>{s.nombre}</strong>
-        <span className="estado">{esRepartidor ? 'Repartidor' : 'Negocio'}</span>
+        <Estado valor={s.tipo}>{esRepartidor ? 'Repartidor' : 'Negocio'}</Estado>
       </p>
       <p>WhatsApp: {s.telefono}</p>
       {esRepartidor ? <DatosVehiculo datos={s} /> : (
@@ -41,13 +45,10 @@ function Solicitud({ api, solicitud: s, aprobar, rechazar }) {
       )}
       {s.fotos.length > 0
         ? <Fotos fotos={s.fotos} api={api} />
-        : <p className="aviso aviso-alerta">No trae documentos, así que no se puede aprobar. Recházala y pide que envíe otra.</p>}
+        : <Aviso>No trae documentos, así que no se puede aprobar. Recházala y pide que la corrija.</Aviso>}
       <p className="nota">Enviada el {formatoFechaHora(s.creadaEn)}</p>
-      {s.cuentaExistente && (
-        <p className="aviso aviso-alerta">
-          Con este teléfono ya entra el {s.cuentaExistente}, y cada teléfono abre una sola cuenta. Para aprobarla, la persona debe enviar
-          otra solicitud con un teléfono distinto.
-        </p>
+      {!s.conCuenta && (
+        <Aviso>Se envió sin verificar el teléfono, así que no se puede aprobar. Recházala y pide que se registre en Pedimo.</Aviso>
       )}
       {abierta ? (
         <>
@@ -55,18 +56,18 @@ function Solicitud({ api, solicitud: s, aprobar, rechazar }) {
             {esRepartidor
               ? 'Abre los documentos, compara nombre y fecha de nacimiento, y copia la clave de elector de la INE.'
               : 'Abre los documentos y compara los datos.'}{' '}
-            Entrará con el teléfono {s.telefono}.
+            Entrará con el teléfono {s.telefono} y la contraseña que ya creó.
           </p>
           <FormularioDatos
             campos={esRepartidor ? camposRepartidor(undefined, s) : camposRestaurante(undefined, s)}
-            textoGuardar="Aprobar y crear cuenta"
+            textoGuardar="Confirmar aprobación"
             alGuardar={(valores) => aprobar(s.id, prepararAprobacion(esRepartidor, valores))}
             alCancelar={() => setAbierta(false)}
           />
         </>
       ) : (
         <>
-          {!s.cuentaExistente && s.fotos.length > 0 && <Boton onClick={() => setAbierta(true)}>Aprobar</Boton>}
+          {s.conCuenta && s.fotos.length > 0 && <Boton onClick={() => setAbierta(true)}>Aprobar</Boton>}
           <FormularioMotivo
             textoAbrir="Rechazar"
             pregunta="¿Por qué se rechaza? Este motivo se incluirá en el mensaje de WhatsApp"
@@ -81,7 +82,7 @@ function Solicitud({ api, solicitud: s, aprobar, rechazar }) {
 
 function PorRevisar({ api, filtro }) {
   const consulta = useConsulta(useCallback(() => api.obtenerSolicitudes(), [api]))
-  const [aprobada, setAprobada] = useState(null) // { tipo, id, nombre, activacion }
+  const [aprobada, setAprobada] = useState(null) // { tipo, id, nombre, telefono }
   const [rechazada, setRechazada] = useState(null) // { id, nombre, telefono, motivo }
   const { recargar } = consulta
 
@@ -101,12 +102,13 @@ function PorRevisar({ api, filtro }) {
     setRechazada(null)
   }
 
-  // Sola en la pantalla, sin el filtro: aprobar otra antes de enviarlo haría perder este enlace.
   if (aprobada !== null) {
     return (
-      <section className="tarjeta" aria-label="Cuenta creada">
-        <h2>Cuenta creada</h2>
-        <EnlaceWhatsApp nombre={aprobada.nombre} activacion={aprobada.activacion} alTerminar={() => setAprobada(null)} />
+      <section className="tarjeta" aria-label="Solicitud aprobada">
+        <h2>Solicitud aprobada</h2>
+        <p>{aprobada.nombre} ya puede entrar con su teléfono y contraseña. Avísale al WhatsApp {aprobada.telefono}.</p>
+        <a className="boton" href={enlaceAprobada(aprobada, ubicacionWeb())} target="_blank" rel="noreferrer">Enviar por WhatsApp</a>
+        <button type="button" className="boton boton-secundario" onClick={() => setAprobada(null)}>Volver a solicitudes</button>
       </section>
     )
   }
@@ -124,7 +126,7 @@ function PorRevisar({ api, filtro }) {
       <ConConsulta consulta={consulta}>
         {(solicitudes) => (
           <>
-            {solicitudes.length === 0 && <p className="vacio">No hay solicitudes por revisar.</p>}
+            {solicitudes.length === 0 && <Vacio icono="solicitudes">No hay solicitudes por revisar.</Vacio>}
             <div className="rejilla">
               {solicitudes.map((s) => <Solicitud key={s.id} api={api} solicitud={s} aprobar={aprobar} rechazar={rechazar} />)}
             </div>

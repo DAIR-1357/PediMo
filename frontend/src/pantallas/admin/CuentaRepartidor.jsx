@@ -1,8 +1,11 @@
 import { useCallback } from 'react'
+import { textoCausa } from '../../admin/cancelaciones.js'
 import { formatoFechaHora, formatoPesos } from '../../formato.js'
+import { formatoDia } from '../../restaurante/textos.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
 import ConConsulta from './ConConsulta.jsx'
 import FormularioEntrega from './FormularioEntrega.jsx'
+import FormularioPago from './FormularioPago.jsx'
 
 /** Cuenta acumulada desde el alta. Los montos los calcula el servidor. */
 export default function CuentaRepartidor({ api, id }) {
@@ -29,12 +32,60 @@ export default function CuentaRepartidor({ api, id }) {
               <dd>{formatoPesos(c.comisionGeneradaCentavos)}</dd>
               <dt>Comisión entregada</dt>
               <dd>{formatoPesos(c.comisionEntregadaCentavos)}</dd>
+              {c.descuentosCentavos > 0 && (
+                <>
+                  <dt>Descuentos por pedidos no entregados</dt>
+                  <dd>{formatoPesos(c.descuentosCentavos)}</dd>
+                </>
+              )}
+              {c.pagosRecibidosCentavos > 0 && (
+                <>
+                  <dt>Pagado por Pedimo</dt>
+                  <dd>{formatoPesos(c.pagosRecibidosCentavos)}</dd>
+                </>
+              )}
             </dl>
             <dl className="montos montos-cierre">
               <dt>{c.pendienteCentavos < 0 ? 'La plataforma le debe' : 'Pendiente de entregar'}</dt>
               <dd>{formatoPesos(Math.abs(c.pendienteCentavos))}</dd>
             </dl>
+            {c.porPagarCentavos > 0 && (
+              <p>Por pagar del último corte: <strong>{formatoPesos(c.porPagarCentavos)}</strong>. Plazo: {formatoDia(c.corte.plazoPago)}.</p>
+            )}
+            <FormularioPago
+              api={api}
+              repartidorId={id}
+              debeCentavos={Math.max(-c.pendienteCentavos, 0)}
+              porPagarCentavos={c.porPagarCentavos}
+              alRegistrar={consulta.recargar}
+            />
             <FormularioEntrega api={api} repartidorId={id} pendienteCentavos={c.pendienteCentavos} alRegistrar={consulta.recargar} />
+            {c.cancelaciones.length > 0 && (
+              <>
+                <h3>Con tarjeta que no se entregaron</h3>
+                <ul className="lista">
+                  {c.cancelaciones.map((x) => (
+                    <li key={x.pedidoId} className="fila">
+                      <span>Pedido {x.pedidoId}, {formatoDia(x.dia)}</span>
+                      <span>{x.causa === null ? 'Por resolver' : textoCausa(x.causa)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {c.pagos.length > 0 && (
+              <>
+                <h3>Últimos pagos de Pedimo</h3>
+                <ul className="lista">
+                  {c.pagos.map((p) => (
+                    <li key={p.id} className="fila">
+                      <span>{formatoFechaHora(p.fecha)}<span className="nota nota-producto">{p.comprobante}</span></span>
+                      <strong>{formatoPesos(p.montoCentavos)}</strong>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
             {c.entregas.length > 0 && (
               <>
                 <h3>Últimas entregas</h3>

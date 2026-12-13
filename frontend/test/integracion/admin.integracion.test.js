@@ -10,7 +10,7 @@ import { setTimeout as pausa } from 'node:timers/promises'
 import { sumarDias } from '../../src/admin/datos.js'
 import { diaLocal } from '../../src/cierre.js'
 import { lunesDe } from '../../src/restaurante/textos.js'
-import { conServidores, CONTRASENA_ADMIN, crearAdministrador, entrarEn, TELEFONO_ADMIN, TEXTO_INTENTOS, URL_API, URL_VITE } from './arnes.js'
+import { conServidores, CONTRASENA_ADMIN, crearAdministrador, darSolicitante, entrarEn, TELEFONO_ADMIN, TEXTO_INTENTOS, URL_API, URL_VITE } from './arnes.js'
 import { abrirNavegador } from './navegador.js'
 
 const require = createRequire(import.meta.url)
@@ -296,28 +296,30 @@ test('pantallas del administrador en el navegador', (t) =>
         }
       })
 
-      // El formulario público se recorre en solicitud.integracion.test.js.
+      // El registro y el formulario se recorren en solicitud.integracion.test.js.
       await paso('8c. solicitud: se aprueba con INE y la persona entra; otra se rechaza', async () => {
         const solicitar = async (datos) => {
+          const token = await darSolicitante(prisma, datos.telefono, CLAVE_NUEVA)
           const r = await fetch(`${URL_API}/api/solicitudes`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos),
+            method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(datos),
           })
           assert.equal(r.status, 202)
         }
-        await solicitar(enBicicleta({ nombre: 'Rosa', telefono: '747 888 0001' }))
+        await solicitar(enBicicleta({ nombre: 'Rosa', telefono: '7478880001' }))
         await solicitar(deNegocio({ nombre: 'Tacos Luz', direccion: 'Centro 9', contacto: 'Luz', telefono: '7478880002' }))
         await ir('#/admin/solicitudes')
         await nav.esperarTexto(/Rosa[\s\S]*7478880001[\s\S]*Tacos Luz[\s\S]*Centro 9/)
         await revisarAncho()
         await captura('solicitudes')
         await clic('Aprobar')
-        await clic('Aprobar y crear cuenta')
+        await clic('Confirmar aprobación')
         await nav.esperarTexto(/Escribe la INE/)
         await campo('ine', 'ROSADF12345678XY01')
-        await clic('Aprobar y crear cuenta')
-        const { token, telefono } = await leerEnlace()
-        assert.equal(telefono, '7478880001')
-        await clic('Ya lo envié')
+        await clic('Confirmar aprobación')
+        await nav.esperarTexto(/Solicitud aprobada[\s\S]*7478880001/)
+        await revisarAncho()
+        await captura('solicitud-aprobada')
+        await clic('Volver a solicitudes')
         await nav.esperarTexto(/Tacos Luz/)
         await nav.esperarTexto(/Rosa/, false)
         await clic('Rechazar')
@@ -365,17 +367,16 @@ test('pantallas del administrador en el navegador', (t) =>
         await nav.esperarTexto(/Motivo: Falta la foto del local[\s\S]*Rechazada 2 veces[\s\S]*Avisado por WhatsApp el/)
         await nav.esperarTexto(/Fuera de zona/, false)
 
-        await crearContrasena(token)
-        const [status, entro] = await entrarPorApi(telefono, CLAVE_NUEVA)
+        const [status, entro] = await entrarPorApi('7478880001', CLAVE_NUEVA)
         assert.deepEqual([status, entro.rol], [200, 'REPARTIDOR'])
-        await solicitar(enBicicleta({ nombre: 'Repetida', telefono }))
-        await ir('#/admin/solicitudes')
-        await nav.esperarTexto(new RegExp(`Con este teléfono ya entra el repartidor número ${entro.id}`))
+        await prisma.solicitud.create({ data: { tipo: 'REPARTIDOR', nombre: 'Anterior', telefono: '7478880003' } })
+        await mostrar('PENDIENTE')
+        await nav.esperarTexto(/Anterior[\s\S]*Se envió sin verificar el teléfono/)
         assert.ok(!(await nav.evaluar('() => [...document.querySelectorAll("main button")].map((b) => b.innerText)')).includes('Aprobar'))
         await revisarAncho()
         // Para no cambiar los conteos de los pasos que siguen.
         await prisma.solicitud.deleteMany()
-        await prisma.credencial.deleteMany({ where: { repartidorId: entro.id } })
+        await prisma.credencial.deleteMany({ where: { telefonoAcceso: { in: ['7478880001', '7478880002'] } } })
         await prisma.repartidor.delete({ where: { id: entro.id } })
         await ir('#/admin/repartidores')
         await nav.esperarTexto(/Repartidor Prueba/)
@@ -689,6 +690,120 @@ test('pantallas del administrador en el navegador', (t) =>
         // Vite (5174) reenvía /api al backend de prueba (3100). La página no llama a ningún otro servidor.
         const ajenas = await nav.evaluar('(base) => performance.getEntriesByType("resource").map((r) => r.name).filter((u) => !u.startsWith(base) && !u.startsWith("data:"))', URL_VITE)
         assert.deepEqual(ajenas, [])
+        assert.deepEqual(nav.errores, [])
+      })
+
+      await paso('18. tarjeta: Pedimo le paga al negocio en el corte, y se ve lo que falta devolver', async () => {
+        const ana = await prisma.cliente.create({ data: { nombre: 'Ana', telefono: '7471112233' } })
+        const papeleria = await prisma.restaurante.create({ data: { nombre: 'Papelería Luna', direccion: 'Centro 3', contacto: '7470001111' } })
+        for (const [estado, idPago] of [['ENTREGADO', 'mp-1'], ['CANCELADO', 'mp-2']]) {
+          const { id } = await crearPedido(prisma, { restauranteId: papeleria.id, estado, dia: semanaPasada })
+          await prisma.pedido.update({ where: { id }, data: { metodoPago: 'TARJETA', origen: 'APP', clienteId: ana.id, destinoLatitud: '17.676', destinoLongitud: '-99.38' } })
+          await prisma.pago.create({
+            data: { pedidoId: id, proveedor: 'simulado', idPreferencia: `pref-${id}`, idPago, estado: 'APROBADO', monto: '330.00', comisionProcesador: '13.36' },
+          })
+        }
+        await clic('Cortes')
+        await nav.esperarTexto(/Papelería Luna\s+Estimado[\s\S]*Productos pagados con tarjeta \(los cobró Pedimo\)\s+\$300\.00\s+Pedimo paga al negocio\s+\$270\.00/)
+        await clic('Generar corte')
+        await nav.esperarTexto(/Se guardará con \$270\.00 que Pedimo paga al negocio/)
+        await clic('Confirmar corte')
+        await clic('Registrar pago')
+        await nav.esperarTexto(/Pedimo le paga \$270\.00 al negocio/)
+        await revisarAncho()
+        await captura('corte-tarjeta')
+        await campo('comprobante', 'SPEI 777')
+        await clic('Confirmar pago')
+        await nav.esperarTexto(/Papelería Luna\s+Pagado/)
+
+        await clic('Reportes')
+        await nav.fijarValor('#desde', semanaPasada)
+        await nav.fijarValor('#hasta', sumarDias(semanaPasada, 6))
+        await nav.esperarTexto(/Comisión por cobros con tarjeta\s+-\$13\.36/)
+
+        await clic('Pedidos')
+        await nav.fijarValor('#dia-admin', semanaPasada)
+        await nav.esperarTexto(/Tarjeta: pagado[\s\S]*Falta devolverle el pago al cliente/)
+        await captura('reembolso-pendiente')
+        assert.deepEqual(nav.errores, [])
+      })
+
+      await paso('19. resolver un cancelado ya recogido y pagarle al repartidor lo que se le debe', async () => {
+        const nuevo = await prisma.repartidor.create({ data: { nombre: 'Beto Tarjeta', telefono: '7470009999', ineHash: 'hash-beto', ineUltimos4: '0009' } })
+        const negocio = await prisma.restaurante.findFirst({ where: { nombre: 'Papelería Luna' } })
+        const ana = await prisma.cliente.findFirst()
+        const { id } = await crearPedido(prisma, { restauranteId: negocio.id, repartidorId: nuevo.id, dia: semanaPasada })
+        await prisma.pedido.update({
+          where: { id },
+          data: {
+            estado: 'CANCELADO', motivoCancelacion: 'Nadie abrió', porResolver: true,
+            metodoPago: 'TARJETA', origen: 'APP', clienteId: ana.id, destinoLatitud: '17.676', destinoLongitud: '-99.38',
+          },
+        })
+        await ancho(390, 780)
+        await ir('#/admin/cortes')
+        await ir('#/admin/pedidos')
+        await nav.esperarTexto(/Necesitan tu atención[\s\S]*Motivo: Nadie abrió/)
+        await clic('Resolver')
+        await clic('Confirmar causa')
+        await nav.esperarTexto(/Elige la causa/)
+        await nav.evaluar('() => document.querySelectorAll("[type=radio]")[1].click()')
+        await nav.esperarTexto(/Se le devuelven \$330\.00 al cliente[\s\S]*Se le descuentan \$270\.00 al repartidor/)
+        await nav.evaluar('() => document.querySelectorAll("[type=radio]")[0].click()')
+        await nav.esperarTexto(/No se le devuelve el pago al cliente\. El negocio cobra \$270\.00 en su corte\. El repartidor cobra \$27\.00 de envío/)
+        await revisarAncho()
+        await captura('resolver')
+        await nav.escribir(`#motivo-${id}`, 'El cliente no contestó')
+        await clic('Confirmar causa')
+        await nav.esperarTexto(/Motivo: Nadie abrió/, false)
+        const resuelto = await prisma.pedido.findUnique({ where: { id } })
+        assert.deepEqual([resuelto.porResolver, resuelto.causaCancelacion], [false, 'CLIENTE'])
+
+        await ir('#/admin/cortes')
+        await nav.esperarTexto(/Pagos a repartidores[\s\S]*Beto Tarjeta\s+Por pagar de este corte\s+\$27\.00/)
+        await revisarAncho()
+        await captura('pagos-repartidores')
+        await clic('Ver su cuenta y pagar')
+        await nav.esperarTexto(/La plataforma le debe\s+\$27\.00/)
+        await clic('Registrar pago')
+        await nav.esperarTexto(/Máximo \$27\.00/)
+        await clic('Guardar pago')
+        await nav.esperarTexto(/Falta el comprobante/)
+        await nav.escribir('#comprobante-pago', 'SPEI 999')
+        await clic('Guardar pago')
+        await nav.esperarTexto(/Pendiente de entregar\s+\$0\.00[\s\S]*Últimos pagos de Pedimo[\s\S]*SPEI 999\s+\$27\.00/)
+        await revisarAncho()
+        await captura('cuenta-pagada')
+        assert.equal(String((await prisma.pagoRepartidor.findFirst()).monto), '27')
+        assert.deepEqual(nav.errores, [])
+      })
+
+      await paso('20. desbloquear a un cliente que no pagó y cambiar las reglas de la app', async () => {
+        const ana = await prisma.cliente.findFirst()
+        const beto = await prisma.repartidor.findFirst({ where: { nombre: 'Beto Tarjeta' } })
+        const negocio = await prisma.restaurante.findFirst({ where: { nombre: 'Papelería Luna' } })
+        const { id } = await crearPedido(prisma, { restauranteId: negocio.id, repartidorId: beto.id, dia: semanaPasada })
+        await prisma.pedido.update({ where: { id }, data: { estado: 'CANCELADO', impago: true, origen: 'APP', clienteId: ana.id, destinoLatitud: '17.676', destinoLongitud: '-99.38', motivoCancelacion: 'No traía dinero' } })
+        await prisma.cliente.update({ where: { id: ana.id }, data: { bloqueadoPorImpago: true } })
+        await ir('#/admin/clientes')
+        await nav.esperarTexto(new RegExp(`Pedido ${id}[\\s\\S]*Debía pagar \\$330\\.00[\\s\\S]*No traía dinero`))
+        await revisarAncho()
+        await captura('clientes-bloqueados')
+        await clic('Desbloquear')
+        await nav.escribir('textarea', 'Ya pagó al negocio')
+        await clic('Confirmar desbloqueo')
+        await nav.esperarTexto(/No hay clientes bloqueados/)
+        assert.equal((await prisma.cliente.findUnique({ where: { id: ana.id } })).bloqueadoPorImpago, false)
+
+        await ir('#/admin/reglas')
+        await nav.esperarTexto(/Tope en efectivo para clientes nuevos\s+\$300\.00/)
+        await clic('Editar reglas')
+        await nav.escribir('[name=tope]', '250')
+        await clic('Guardar reglas')
+        await nav.esperarTexto(/Tope en efectivo para clientes nuevos\s+\$250\.00/)
+        await revisarAncho()
+        await captura('reglas')
+        await prisma.parametros.updateMany({ where: { vigenteHasta: null }, data: { topeEfectivoNuevo: '300.00' } })
         assert.deepEqual(nav.errores, [])
       })
     } finally {

@@ -82,7 +82,16 @@ export function crearApi({ fetch = (...args) => globalThis.fetch(...args), almac
     return datos
   }
 
+  async function pedirDisponibilidad(repartidorId, cuerpo) {
+    const { disponibleHasta } = await pedir(repartidorId, '/disponibilidad', cuerpo)
+    if (disponibleHasta !== null && typeof disponibleHasta !== 'string') throw new ErrorApi('SERVIDOR', 'Respuesta inesperada del servidor')
+    return { disponibleHasta }
+  }
+
   return {
+    obtenerDisponibilidad: (repartidorId) => pedirDisponibilidad(repartidorId),
+    cambiarDisponibilidad: (repartidorId, disponible) => pedirDisponibilidad(repartidorId, { disponible }),
+    guardarTokenPush: async (repartidorId, token) => void (await pedir(repartidorId, '/push', { token })),
     async obtenerPedidos(repartidorId) {
       const datos = await pedir(repartidorId, '/pedidos')
       if (!Array.isArray(datos.pedidos)) throw new ErrorApi('SERVIDOR', 'Respuesta inesperada del servidor')
@@ -105,9 +114,32 @@ export function crearApi({ fetch = (...args) => globalThis.fetch(...args), almac
       }
       return datos
     },
+    async obtenerCuenta(repartidorId) {
+      const datos = await pedir(repartidorId, '/cuenta')
+      if (!Number.isSafeInteger(datos.pendienteCentavos) || !Array.isArray(datos.pagos) || !Array.isArray(datos.cancelaciones)) {
+        throw new ErrorApi('SERVIDOR', 'Respuesta inesperada del servidor')
+      }
+      return datos
+    },
     obtenerPerfil: async (repartidorId) => (await pedir(repartidorId, '/perfil')).perfil,
     guardarPerfil: async (repartidorId, datos) => (await pedir(repartidorId, '/perfil', datos, ESPERA_FOTOS_MS)).perfil,
     obtenerFoto: async (repartidorId, tipo) => (await pedir(repartidorId, `/perfil/fotos/${tipo}`, undefined, ESPERA_FOTOS_MS)).imagen,
+    async obtenerReportes(repartidorId) {
+      const datos = await pedir(repartidorId, '/soporte')
+      if (!Array.isArray(datos.reportes)) throw new ErrorApi('SERVIDOR', 'Respuesta inesperada del servidor')
+      return datos.reportes
+    },
+    enviarReporte: async (repartidorId, reporte) => (await pedir(repartidorId, '/soporte', reporte)).reporte,
+    /** Punto del GPS mientras lleva un pedido. compartir:false si el servidor no lo acepta (no lleva ninguno). */
+    async enviarUbicacion(repartidorId, punto) {
+      try {
+        await pedir(repartidorId, '/ubicacion', punto)
+        return { compartir: true }
+      } catch (e) {
+        if (e instanceof ErrorApi && e.tipo === 'PETICION') return { compartir: false }
+        throw e
+      }
+    },
     async enviarCambios(repartidorId, cambios) {
       const datos = await pedir(repartidorId, '/sincronizar', { cambios })
       if (!Array.isArray(datos.resultados)) throw new ErrorApi('SERVIDOR', 'Respuesta inesperada del servidor')

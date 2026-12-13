@@ -14,6 +14,13 @@ export function formatoFechaHora(iso) {
   return FECHA_HORA.format(new Date(iso))
 }
 
+const HORA = new Intl.DateTimeFormat('es-MX', { hour: 'numeric', minute: '2-digit', hour12: true })
+
+/** Hora del teléfono a partir de una fecha ISO. */
+export function formatoHora(iso) {
+  return HORA.format(new Date(iso))
+}
+
 const FECHA = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
 
 /** '2027-03-01' → '1 de marzo de 2027' */

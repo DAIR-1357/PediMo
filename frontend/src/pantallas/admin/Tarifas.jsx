@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
 import { prepararTramos } from '../../admin/datos.js'
 import { centavosAPesos } from '../../admin/montos.js'
+import Aviso from '../../componentes/Aviso.jsx'
 import { formatoPesos } from '../../formato.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
 import { useAccion } from '../useAccion.js'
@@ -84,9 +85,9 @@ export default function Tarifas({ api }) {
         {(datos) => (
           <>
             {datos.tarifaMinimaCentavos !== null && (
-              <p className="aviso aviso-alerta">
+              <Aviso>
                 Tarifa mínima: <strong>{formatoPesos(datos.tarifaMinimaCentavos)}</strong>, en pesos enteros.
-              </p>
+              </Aviso>
             )}
             <p className="nota">Los cambios aplican a los pedidos nuevos. Los ya registrados conservan su tarifa.</p>
             {editando ? (

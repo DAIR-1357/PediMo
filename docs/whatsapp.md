@@ -1,6 +1,10 @@
-# Mensajes de WhatsApp al cliente
+# Mensajes de WhatsApp
+
+Pedimo envía dos tipos: los avisos de pedido al cliente y el código que comprueba el teléfono de quien quiere unirse.
 
 El cliente recibe dos mensajes de Pedimo: al registrarse su pedido y cuando un repartidor lo toma. El botón de cada uno abre una página con el pedido y la clave de entrega. El negocio no ve la clave.
+
+Solo en los pedidos que registra el negocio: ese cliente no tiene la app. Quien pide desde la app no recibe WhatsApp; recibe avisos push (backend/src/avisos/avisarCliente.js).
 
 La clave no va en el texto porque Meta solo acepta códigos de verificación en plantillas de autenticación, que no admiten datos del pedido.
 
@@ -10,8 +14,8 @@ Se elige con `PEDIMO_WHATSAPP` en `backend/.env`. Hay que reiniciar el servidor 
 
 | Modo | Qué hace |
 |---|---|
-| `apagado` (o sin definir) | El negocio ve la clave y se la dicta al cliente, como antes. |
-| `simulado` | Solo desarrollo. No envía nada: escribe el enlace del cliente en la consola del servidor. |
+| `apagado` (o sin definir) | El negocio ve la clave y se la dicta al cliente, como antes. Nadie puede registrarse: la pantalla dice que está cerrado. |
+| `simulado` | Solo desarrollo. No envía nada: escribe el enlace del cliente y los códigos en la consola del servidor. |
 | `meta` | Envía por WhatsApp. Cada mensaje tiene costo. |
 
 El modo se aplica a los pedidos nuevos. Los registrados en `apagado` conservan la clave a la vista del negocio.
@@ -24,7 +28,7 @@ Los nombres de los menús de Meta pueden cambiar.
 2. Crear una cuenta en business.facebook.com y una app con WhatsApp en developers.facebook.com.
 3. Probar primero con el número de prueba que da Meta, enviando a un teléfono propio.
 4. Registrar el número de Pedimo y una forma de pago.
-5. Crear las dos plantillas de abajo y esperar su aprobación.
+5. Crear las tres plantillas de abajo y esperar su aprobación.
 6. Crear un usuario del sistema con permiso `whatsapp_business_messaging` y generar un token sin vencimiento. El token temporal de la consola deja de servir en poco tiempo.
 7. Completar `backend/.env`:
    - `PEDIMO_WHATSAPP_TOKEN`: el token del paso 6.
@@ -37,7 +41,7 @@ Los nombres de los menús de Meta pueden cambiar.
 
 ## Plantillas
 
-Categoría: utilidad. Idioma: español (México), `es_MX`. El nombre y el orden de los datos deben ser exactamente estos; el código está en `backend/src/mensajes/textos.js`.
+Las de pedidos son de categoría utilidad y la del código, de autenticación. Idioma: español (México), `es_MX`. El nombre y el orden de los datos deben ser exactamente estos; el código está en `backend/src/mensajes/textos.js`.
 
 ### `pedido_registrado`
 
@@ -51,7 +55,7 @@ Ejemplos: Ana, Tacos Lupita, 125, "2 × Orden de tacos, 1 × Refresco", $150.00.
 
 Ejemplos: Juan Pérez, 125, Tacos Lupita.
 
-### Botón de las dos
+### Botón de las dos de pedidos
 
 - Tipo: visitar sitio web, con URL dinámica.
 - Texto: `Ver mi pedido`
@@ -59,7 +63,24 @@ Ejemplos: Juan Pérez, 125, Tacos Lupita.
 
 El texto evita la palabra "clave" para no parecer un código de verificación. Por confirmar al crearlas: que Meta acepte la categoría y el `#` de la URL. Si no acepta el `#`, hace falta una ruta que redirija.
 
-## Si el mensaje no llega
+### `codigo_verificacion`
+
+- Categoría: autenticación. El texto lo pone Meta; el único dato es el código.
+- Botón: copiar código.
+- Vencimiento: 10 minutos, si Meta lo pide.
+
+Por confirmar al crearla: qué requisitos pide Meta a la cuenta para usar plantillas de autenticación.
+
+## Código para crear la cuenta
+
+- Vence en 10 minutos y admite 5 intentos. Solo sirve el último enviado.
+- Se puede pedir uno por minuto y 5 al día por teléfono, y 100 al día en total. Los que fallan también cuentan. Los límites están en `backend/src/verificacion.js`.
+- El tope total cuida el costo y el límite diario de Meta, que se comparte con los avisos de pedidos.
+- Se envía al momento, sin la cola. Si Meta lo rechaza, la persona ve el error y la consola del servidor muestra la razón, sin el teléfono.
+- Si Meta lo acepta pero no lo entrega, Pedimo no se entera: la pantalla pide revisar el número y ofrece enviar otro.
+- Quien no tenga WhatsApp necesita un alta manual del administrador.
+
+## Si el mensaje de un pedido no llega
 
 1. El negocio abre el pedido y ve "No llegó". Confirma el número con el cliente.
 2. Si está mal, usa "Corregir teléfono". El cliente recibe una clave nueva, y la anterior y su enlace dejan de servir.

@@ -1,12 +1,16 @@
 // Qué entra en el corte de cada semana. Lo usan el administrador (para generarlo) y el restaurante (para ver el estimado).
 // Cada pedido entregado y cada reclamo aprobado toca a una sola semana: la suya o, si ya pasó el último corte, la siguiente.
 
-const { resumirPedidos, aplicarDescuentos } = require("./calculos/corte");
+const { resumirPedidos, aplicarDescuentos, sumarComidaTarjeta } = require("./calculos/corte");
 const { aCentavos } = require("./calculos/dinero");
 const { DIAS_PLAZO, sumarDias, lunesDe, lunesDelDia, semanaDeCobro } = require("./semana");
 const { fechaISO } = require("./entrada");
 
-const CAMPOS_PEDIDO = { id: true, dia: true, estado: true, montoComida: true, comisionRestaurante: true };
+const CAMPOS_PEDIDO = {
+  id: true, dia: true, estado: true, montoComida: true, comisionRestaurante: true, metodoPago: true, porResolver: true, causaCancelacion: true,
+};
+/** Los mismos que negocioCobra() en calculos/cancelacion.js. */
+const COBRABLES = { OR: [{ estado: "ENTREGADO" }, { porResolver: true }, { causaCancelacion: { not: null } }] };
 
 /** Pedido en el formato de calculos/corte.js. */
 function paraResumen(p) {
@@ -15,6 +19,9 @@ function paraResumen(p) {
     estado: p.estado,
     montoComidaCentavos: aCentavos(p.montoComida),
     comisionCentavos: aCentavos(p.comisionRestaurante),
+    pagadoConTarjeta: p.metodoPago === "TARJETA",
+    porResolver: p.porResolver,
+    causaCancelacion: p.causaCancelacion,
   };
 }
 
@@ -23,7 +30,7 @@ function montosGuardados(corte) {
   const descuentosCentavos = aCentavos(corte.descuentos);
   const saldoAnteriorCentavos = aCentavos(corte.saldoAnterior);
   return {
-    ...aplicarDescuentos(aCentavos(corte.comisionTotal), descuentosCentavos + saldoAnteriorCentavos),
+    ...aplicarDescuentos(aCentavos(corte.comisionTotal), descuentosCentavos + saldoAnteriorCentavos, aCentavos(corte.comidaTarjeta)),
     descuentosCentavos, // solo reclamos; el saldo va aparte
     saldoAnteriorCentavos,
   };
@@ -38,7 +45,7 @@ function montosGuardados(corte) {
 async function calcularSemana(cliente, restauranteId, lunes) {
   const ultimoCorte = await cliente.corte.findFirst({ where: { restauranteId }, orderBy: { periodoInicio: "desc" } });
   const pedidos = await cliente.pedido.findMany({
-    where: { restauranteId, estado: "ENTREGADO", corteId: null },
+    where: { restauranteId, corteId: null, ...COBRABLES },
     select: CAMPOS_PEDIDO,
     orderBy: { id: "asc" },
   });
@@ -62,14 +69,15 @@ async function calcularSemana(cliente, restauranteId, lunes) {
   const pedidosSemana = pedidos.filter((p) => semanaPedido(p) === semana);
   const reclamosSemana = reclamos.filter((r) => semanaReclamo(r) === semana);
   const descuentosCentavos = reclamosSemana.reduce((total, r) => total + aCentavos(r.montoDescontar), 0);
-  const { entregados } = resumirPedidos(pedidosSemana.map(paraResumen));
+  const resumibles = pedidosSemana.map(paraResumen);
+  const { entregados } = resumirPedidos(resumibles);
   return {
     ultimo,
     anteriorPendiente,
     pedidos: pedidosSemana,
     reclamos: reclamosSemana,
     montos: {
-      ...aplicarDescuentos(entregados.comisionCentavos, descuentosCentavos + saldoAnteriorCentavos),
+      ...aplicarDescuentos(entregados.comisionCentavos, descuentosCentavos + saldoAnteriorCentavos, sumarComidaTarjeta(resumibles)),
       descuentosCentavos,
       saldoAnteriorCentavos,
     },
@@ -88,7 +96,7 @@ async function consultarCorte(prisma, restauranteId, lunes) {
   });
   const calculo = corte ? null : await calcularSemana(prisma, restauranteId, lunes);
   const otros = await prisma.pedido.findMany({
-    where: { restauranteId, dia: { gte: lunes, lte: fin }, estado: { not: "ENTREGADO" } },
+    where: { restauranteId, dia: { gte: lunes, lte: fin }, NOT: COBRABLES },
     select: CAMPOS_PEDIDO,
   });
   const cobrados = corte ? corte.pedidos : calculo.pedidos;
@@ -108,4 +116,4 @@ async function consultarCorte(prisma, restauranteId, lunes) {
   };
 }
 
-module.exports = { paraResumen, consultarCorte };
+module.exports = { CAMPOS_PEDIDO, COBRABLES, paraResumen, consultarCorte };

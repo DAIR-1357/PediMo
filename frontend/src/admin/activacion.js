@@ -1,7 +1,6 @@
-// Mensajes que el administrador envía por WhatsApp: enlace de acceso y aviso de rechazo. Funciones puras.
+// Mensajes que el administrador envía por WhatsApp: enlace de acceso, y aviso de solicitud aprobada o rechazada. Funciones puras.
 
-/** Abre el chat con ese número y el mensaje ya escrito. telefono: 10 dígitos, de México. */
-const abrirChat = (telefono, mensaje) => `https://wa.me/52${telefono}?text=${encodeURIComponent(mensaje)}`
+import { abrirChat } from '../whatsapp.js'
 
 /** El token va después de #: el navegador no lo manda al servidor, así que no queda en sus registros. */
 export const enlaceActivacion = (token, { origin, pathname }) => `${origin}${pathname}#/activar/${token}`
@@ -13,11 +12,19 @@ export function enlaceWhatsApp({ nombre, telefono, token }, ubicacion) {
   return abrirChat(telefono, mensaje)
 }
 
-/** Aviso de solicitud rechazada, con el motivo y el enlace para enviar otra. */
+/** Aviso de solicitud aprobada. No lleva ningún acceso: entra con la contraseña que ya creó. */
+export function enlaceAprobada({ nombre, telefono }, { origin, pathname }) {
+  const mensaje =
+    `Hola, ${nombre}. Tu solicitud para unirte a Pedimo se aprobó.\n\n` +
+    `Entra con tu teléfono y la contraseña que creaste: ${origin}${pathname}`
+  return abrirChat(telefono, mensaje)
+}
+
+/** Aviso de solicitud rechazada, con el motivo y el enlace para corregirla. Sin cuenta, desde ahí mismo puede crearla. */
 export function enlaceRechazo({ nombre, telefono, motivo }, { origin, pathname }) {
   const mensaje =
     `Hola, ${nombre}. Revisamos tu solicitud para unirte a Pedimo y por ahora no podemos aprobarla.\n\n` +
     `Motivo: ${motivo.trim()}\n\n` +
-    `Si puedes corregirlo, envía otra solicitud aquí: ${origin}${pathname}#/solicitud`
+    `Si puedes corregirlo, entra con tu teléfono y envíala otra vez: ${origin}${pathname}#/solicitud`
   return abrirChat(telefono, mensaje)
 }

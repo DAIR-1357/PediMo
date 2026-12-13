@@ -44,6 +44,9 @@ export function crearApiAdmin(token, { alPerderAcceso = () => {}, fetch = (...ar
 
   return {
     obtenerPedidos: (dia) => pedir('GET', `/pedidos?dia=${encodeURIComponent(dia)}`),
+    /** De cualquier día: cancelados por resolver y pagos que falta devolver. */
+    obtenerPendientes: async () => (await pedir('GET', '/pedidos/pendientes')).pedidos,
+    resolverPedido: (id, causa, motivo) => pedir('POST', `/pedidos/${id}/resolver`, { causa, motivo }),
     desbloquearPedido: (id) => pedir('POST', `/pedidos/${id}/desbloquear`),
     verClave: async (id, motivo) => (await pedir('POST', `/pedidos/${id}/clave`, { motivo })).claveEntrega,
 
@@ -72,6 +75,9 @@ export function crearApiAdmin(token, { alPerderAcceso = () => {}, fetch = (...ar
     obtenerCuenta: (id) => pedir('GET', `/repartidores/${id}/cuenta`),
     registrarEntrega: (id, entrega) => pedir('POST', `/repartidores/${id}/entregas`, entrega),
 
+    registrarPagoRepartidor: (id, pago) => pedir('POST', `/repartidores/${id}/pagos`, pago),
+    obtenerPagosRepartidores: () => pedir('GET', '/pagos-repartidores'),
+
     obtenerCortes: async (semana) => (await pedir('GET', `/cortes?semana=${encodeURIComponent(semana)}`)).cortes,
     generarCorte: (restauranteId, semana) => pedir('POST', '/cortes', { restauranteId, semana }),
     pagarCorte: (id, comprobante) => pedir('POST', `/cortes/${id}/pagar`, { comprobante }),
@@ -81,7 +87,16 @@ export function crearApiAdmin(token, { alPerderAcceso = () => {}, fetch = (...ar
     aprobarReclamo: (id) => pedir('POST', `/reclamos/${id}/aprobar`),
     rechazarReclamo: (id, motivo) => pedir('POST', `/reclamos/${id}/rechazar`, { motivo }),
 
+    obtenerReportesSoporte: async (estado) => (await pedir('GET', `/soporte${estado ? `?estado=${estado}` : ''}`)).reportes,
+    resolverReporteSoporte: (id, respuesta) => pedir('POST', `/soporte/${id}/resolver`, { respuesta }),
+
     obtenerReporte: (desde, hasta) => pedir('GET', `/reportes?${new URLSearchParams({ desde, hasta })}`),
+
+    obtenerBloqueados: async () => (await pedir('GET', '/clientes/bloqueados')).clientes,
+    desbloquearCliente: (id, motivo) => pedir('POST', `/clientes/${id}/desbloquear`, { motivo }),
+
+    obtenerParametros: async () => (await pedir('GET', '/parametros')).parametros,
+    guardarParametros: (cambios) => pedir('PATCH', '/parametros', cambios),
 
     obtenerTarifas: () => pedir('GET', '/tarifas'),
     guardarTarifas: (tramos) => pedir('PUT', '/tarifas', { tramos }),

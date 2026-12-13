@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  accionesPermitidas, aCambioApi, construirVista, emparejarResultados, ErrorCambio, esperaReintentoMs, estadoEfectivo, pagoAlRestaurante, prepararCambio,
+  accionesPermitidas, aCambioApi, construirVista, emparejarResultados, ErrorCambio, esperaReintentoMs, estadoEfectivo, notaCancelar,
+  notaPago, pagoAlRestaurante, prepararCambio, puedeMarcarImpago,
 } from '../../src/repartidor/reglas.js'
 
 const pedido = { id: 1, estado: 'ASIGNADO', claveBloqueada: false }
@@ -41,6 +42,17 @@ test('prepararCambio: la clave solo se guarda al entregar', () => {
   assert.equal('claveEntrega' in prepararCambio(pedido, [], { a: 'CANCELADO', motivo: 'cerrado', claveEntrega: '1' }), false)
 })
 
+test('impago: solo en efectivo y ya recogido, aunque recogerlo siga en la cola', () => {
+  const datos = { a: 'CANCELADO', motivo: 'No quiso pagar', causa: 'IMPAGO' }
+  assert.throws(() => prepararCambio(pedido, [], datos), ErrorCambio)
+  const cambio = prepararCambio(pedido, [enCola('RECOGIDO')], datos)
+  assert.equal(cambio.causa, 'IMPAGO')
+  assert.equal(aCambioApi(cambio).causa, 'IMPAGO')
+  assert.equal('causa' in prepararCambio(pedido, [], { a: 'CANCELADO', motivo: 'Cerrado' }), false)
+  assert.equal(puedeMarcarImpago({ estado: 'RECOGIDO', metodoPago: 'TARJETA' }), false)
+  assert.equal(puedeMarcarImpago({ estado: 'RECOGIDO' }), true)
+})
+
 test('aCambioApi: solo los campos que espera el servidor', () => {
   const c = { orden: 7, repartidorId: 2, estado: 'PENDIENTE', idCambio: 'x', pedidoId: 1, a: 'ENTREGADO', claveEntrega: '0042', horaTelefono: 'h' }
   assert.deepEqual(JSON.parse(JSON.stringify(aCambioApi(c))), { idCambio: 'x', pedidoId: 1, a: 'ENTREGADO', claveEntrega: '0042', horaTelefono: 'h' })
@@ -74,9 +86,20 @@ test('accionesPermitidas: con la clave bloqueada avisa a la plataforma y no ofre
   })
 })
 
-test('pagoAlRestaurante: cero solo con pago anticipado; un pedido guardado sin el campo se paga completo', () => {
+test('pagoAlRestaurante: cero con pago anticipado o con tarjeta; un pedido guardado sin el campo se paga completo', () => {
   const conComida = { ...pedido, montoComidaCentavos: 30000 }
   assert.equal(pagoAlRestaurante(conComida), 30000)
   assert.equal(pagoAlRestaurante({ ...conComida, pagadoAnticipado: false }), 30000)
   assert.equal(pagoAlRestaurante({ ...conComida, pagadoAnticipado: true }), 0)
+  assert.equal(pagoAlRestaurante({ ...conComida, metodoPago: 'EFECTIVO', pagadoAnticipado: false }), 30000)
+  assert.equal(pagoAlRestaurante({ ...conComida, metodoPago: 'TARJETA', pagadoAnticipado: false }), 0)
+  assert.equal(notaPago(conComida), null)
+  assert.match(notaPago({ ...conComida, pagadoAnticipado: true }), /cobra solo el envío/)
+  assert.match(notaPago({ ...conComida, metodoPago: 'TARJETA' }), /no pagues al negocio ni cobres/)
+})
+
+test('notaCancelar: solo advierte con tarjeta y ya recogido', () => {
+  assert.match(notaCancelar({ metodoPago: 'TARJETA', estado: 'RECOGIDO' }), /Pedimo revisará/)
+  assert.equal(notaCancelar({ metodoPago: 'TARJETA', estado: 'ASIGNADO' }), null)
+  assert.equal(notaCancelar({ metodoPago: 'EFECTIVO', estado: 'RECOGIDO' }), null)
 })

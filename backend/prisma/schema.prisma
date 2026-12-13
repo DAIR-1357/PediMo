@@ -20,15 +20,46 @@ enum RolAcceso {
   REPARTIDOR
   RESTAURANTE
   ADMINISTRADOR
+  SOLICITANTE // Verificó su teléfono y todavía no se aprueba su solicitud
+  CLIENTE // Pide desde la app. Entra con telefonoCliente, aparte de los demás roles
 }
 
+// Los pedidos de la app pasan por PAGO_PENDIENTE (solo con tarjeta) y POR_CONFIRMAR antes de PENDIENTE.
+// Los del negocio nacen PENDIENTE, como siempre.
 enum EstadoPedido {
+  PAGO_PENDIENTE // Esperando que Mercado Pago confirme el pago
+  POR_CONFIRMAR // Esperando que el negocio lo acepte
+  RECHAZADO // El negocio lo rechazó o no respondió a tiempo
   PENDIENTE
   ASIGNADO
   RECOGIDO
   ENTREGADO
   CANCELADO
   DEVUELTO
+}
+
+enum OrigenPedido {
+  NEGOCIO // Lo registró el negocio
+  APP // Lo pidió el cliente desde la app
+}
+
+enum MetodoPago {
+  EFECTIVO // El repartidor paga la comida y cobra el total al entregar
+  TARJETA // Pagado en línea: el repartidor no paga la comida ni cobra
+}
+
+enum EstadoPago {
+  PENDIENTE // Se creó el cobro; el cliente no ha pagado
+  APROBADO
+  RECHAZADO
+  REEMBOLSADO
+}
+
+// Por qué no se entregó un pedido con tarjeta ya recogido. La decide el administrador (src/calculos/cancelacion.js).
+enum CausaCancelacion {
+  CLIENTE // No apareció o no recibió: no se le devuelve el pago
+  REPARTIDOR // Se le devuelve al cliente y el repartidor cubre los productos
+  SIN_RESPONSABLE // Accidente o causa sin aclarar: lo absorbe Pedimo
 }
 
 enum EstadoCorte {
@@ -86,27 +117,80 @@ enum EstadoMensaje {
   FALLIDO
 }
 
+enum CategoriaReporte {
+  PEDIDO
+  COBRO
+  CUENTA
+  APP
+  ACCIDENTE
+  OTRO
+}
+
+enum EstadoReporte {
+  ABIERTO
+  RESUELTO
+}
+
 // Cualquier negocio que haga envíos, no solo de comida. En las pantallas se llama "negocio".
 model Restaurante {
-  id                 Int            @id @default(autoincrement())
-  nombre             String
-  direccion          String
-  contacto           String
-  giro               String?
+  id                   Int              @id @default(autoincrement())
+  nombre               String
+  direccion            String
+  contacto             String
+  giro                 String?
   // Punto exacto en el mapa. Null en altas manuales y en las anteriores al mapa.
-  latitud            Decimal?       @db.Decimal(9, 6)
-  longitud           Decimal?       @db.Decimal(9, 6)
-  comisionPorcentaje Decimal        @default(10) @db.Decimal(5, 2)
-  estado             EstadoAlta     @default(ACTIVO)
-  fechaAlta          DateTime       @default(now())
-  productos          ProductoMenu[]
-  pedidos            Pedido[]
-  cortes             Corte[]
-  credencial         Credencial?
-  solicitud          Solicitud?
-  fotos              Foto[]
+  latitud              Decimal?         @db.Decimal(9, 6)
+  longitud             Decimal?         @db.Decimal(9, 6)
+  comisionPorcentaje   Decimal          @default(10) @db.Decimal(5, 2)
+  estado               EstadoAlta       @default(ACTIVO)
+  fechaAlta            DateTime         @default(now())
+  // App del cliente. Sin recibePedidosApp el negocio no aparece en el catálogo.
+  categoriaId          Int?
+  categoria            Categoria?       @relation(fields: [categoriaId], references: [id], onDelete: SetNull)
+  portadaId            String?          @db.Uuid
+  portada              Imagen?          @relation("PortadaNegocio", fields: [portadaId], references: [id], onDelete: SetNull)
+  logoId               String?          @db.Uuid
+  logo                 Imagen?          @relation("LogoNegocio", fields: [logoId], references: [id], onDelete: SetNull)
+  // Interruptor manual. Abierto de verdad = abierto y dentro del horario (src/horario.js).
+  abierto              Boolean          @default(false)
+  // {"0":[["08:00","16:00"]], ...} con 0 = domingo, en hora de México. Null: sin horario, manda el interruptor.
+  horario              Json?
+  recibePedidosApp     Boolean          @default(false)
+  tiempoPreparacionMin Int              @default(20)
+  productos            ProductoMenu[]
+  pedidos              Pedido[]
+  cortes               Corte[]
+  credencial           Credencial?
+  solicitud            Solicitud?
+  fotos                Foto[]
+  reportes             ReporteSoporte[]
 
   @@map("restaurantes")
+}
+
+// Giro que se muestra en el catálogo de la app (Comida, Farmacia, Tienda...). La administra el administrador.
+model Categoria {
+  id           Int           @id @default(autoincrement())
+  nombre       String        @unique
+  icono        String // Nombre de un icono del frontend
+  orden        Int           @default(0)
+  activa       Boolean       @default(true)
+  restaurantes Restaurante[]
+
+  @@map("categorias")
+}
+
+// Imagen pública del catálogo (portada, logo, producto). Sin cifrar: a diferencia de Foto, no es un documento personal.
+model Imagen {
+  id        String         @id @db.Uuid
+  contenido Bytes
+  tipoMime  String
+  creadaEn  DateTime       @default(now())
+  portadas  Restaurante[]  @relation("PortadaNegocio")
+  logos     Restaurante[]  @relation("LogoNegocio")
+  productos ProductoMenu[]
+
+  @@map("imagenes")
 }
 
 model ProductoMenu {
@@ -116,6 +200,12 @@ model ProductoMenu {
   nombre          String
   precio          Decimal          @db.Decimal(10, 2)
   activo          Boolean          @default(true)
+  descripcion     String?
+  // Agrupa el menú en la app ("Tacos", "Bebidas"). Null: "Menú".
+  seccion         String?
+  orden           Int              @default(0)
+  imagenId        String?          @db.Uuid
+  imagen          Imagen?          @relation(fields: [imagenId], references: [id], onDelete: SetNull)
   pedidoProductos PedidoProducto[]
 
   @@index([restauranteId])
@@ -144,12 +234,16 @@ model Repartidor {
   vehiculoColor    String?
   // Con él pendiente no ve ni toma pedidos. Se pone al aprobar su solicitud.
   perfilPendiente  Boolean              @default(false)
+  // Recibe pedidos nuevos hasta esta hora. Null o pasada: no disponible.
+  disponibleHasta  DateTime?
   pedidos          Pedido[]
   entregasEfectivo EntregaEfectivo[]
+  pagosRecibidos   PagoRepartidor[]
   cambios          CambioSincronizado[]
   credencial       Credencial?
   solicitud        Solicitud?
   fotos            Foto[]
+  reportes         ReporteSoporte[]
 
   @@map("repartidores")
 }
@@ -182,21 +276,60 @@ model Pedido {
   comisionRestaurante Decimal              @db.Decimal(10, 2)
   estado              EstadoPedido         @default(PENDIENTE)
   motivoCancelacion   String?
+  // Con tarjeta y cancelado después de recogido. El negocio lo cobra siempre; el pago del cliente espera a que el
+  // administrador elija la causa. Al elegirla, porResolver pasa a false. CHECK en la migración.
+  porResolver         Boolean              @default(false)
+  causaCancelacion    CausaCancelacion?
+  // El repartidor marcó al cancelar que el cliente no pagó. Solo en efectivo y ya recogido (CHECK en la migración).
+  impago              Boolean              @default(false)
   // Id generado por el restaurante al registrar: un doble toque o un reintento no duplica el pedido.
   idRegistro          String?              @unique
   pagadoAnticipado    Boolean              @default(false)
+  // App del cliente. Los pedidos del negocio quedan con origen NEGOCIO, EFECTIVO y sin cliente.
+  origen              OrigenPedido         @default(NEGOCIO)
+  metodoPago          MetodoPago           @default(EFECTIVO)
+  clienteId           Int?
+  cliente             Cliente?             @relation(fields: [clienteId], references: [id], onDelete: Restrict)
+  destinoLatitud      Decimal?             @db.Decimal(9, 6)
+  destinoLongitud     Decimal?             @db.Decimal(9, 6)
+  notas               String? // Del cliente para el negocio y el repartidor
+  aceptadoEn          DateTime?
+  listoEstimado       DateTime? // Cuándo dijo el negocio que estará listo
+  motivoRechazo       String?
   creadoEn            DateTime             @default(now())
   actualizadoEn       DateTime             @updatedAt
   productos           PedidoProducto[]
   reclamos            Reclamo[]
   cambios             CambioSincronizado[]
   mensajes            MensajeCliente[]
+  reportes            ReporteSoporte[]
+  pago                Pago?
 
   @@index([restauranteId, dia])
   @@index([repartidorId, dia])
   @@index([estado])
   @@index([corteId])
+  @@index([clienteId, creadoEn])
   @@map("pedidos")
+}
+
+// Cobro con tarjeta de un pedido de la app (src/pagos/). Uno por pedido.
+model Pago {
+  id                 Int        @id @default(autoincrement())
+  pedidoId           Int        @unique
+  pedido             Pedido     @relation(fields: [pedidoId], references: [id], onDelete: Restrict)
+  proveedor          String // "mercadopago" o "simulado"
+  idPreferencia      String     @unique // Del checkout del proveedor
+  idPago             String?    @unique // Del pago aprobado; con él se reembolsa
+  estado             EstadoPago @default(PENDIENTE)
+  monto              Decimal    @db.Decimal(10, 2) // Total cobrado: comida + envío
+  // Lo que cobra el proveedor. La absorbe Pedimo: se resta en el reporte de utilidad. Null hasta que se aprueba.
+  comisionProcesador Decimal?   @db.Decimal(10, 2)
+  creadoEn           DateTime   @default(now())
+  actualizadoEn      DateTime   @updatedAt
+
+  @@index([estado])
+  @@map("pagos")
 }
 
 // Aviso por WhatsApp al cliente (src/mensajes/). Se guarda junto con el pedido y lo envía la cola del servidor.
@@ -247,6 +380,7 @@ model PedidoProducto {
   producto       ProductoMenu @relation(fields: [productoId], references: [id])
   cantidad       Int
   precioUnitario Decimal      @db.Decimal(10, 2) // Precio al momento del pedido
+  notas          String? // "Sin cebolla"; solo en pedidos de la app
 
   @@index([pedidoId])
   @@map("pedido_productos")
@@ -267,6 +401,13 @@ model Parametros {
   comisionEnvioPorcentaje    Decimal   @default(10) @db.Decimal(5, 2)
   pagoMinimoRepartidor       Decimal   @default(15) @db.Decimal(10, 2)
   comisionRestauranteDefault Decimal   @default(10) @db.Decimal(5, 2)
+  // Multiplica la línea recta cuando no hay servicio de rutas, para aproximar las calles.
+  factorRuta                 Decimal   @default(1.30) @db.Decimal(3, 2)
+  // Minutos que tiene el negocio para aceptar un pedido de la app antes de que se rechace solo.
+  minutosRespuestaNegocio    Int       @default(10)
+  // Cliente nuevo de la app: hasta tener estos pedidos entregados, sus productos en efectivo no pasan del tope.
+  pedidosParaConfianza       Int       @default(2)
+  topeEfectivoNuevo          Decimal   @default(300) @db.Decimal(10, 2)
   vigenteDesde               DateTime  @default(now())
   vigenteHasta               DateTime?
 
@@ -285,6 +426,9 @@ model Corte {
   descuentos    Decimal     @default(0) @db.Decimal(10, 2)
   // Saldo a favor que venía del corte anterior. A pagar = comisionTotal - descuentos - saldoAnterior, mínimo 0.
   saldoAnterior Decimal     @default(0) @db.Decimal(10, 2)
+  // Comida de los pedidos pagados con tarjeta: Pedimo la cobró y se la debe al negocio. Si supera lo que el negocio
+  // debe, Pedimo le paga la diferencia (hasta este monto). Ver calculos/corte.js.
+  comidaTarjeta Decimal     @default(0) @db.Decimal(10, 2)
   fechaPago     DateTime?
   estado        EstadoCorte @default(PENDIENTE)
   pedidos       Pedido[]
@@ -324,6 +468,21 @@ model EntregaEfectivo {
   @@map("entregas_efectivo")
 }
 
+// Transferencia de Pedimo a un repartidor por lo que se le debe (envíos pagados con tarjeta).
+model PagoRepartidor {
+  id           Int        @id @default(autoincrement())
+  repartidorId Int
+  repartidor   Repartidor @relation(fields: [repartidorId], references: [id], onDelete: Restrict)
+  fecha        DateTime   @default(now())
+  monto        Decimal    @db.Decimal(10, 2)
+  comprobante  String // Folio de la transferencia o del recibo firmado
+  // Id generado por la pantalla del administrador: un reintento no cuenta el pago dos veces.
+  idRegistro   String     @unique
+
+  @@index([repartidorId, fecha])
+  @@map("pagos_repartidores")
+}
+
 model Auditoria {
   id            Int      @id @default(autoincrement())
   entidad       String
@@ -347,6 +506,11 @@ model Credencial {
   repartidor       Repartidor?  @relation(fields: [repartidorId], references: [id], onDelete: Restrict)
   restauranteId    Int?         @unique
   restaurante      Restaurante? @relation(fields: [restauranteId], references: [id], onDelete: Restrict)
+  clienteId        Int?         @unique
+  cliente          Cliente?     @relation(fields: [clienteId], references: [id], onDelete: Restrict)
+  // Teléfono de la cuenta de cliente: aparte de telefonoAcceso, para que el dueño de un negocio o un repartidor
+  // también pueda pedir con su mismo número. Solo en rol CLIENTE (CHECK en la migración).
+  telefonoCliente  String?      @unique
   // Con lo que entra, único entre todos los roles: 10 dígitos. Null: hay que enviarle un enlace de acceso.
   telefonoAcceso   String?      @unique
   secretoHash      String // scrypt con sal; la contraseña (o el PIN anterior) nunca se guarda
@@ -359,29 +523,93 @@ model Credencial {
   creadaEn         DateTime     @default(now())
   actualizadaEn    DateTime     @updatedAt
   sesiones         Sesion[]
+  solicitudes      Solicitud[]
 
   @@map("credenciales")
 }
 
+// Quien pide desde la app. Sus pedidos guardan además nombre, teléfono y dirección del momento, como los del negocio.
+model Cliente {
+  id                 Int                @id @default(autoincrement())
+  nombre             String
+  telefono           String // El de la cuenta, verificado por WhatsApp
+  estado             EstadoAlta         @default(ACTIVO)
+  // Lo pone el repartidor al cancelar porque no pagó (Pedido.impago). Con él no puede pedir hasta que el administrador lo quite.
+  bloqueadoPorImpago Boolean            @default(false)
+  creadoEn           DateTime           @default(now())
+  credencial         Credencial?
+  direcciones        DireccionCliente[]
+  pedidos            Pedido[]
+
+  @@map("clientes")
+}
+
+model DireccionCliente {
+  id             Int      @id @default(autoincrement())
+  clienteId      Int
+  cliente        Cliente  @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+  etiqueta       String // Casa, Trabajo...
+  direccion      String
+  referencias    String? // "Portón verde, junto a la tienda"
+  latitud        Decimal  @db.Decimal(9, 6)
+  longitud       Decimal  @db.Decimal(9, 6)
+  predeterminada Boolean  @default(false)
+  creadaEn       DateTime @default(now())
+
+  @@index([clienteId])
+  @@map("direcciones_cliente")
+}
+
+// Código enviado por WhatsApp para comprobar un teléfono. Una fila por envío: con ellas se cuentan los límites.
+// Solo sirve la última de cada teléfono. Se borran después de un día (src/limpieza.js).
+model VerificacionTelefono {
+  id            Int       @id @default(autoincrement())
+  telefono      String
+  codigoHash    String // scrypt con sal
+  intentos      Int       @default(0)
+  creadaEn      DateTime  @default(now())
+  venceEn       DateTime
+  // SHA-256 del token que permite crear la contraseña. Null: no se ha escrito el código, o ya se usó.
+  registroHash  String?   @unique
+  registroVence DateTime?
+
+  @@index([telefono, creadaEn])
+  @@index([creadaEn])
+  @@map("verificaciones_telefono")
+}
+
+// Desde dónde se inició la sesión. Lo declara el cliente: no prueba que sea la app.
+enum OrigenSesion {
+  WEB
+  APP
+}
+
 model Sesion {
-  id           Int        @id @default(autoincrement())
+  // Teléfono al que llegan los avisos de pedido nuevo. Se va con la sesión.
+  tokenPush    String?      @unique
+  id           Int          @id @default(autoincrement())
+  origen       OrigenSesion @default(WEB)
   credencialId Int
-  credencial   Credencial @relation(fields: [credencialId], references: [id], onDelete: Cascade)
-  tokenHash    String     @unique // SHA-256 del token; el token nunca se guarda
-  creadaEn     DateTime   @default(now())
+  credencial   Credencial   @relation(fields: [credencialId], references: [id], onDelete: Cascade)
+  tokenHash    String       @unique // SHA-256 del token; el token nunca se guarda
+  creadaEn     DateTime     @default(now())
   expiraEn     DateTime
 
   @@index([credencialId])
   @@map("sesiones")
 }
 
-// Petición pública para incorporarse. No da acceso: la cuenta se crea cuando el administrador la aprueba.
+// Petición para incorporarse, de quien ya tiene cuenta de solicitante. Al aprobarla, esa cuenta pasa a repartidor o negocio.
+// Corregir una rechazada crea otra fila: el historial se conserva.
 // No lleva la clave de elector: el administrador la captura al aprobar, con la foto de la INE a la vista.
 model Solicitud {
   id              Int             @id @default(autoincrement())
   tipo            TipoSolicitud
   nombre          String
-  telefono        String // 10 dígitos, con WhatsApp: ahí llega el enlace de acceso
+  telefono        String // El de la cuenta, verificado
+  // Quién la envió. Null en las anteriores a las cuentas: su teléfono no se verificó y no se pueden aprobar.
+  credencialId    Int?
+  credencial      Credencial?     @relation(fields: [credencialId], references: [id], onDelete: Restrict)
   direccion       String? // Solo restaurante
   contacto        String? // Solo restaurante: persona responsable
   giro            String? // Solo restaurante
@@ -408,6 +636,7 @@ model Solicitud {
   fotos           Foto[]
 
   @@index([estado, creadaEn])
+  @@index([credencialId])
   @@map("solicitudes")
 }
 
@@ -428,4 +657,30 @@ model Foto {
   @@index([repartidorId])
   @@index([restauranteId])
   @@map("fotos")
+}
+
+// Problema que un repartidor o un negocio reporta a soporte. No mueve dinero ni cambia pedidos: para eso está Reclamo.
+// Tiene un solo dueño (CHECK en la migración).
+model ReporteSoporte {
+  id            Int              @id @default(autoincrement())
+  // Id generado por la pantalla: un doble toque o un reintento no duplica el reporte.
+  idRegistro    String           @unique
+  categoria     CategoriaReporte
+  descripcion   String
+  estado        EstadoReporte    @default(ABIERTO)
+  respuesta     String? // La ve quien reportó. Null mientras está ABIERTO
+  creadoEn      DateTime         @default(now())
+  resueltoEn    DateTime?
+  repartidorId  Int?
+  repartidor    Repartidor?      @relation(fields: [repartidorId], references: [id], onDelete: Restrict)
+  restauranteId Int?
+  restaurante   Restaurante?     @relation(fields: [restauranteId], references: [id], onDelete: Restrict)
+  pedidoId      Int?
+  pedido        Pedido?          @relation(fields: [pedidoId], references: [id], onDelete: Restrict)
+
+  @@index([repartidorId])
+  @@index([restauranteId])
+  @@index([pedidoId])
+  @@index([estado])
+  @@map("reportes_soporte")
 }

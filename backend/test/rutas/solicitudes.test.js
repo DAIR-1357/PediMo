@@ -1,9 +1,13 @@
-// Solicitudes de incorporación: envío público y revisión del administrador, sobre pedimo_test.
+// Solicitudes de incorporación: envío del solicitante, revisión del administrador y corrección, sobre pedimo_test.
+// Cómo se crea la cuenta se prueba en registro.test.js.
 
 const { test, describe, before, beforeEach, after } = require("node:test");
 const assert = require("node:assert/strict");
 const { crearApp } = require("../../src/app");
+const { limpiar } = require("../../src/limpieza");
 const { MAX_PENDIENTES } = require("../../src/rutas/solicitudes");
+const { hashSecreto } = require("../../src/secretos");
+const { generarToken, resumirToken } = require("../../src/sesiones");
 const { sembrar } = require("../../prisma/seed");
 const { crearClientePrueba, verificarBase, limpiarTablas, autorizar, crearPedidoEjemplo } = require("../ayudantes/baseDatos");
 
@@ -22,8 +26,10 @@ describe("solicitudes", () => {
   let servidor;
   let base;
   let reloj = HOY;
+  let secretoHash;
 
   before(async () => {
+    secretoHash = await hashSecreto(CLAVE);
     prisma = crearClientePrueba();
     await verificarBase(prisma);
     await sembrar(prisma); // comisión general
@@ -52,7 +58,22 @@ describe("solicitudes", () => {
     const texto = await r.text();
     return { status: r.status, texto, datos: JSON.parse(texto) };
   }
-  const enviar = (cuerpo) => llamar("POST", "/solicitudes", cuerpo);
+  /** Encabezado con una sesión nueva del solicitante de ese teléfono. Crea su cuenta si no la tiene. */
+  async function comoSolicitante(telefonoAcceso = TELEFONO) {
+    const { id: credencialId } = await prisma.credencial.upsert({
+      where: { telefonoAcceso },
+      create: { rol: "SOLICITANTE", telefonoAcceso, secretoHash },
+      update: {},
+    });
+    const token = generarToken();
+    await prisma.sesion.create({ data: { credencialId, tokenHash: resumirToken(token), expiraEn: new Date("2100-01-01") } });
+    return { Authorization: `Bearer ${token}` };
+  }
+  /** Envía con la cuenta del teléfono que trae el ejemplo. */
+  const enviar = async (cuerpo) =>
+    llamar("POST", "/solicitudes", cuerpo, await comoSolicitante(cuerpo?.telefono?.replace(/ /g, "")));
+  const mia = async (telefono) => (await llamar("GET", "/solicitudes/mia", undefined, await comoSolicitante(telefono))).datos;
+  const entrar = async () => (await llamar("POST", "/sesion", { telefono: TELEFONO, secreto: CLAVE })).datos;
   const admin = async (metodo, ruta, cuerpo) => llamar(metodo, `/admin${ruta}`, cuerpo, await autorizar(prisma, "ADMINISTRADOR"));
   const pendientes = async () => (await admin("GET", "/solicitudes")).datos.solicitudes;
   async function enviada(cuerpo) {
@@ -60,20 +81,25 @@ describe("solicitudes", () => {
     return (await pendientes())[0].id;
   }
 
-  test("enviar no crea ninguna cuenta; guarda solo los datos de su tipo", async () => {
-    assert.equal((await enviar({ ...DE_REPARTIDOR, ine: INE, direccion: "no va", estado: "APROBADA" })).status, 202);
+  test("enviar no da acceso de repartidor; guarda solo los datos de su tipo y el teléfono de la cuenta", async () => {
+    assert.equal((await llamar("POST", "/solicitudes", { ...DE_REPARTIDOR, telefono: "7470001111", ine: INE, direccion: "no va", estado: "APROBADA" }, await comoSolicitante())).status, 202);
     const [s] = await pendientes();
     assert.deepEqual(
       [s.tipo, s.nombre, s.telefono, s.direccion, s.contacto],
       ["REPARTIDOR", "Rosa", TELEFONO, null, null]
     );
     assert.deepEqual([await prisma.repartidor.count(), await prisma.credencial.count({ where: { rol: "REPARTIDOR" } })], [0, 0]);
-    assert.equal((await llamar("POST", "/sesion", { telefono: TELEFONO, secreto: CLAVE })).status, 401);
+    const { rol, token } = await entrar();
+    assert.equal(rol, "SOLICITANTE");
+    for (const ruta of ["/repartidor/pedidos", "/restaurante/perfil", "/admin/solicitudes"]) {
+      assert.equal((await llamar("GET", ruta, undefined, { Authorization: `Bearer ${token}` })).status, 403, ruta);
+    }
   });
 
   test("datos inválidos: 400 sin guardar", async () => {
     const malas = [
-      undefined, {}, { ...DE_REPARTIDOR, tipo: "ADMINISTRADOR" }, { ...DE_REPARTIDOR, nombre: " " }, { ...DE_REPARTIDOR, telefono: "123" },
+      undefined, {}, { ...DE_REPARTIDOR, tipo: "ADMINISTRADOR" }, { ...DE_REPARTIDOR, nombre: " " },
+      { ...DE_REPARTIDOR, fotosGuardadas: "x" }, { ...DE_REPARTIDOR, fotosGuardadas: ["x"] },
       { ...DE_RESTAURANTE, direccion: undefined }, { ...DE_RESTAURANTE, contacto: "" },
     ];
     for (const mala of malas) assert.equal((await enviar(mala)).status, 400, JSON.stringify(mala));
@@ -158,15 +184,14 @@ describe("solicitudes", () => {
     const alta = await admin("POST", `/solicitudes/${id}/aprobar`, { nombre: "Rosa", telefono: TELEFONO, ine: INE });
     assert.equal(alta.status, 201, alta.texto);
     assert.equal(await prisma.foto.count({ where: { repartidorId: alta.datos.id, solicitudId: null } }), 5);
-    const { token } = alta.datos.activacion;
-    await llamar("POST", "/sesion/activar", { token, contrasena: CLAVE });
-    const sesion = await llamar("POST", "/sesion", { telefono: TELEFONO, secreto: CLAVE });
-    const yo = (metodo, ruta, cuerpo) => llamar(metodo, `/repartidor${ruta}`, cuerpo, { Authorization: `Bearer ${sesion.datos.token}` });
+    const { token } = await entrar();
+    const yo = (metodo, ruta, cuerpo) => llamar(metodo, `/repartidor${ruta}`, cuerpo, { Authorization: `Bearer ${token}` });
 
     const { perfil } = (await yo("GET", "/perfil")).datos;
     assert.deepEqual([perfil.pendiente, perfil.tipoVehiculo, perfil.placas, perfil.fotos], [true, "MOTOCICLETA", "ABC12D", []]);
     assert.equal((await yo("GET", "/pedidos/disponibles")).status, 403);
     assert.equal((await yo("POST", `/pedidos/${pedido.id}/tomar`, {})).status, 403);
+    assert.equal((await yo("POST", "/disponibilidad", { disponible: true })).status, 403);
     assert.equal((await yo("GET", "/pedidos")).status, 200);
 
     const completo = { marca: "Italika", modelo: "FT150", color: "Rojo", fotos: fotos("ROSTRO", "VEHICULO") };
@@ -175,6 +200,7 @@ describe("solicitudes", () => {
     }
     assert.equal((await yo("GET", "/pedidos/disponibles")).status, 403);
     assert.equal((await yo("POST", "/perfil", completo)).datos.perfil.pendiente, false);
+    assert.equal((await yo("POST", "/disponibilidad", { disponible: true })).status, 200);
     assert.equal((await yo("POST", `/pedidos/${pedido.id}/tomar`, {})).status, 200);
 
     // Cambia solo el rostro: la foto de la moto se conserva y la anterior del rostro se borra.
@@ -201,9 +227,8 @@ describe("solicitudes", () => {
     const id = await enviada(enBicicleta({ placas: "ABC12D", licenciaVence: "2000-01-01" }));
     const [s] = await pendientes();
     assert.deepEqual([s.tipoVehiculo, s.placas, s.licenciaVence, s.licenciaVencida], ["BICICLETA", null, null, false]);
-    const { datos } = await admin("POST", `/solicitudes/${id}/aprobar`, { nombre: "Rosa", telefono: TELEFONO, ine: INE });
-    await llamar("POST", "/sesion/activar", { token: datos.activacion.token, contrasena: CLAVE });
-    const { token } = (await llamar("POST", "/sesion", { telefono: TELEFONO, secreto: CLAVE })).datos;
+    await admin("POST", `/solicitudes/${id}/aprobar`, { nombre: "Rosa", telefono: TELEFONO, ine: INE });
+    const { token } = await entrar();
     const r = await llamar("POST", "/repartidor/perfil", { color: "Azul", fotos: fotos("ROSTRO", "VEHICULO") }, { Authorization: `Bearer ${token}` });
     assert.deepEqual([r.status, r.datos.perfil.color, r.datos.perfil.marca], [200, "Azul", null]);
   });
@@ -216,8 +241,7 @@ describe("solicitudes", () => {
     const { restaurante } = (await admin("GET", `/restaurantes/${negocioId}/menu`)).datos;
     assert.deepEqual([restaurante.giro, restaurante.ubicacion, restaurante.fotos.length], ["Farmacia", { latitud: 17.561235, longitud: -99.3 }, 3]);
 
-    await llamar("POST", "/sesion/activar", { token: alta.datos.activacion.token, contrasena: CLAVE });
-    const { token } = (await llamar("POST", "/sesion", { telefono: TELEFONO, secreto: CLAVE })).datos;
+    const { token } = await entrar();
     const yo = (ruta) => llamar("GET", `/restaurante${ruta}`, undefined, { Authorization: `Bearer ${token}` });
     const { perfil } = (await yo("/perfil")).datos;
     assert.deepEqual([perfil.giro, perfil.fotos.map((f) => f.tipo)], ["Farmacia", ["NEGOCIO"]]);
@@ -232,9 +256,13 @@ describe("solicitudes", () => {
     assert.deepEqual((await prisma.foto.findMany()).map((f) => f.tipo), ["NEGOCIO"]);
   });
 
-  test("no se aprueba sin fotos de la INE ni con la licencia vencida durante la espera; la baja borra los documentos", async () => {
+  test("no se aprueba sin cuenta, sin fotos de la INE ni con la licencia vencida durante la espera; la baja borra los documentos", async () => {
     const datos = { nombre: "Rosa", telefono: TELEFONO, ine: INE };
     const vieja = await prisma.solicitud.create({ data: { tipo: "REPARTIDOR", nombre: "X", telefono: "7470009999" } });
+    assert.equal((await pendientes())[0].conCuenta, false);
+    assert.match((await admin("POST", `/solicitudes/${vieja.id}/aprobar`, datos)).datos.error, /sin verificar el teléfono/);
+    const { id: credencialId } = await prisma.credencial.create({ data: { rol: "SOLICITANTE", secretoHash } });
+    await prisma.solicitud.update({ where: { id: vieja.id }, data: { credencialId } });
     assert.match((await admin("POST", `/solicitudes/${vieja.id}/aprobar`, datos)).datos.error, /no trae fotos de la INE/);
     await prisma.solicitud.delete({ where: { id: vieja.id } });
 
@@ -249,17 +277,73 @@ describe("solicitudes", () => {
     assert.equal(await prisma.foto.count(), 0);
   });
 
-  test("una pendiente por teléfono y tipo; la respuesta no revela si ya hay solicitud o cuenta, pero el administrador sí lo ve", async () => {
+  test("una pendiente por cuenta: repetir el envío responde igual y no cambia la que está en revisión", async () => {
+    const yo = await comoSolicitante();
+    const aLaVez = await Promise.all([DE_REPARTIDOR, DE_REPARTIDOR, DE_RESTAURANTE].map((c) => llamar("POST", "/solicitudes", c, yo)));
+    assert.deepEqual(aLaVez.map((r) => r.status), [202, 202, 202]);
+    assert.equal((await pendientes()).length, 1);
+    assert.equal((await enviar({ ...DE_REPARTIDOR, nombre: "Otro nombre" })).status, 202);
+    assert.notEqual((await pendientes())[0].nombre, "Otro nombre");
+  });
+
+  test("sin sesión de solicitante no se envía ni se consulta", async () => {
     const { repartidor } = await crearPedidoEjemplo(prisma);
-    await prisma.credencial.create({ data: { rol: "REPARTIDOR", repartidorId: repartidor.id, telefonoAcceso: "7479998877", secretoHash: "x" } });
-    const respuestas = await Promise.all([DE_REPARTIDOR, DE_RESTAURANTE, DE_REPARTIDOR, { ...DE_REPARTIDOR, telefono: "7479998877" }].map(enviar));
-    assert.equal(new Set(respuestas.map((r) => `${r.status} ${r.texto}`)).size, 1);
-    assert.equal(respuestas[0].status, 202);
-    assert.deepEqual((await pendientes()).map((s) => [s.tipo, s.telefono, s.cuentaExistente].join()).sort(), [
-      `REPARTIDOR,${TELEFONO},`,
-      `REPARTIDOR,7479998877,repartidor número ${repartidor.id}`,
-      `RESTAURANTE,${TELEFONO},`,
-    ]);
+    for (const [metodo, ruta] of [["GET", "/solicitudes/mia"], ["POST", "/solicitudes"]]) {
+      assert.equal((await llamar(metodo, ruta)).status, 401);
+      assert.equal((await llamar(metodo, ruta, undefined, await autorizar(prisma, "REPARTIDOR", repartidor.id))).status, 403);
+    }
+  });
+
+  test("corregir una rechazada: ve el motivo, sus datos y qué fotos tiene; cambia solo lo necesario", async () => {
+    assert.deepEqual(await mia(), { ok: true, telefono: TELEFONO, solicitud: null });
+    const id = await enviada(enMotocicleta());
+    const revision = (await mia()).solicitud;
+    assert.deepEqual([revision.estado, revision.motivo, revision.fotos], ["PENDIENTE", null, []]);
+    await admin("POST", `/solicitudes/${id}/rechazar`, { motivo: "INE borrosa" });
+
+    const { solicitud } = await mia();
+    assert.deepEqual(
+      [solicitud.estado, solicitud.motivo, solicitud.nombre, solicitud.placas, solicitud.fechaNacimiento, solicitud.fotos.length],
+      ["RECHAZADA", "INE borrosa", "Rosa", "ABC12D", "1995-03-10", 5]
+    );
+    assert.ok(solicitud.fotos.every((f) => Object.keys(f).sort().join() === "id,tipo"));
+
+    const guardadas = solicitud.fotos.filter((f) => f.tipo !== "INE_FRENTE").map((f) => f.id);
+    const correccion = enMotocicleta({ fotos: [{ tipo: "INE_FRENTE", imagen: imagen("nítida") }], fotosGuardadas: guardadas });
+    assert.equal((await enviar({ ...correccion, fotos: [] })).status, 400); // falta el frente
+    assert.equal((await enviar({ ...correccion, fotosGuardadas: solicitud.fotos.map((f) => f.id) })).status, 400); // sobra uno
+    assert.equal((await enviar(correccion)).status, 202);
+    assert.equal((await enviar(correccion)).status, 202); // se perdió la respuesta y lo repite
+
+    const [nueva] = await pendientes();
+    assert.notEqual(nueva.id, id);
+    assert.deepEqual([nueva.fotos.length, await prisma.foto.count()], [5, 5]);
+    const abrir = async (tipo) => (await admin("GET", `/fotos/${nueva.fotos.find((f) => f.tipo === tipo).id}`)).datos.imagen;
+    assert.deepEqual([await abrir("INE_FRENTE"), await abrir("INE_REVERSO")], [imagen("nítida"), imagen("INE_REVERSO")]);
+  });
+
+  test("no se pueden usar las fotos de otra persona", async () => {
+    const id = await enviada(DE_REPARTIDOR);
+    await admin("POST", `/solicitudes/${id}/rechazar`, { motivo: "x" });
+    const ajenas = (await mia()).solicitud.fotos.map((f) => f.id);
+    assert.equal((await enviar({ ...DE_REPARTIDOR, telefono: "7479998877", fotos: [], fotosGuardadas: ajenas })).status, 409);
+    assert.equal(await prisma.foto.count({ where: { solicitudId: id } }), 2);
+  });
+
+  test("a los 30 días del rechazo las fotos ya no se usan y se borran; las pendientes no", async () => {
+    const id = await enviada(DE_REPARTIDOR);
+    await admin("POST", `/solicitudes/${id}/rechazar`, { motivo: "x" });
+    assert.equal((await enviar({ ...DE_RESTAURANTE, telefono: "7479998877" })).status, 202);
+    const fotosGuardadas = (await mia()).solicitud.fotos.map((f) => f.id);
+    const dia30 = HOY.getTime() + 30 * 24 * 60 * 60 * 1000;
+    await limpiar(prisma, new Date(dia30 - 1));
+    assert.equal(await prisma.foto.count(), 5);
+    reloj = new Date(dia30);
+    assert.deepEqual((await mia()).solicitud.fotos, []);
+    assert.equal((await enviar({ ...DE_REPARTIDOR, fotos: [], fotosGuardadas })).status, 409);
+    await limpiar(prisma, reloj);
+    assert.equal(await prisma.foto.count(), 3);
+    assert.equal((await mia()).solicitud.nombre, "Rosa"); // los datos escritos se conservan
   });
 
   test("con el tope de pendientes responde 429", async () => {
@@ -270,23 +354,23 @@ describe("solicitudes", () => {
     assert.equal(await prisma.solicitud.count(), MAX_PENDIENTES);
   });
 
-  test("aprobar repartidor y restaurante: crea la cuenta y un enlace con el que se entra", async () => {
+  test("aprobar repartidor y negocio: su misma cuenta cambia de rol, conserva la contraseña y debe volver a entrar", async () => {
     const casos = [
       [DE_REPARTIDOR, { nombre: "Rosa Díaz", telefono: TELEFONO, ine: INE }, "REPARTIDOR"],
       [{ ...DE_RESTAURANTE, telefono: "7471112244" }, { nombre: "Fonda Rosa", direccion: "Centro 8", contacto: "Rosa" }, "RESTAURANTE"],
     ];
     for (const [solicitud, alta, tipo] of casos) {
       const id = await enviada(solicitud);
+      const deAntes = await comoSolicitante(solicitud.telefono.replace(/ /g, ""));
       const r = await admin("POST", `/solicitudes/${id}/aprobar`, alta);
       assert.equal(r.status, 201, r.texto);
       assert.deepEqual([r.datos.tipo, r.datos.nombre], [tipo, alta.nombre]);
-      const { token, telefono } = r.datos.activacion;
-      assert.equal((await llamar("POST", "/sesion/activar", { token, contrasena: CLAVE })).status, 200);
-      const sesion = await llamar("POST", "/sesion", { telefono, secreto: CLAVE });
+      assert.equal((await llamar("GET", "/solicitudes/mia", undefined, deAntes)).status, 401);
+      const sesion = await llamar("POST", "/sesion", { telefono: r.datos.telefono, secreto: CLAVE });
       assert.deepEqual([sesion.status, sesion.datos.rol, sesion.datos.id], [200, tipo, r.datos.id]);
       assert.deepEqual(await pendientes(), []);
       const auditoria = JSON.stringify(await prisma.auditoria.findMany());
-      assert.ok(!auditoria.includes(token) && !auditoria.includes(INE) && !auditoria.includes(CLAVE));
+      assert.ok(!auditoria.includes(INE) && !auditoria.includes(CLAVE));
     }
     assert.equal((await prisma.restaurante.findFirst()).comisionPorcentaje.toFixed(2), "10.00"); // la general
   });
@@ -304,26 +388,27 @@ describe("solicitudes", () => {
   test("si la cuenta no se puede crear, la solicitud sigue pendiente y no queda nada a medias", async () => {
     const id = await enviada(DE_REPARTIDOR);
     assert.equal((await admin("POST", `/solicitudes/${id}/aprobar`, { nombre: "Rosa", telefono: TELEFONO })).status, 400); // falta la INE
-    // Mientras tanto, otra cuenta empezó a usar ese teléfono.
-    const { restaurante } = await crearPedidoEjemplo(prisma);
-    await prisma.credencial.create({ data: { rol: "RESTAURANTE", restauranteId: restaurante.id, telefonoAcceso: TELEFONO, secretoHash: "x" } });
+    const otro = { nombre: "Otro", telefono: "7470001111", ine: INE };
+    assert.equal((await admin("POST", "/repartidores", otro)).status, 201);
     const antes = await prisma.repartidor.count();
-    assert.equal((await admin("POST", `/solicitudes/${id}/aprobar`, { nombre: "Rosa", telefono: TELEFONO, ine: INE })).status, 409);
+    assert.equal((await admin("POST", `/solicitudes/${id}/aprobar`, { nombre: "Rosa", telefono: TELEFONO, ine: INE })).status, 409); // INE repetida
+    assert.equal((await entrar()).rol, "SOLICITANTE");
     assert.equal(await prisma.repartidor.count(), antes);
     assert.equal((await pendientes()).length, 1);
   });
 
-  test("rechazar pide motivo, no crea cuenta y permite volver a enviar", async () => {
+  test("rechazar pide motivo, conserva las fotos y permite volver a enviar", async () => {
     const id = await enviada(DE_RESTAURANTE);
     assert.equal((await admin("POST", `/solicitudes/${id}/rechazar`, {})).status, 400);
     assert.equal((await admin("POST", `/solicitudes/${id}/rechazar`, { motivo: "Fuera de zona" })).status, 200);
     assert.equal((await admin("POST", `/solicitudes/${id}/aprobar`, { nombre: "F", direccion: "C", contacto: "R" })).status, 409);
     assert.equal(await prisma.restaurante.count(), 0);
-    assert.equal(await prisma.foto.count(), 0); // rechazar borra las fotos
+    assert.equal(await prisma.foto.count(), 3);
     assert.notEqual(await enviada(DE_RESTAURANTE), id);
+    assert.equal(await prisma.foto.count(), 3); // mandó todas: las anteriores se borran
   });
 
-  test("rechazadas: una por teléfono y tipo, con el último motivo; sale al aprobarse la siguiente", async () => {
+  test("rechazadas: una por teléfono, con el último motivo; sale al aprobarse la siguiente", async () => {
     const rechazadas = async () => (await admin("GET", "/solicitudes/rechazadas")).datos.solicitudes;
     const rechazar = async (id, motivo) => assert.equal((await admin("POST", `/solicitudes/${id}/rechazar`, { motivo })).status, 200);
     const resumen = async () => (await rechazadas()).map((s) => [s.tipo, s.motivo, s.veces, s.otraPendiente, s.avisadaEn]);
@@ -343,12 +428,13 @@ describe("solicitudes", () => {
     await rechazar(segunda, "INE vencida"); // motivo nuevo, y de este todavía no se avisa
     assert.deepEqual(await resumen(), [["REPARTIDOR", "INE vencida", 2, false, null]]);
 
-    // El mismo teléfono como negocio va aparte.
+    // La misma cuenta puede corregir a negocio.
     reloj = new Date("2026-12-08T02:00:00Z");
     await rechazar(await enviada(DE_RESTAURANTE), "Fuera de zona");
+    assert.deepEqual(await resumen(), [["RESTAURANTE", "Fuera de zona", 3, false, null]]);
     const tercera = await enviada(DE_REPARTIDOR);
     assert.equal((await admin("POST", `/solicitudes/${tercera}/aprobar`, { nombre: "Rosa", telefono: TELEFONO, ine: INE })).status, 201);
-    assert.deepEqual(await resumen(), [["RESTAURANTE", "Fuera de zona", 1, false, null]]);
+    assert.deepEqual(await resumen(), []);
     assert.equal(await prisma.solicitud.count({ where: { estado: "RECHAZADA" } }), 3); // el historial se conserva
   });
 

@@ -1,18 +1,24 @@
 import { useCallback } from 'react'
-import { formatoPesos } from '../../formato.js'
-import { formatoDia, textoEstadoPedido } from '../../restaurante/textos.js'
+import Aviso from '../../componentes/Aviso.jsx'
+import Estado from '../../componentes/Estado.jsx'
+import Icono from '../../componentes/Icono.jsx'
+import { formatoHora, formatoPesos } from '../../formato.js'
+import { formatoDia, textoEstadoPedido, textoMetodoPago } from '../../restaurante/textos.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
 import FormularioMotivo from '../FormularioMotivo.jsx'
 import EstadoConsulta from './EstadoConsulta.jsx'
 import MensajeCliente from './MensajeCliente.jsx'
+import ResponderPedido from './ResponderPedido.jsx'
 
 const EN_CURSO = ['PENDIENTE', 'ASIGNADO', 'RECOGIDO']
 const CANCELABLES = ['PENDIENTE', 'ASIGNADO'] // el servidor lo vuelve a validar
 
-function Pedido({ pedido, alCancelar, mensaje }) {
+function Pedido({ pedido, alCancelar, mensaje, responder }) {
   const enCurso = EN_CURSO.includes(pedido.estado)
   const entregado = pedido.estado === 'ENTREGADO'
   const cancelable = CANCELABLES.includes(pedido.estado)
+  const deApp = pedido.origen === 'APP'
+  const conTarjeta = pedido.metodoPago === 'TARJETA'
   return (
     <>
       {enCurso && pedido.mensaje && <MensajeCliente estado={pedido.mensaje} telefono={pedido.clienteTelefono} {...mensaje} />}
@@ -27,18 +33,24 @@ function Pedido({ pedido, alCancelar, mensaje }) {
       <article className="tarjeta">
         <div className="fila">
           <h2>Pedido {pedido.id}</h2>
-          <span className="estado">{textoEstadoPedido(pedido.estado)}</span>
+          <Estado valor={pedido.estado}>{textoEstadoPedido(pedido.estado)}</Estado>
         </div>
-        {pedido.motivoCancelacion && <p>Motivo: {pedido.motivoCancelacion}</p>}
+        {(pedido.motivoRechazo ?? pedido.motivoCancelacion) && <p>Motivo: {pedido.motivoRechazo ?? pedido.motivoCancelacion}</p>}
         <p>{formatoDia(pedido.dia)}</p>
+        {deApp && <p>Pedido desde la app. Pago: {textoMetodoPago(pedido.metodoPago)}</p>}
+        {enCurso && pedido.listoEstimado && <p>Dijiste que estaría listo a las {formatoHora(pedido.listoEstimado)}</p>}
         <ul className="lista">
           {pedido.productos.map((p) => (
             <li key={p.productoId} className="fila">
-              <span>{p.cantidad} × {p.nombre}</span>
+              <span>
+                {p.cantidad} × {p.nombre}
+                {p.notas && <span className="nota nota-producto">{p.notas}</span>}
+              </span>
               <span>{formatoPesos(p.precioUnitarioCentavos)} c/u</span>
             </li>
           ))}
         </ul>
+        {pedido.notas && <p className="texto-libre"><strong>Notas:</strong> {pedido.notas}</p>}
         <div>
           <h3>Cliente</h3>
           <p>{pedido.clienteNombre}</p>
@@ -50,22 +62,26 @@ function Pedido({ pedido, alCancelar, mensaje }) {
           <dd>{formatoPesos(pedido.montoComidaCentavos)}</dd>
           <dt>Envío</dt>
           <dd>{formatoPesos(pedido.tarifaClienteCentavos)}</dd>
-          <dt>Total del cliente</dt>
-          <dd>{formatoPesos(pedido.totalClienteCentavos)}</dd>
-          {/* Un pedido cancelado o devuelto no genera comisión. */}
-          {(enCurso || entregado) && (
+          <dt className="monto-principal">Total del cliente</dt>
+          <dd className="monto-principal">{formatoPesos(pedido.totalClienteCentavos)}</dd>
+          {/* Un pedido cancelado no genera comisión, salvo que Pedimo lo pague igual. */}
+          {(enCurso || entregado || pedido.canceladoCobrado) && (
             <>
-              <dt>{entregado ? 'Tu comisión a Pedimo' : 'Tu comisión al entregarse'}</dt>
+              <dt>{entregado || pedido.canceladoCobrado ? 'Tu comisión a Pedimo' : 'Tu comisión al entregarse'}</dt>
               <dd>{formatoPesos(pedido.comisionRestauranteCentavos)}</dd>
             </>
           )}
         </dl>
       </article>
       {pedido.pagadoAnticipado && (cancelable || pedido.estado === 'CANCELADO') && (
-        <p className="aviso aviso-alerta" role="status">
+        <Aviso role="status">
           {cancelable ? 'Si cancelas, la' : 'La'} transferencia debe devolverse fuera del sistema.
-        </p>
+        </Aviso>
       )}
+      {pedido.canceladoCobrado && <Aviso tipo="exito" role="status">El repartidor ya lo había recogido: Pedimo te lo paga en tu corte, menos tu comisión.</Aviso>}
+      {pedido.estado === 'POR_CONFIRMAR' && <ResponderPedido {...responder} />}
+      {conTarjeta && cancelable && <Aviso role="status">Si cancelas, se devuelve el pago al cliente.</Aviso>}
+      <a className="volver" href={`#/restaurante/soporte/${pedido.id}`}><Icono nombre="soporte" />Reportar un problema</a>
       {cancelable && (
         <FormularioMotivo
           textoAbrir="Cancelar pedido"
@@ -79,12 +95,24 @@ function Pedido({ pedido, alCancelar, mensaje }) {
 }
 
 export default function DetallePedido({ api, pedidoId }) {
-  const consulta = useConsulta(useCallback(() => api.obtenerPedido(pedidoId), [api, pedidoId]))
+  const consulta = useConsulta(useCallback(() => api.obtenerPedido(pedidoId), [api, pedidoId]), { enVivo: true })
 
   async function cancelar(motivo) {
     if (motivo.trim() === '') throw new Error('Escribe el motivo')
     await api.cancelarPedido(pedidoId, motivo)
     consulta.recargar()
+  }
+
+  const responder = {
+    aceptar: async (minutos) => {
+      await api.aceptarPedido(pedidoId, minutos)
+      consulta.recargar()
+    },
+    rechazar: async (motivo) => {
+      if (motivo.trim() === '') throw new Error('Escribe el motivo')
+      await api.rechazarPedido(pedidoId, motivo)
+      consulta.recargar()
+    },
   }
 
   const mensaje = {
@@ -101,9 +129,9 @@ export default function DetallePedido({ api, pedidoId }) {
 
   return (
     <>
-      <a className="volver" href="#/restaurante/pedidos">Volver a los pedidos</a>
+      <a className="volver" href="#/restaurante/pedidos"><Icono nombre="volver" />Volver a los pedidos</a>
       <EstadoConsulta consulta={consulta} />
-      {consulta.datos && <Pedido pedido={consulta.datos} alCancelar={cancelar} mensaje={mensaje} />}
+      {consulta.datos && <Pedido pedido={consulta.datos} alCancelar={cancelar} mensaje={mensaje} responder={responder} />}
     </>
   )
 }

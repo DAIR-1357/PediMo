@@ -19,11 +19,12 @@ describe("rutas /api/repartidor en pedimo_test", () => {
   let prisma;
   let servidor;
   let base;
+  let reloj; // fijo solo donde se prueba el paso del tiempo
 
   before(async () => {
     prisma = crearClientePrueba();
     await verificarBase(prisma);
-    servidor = crearApp(prisma).listen(0);
+    servidor = crearApp(prisma, { ahora: () => reloj ?? new Date() }).listen(0);
     await new Promise((r) => servidor.once("listening", r));
     base = `http://127.0.0.1:${servidor.address().port}/api/repartidor`;
   });
@@ -43,9 +44,10 @@ describe("rutas /api/repartidor en pedimo_test", () => {
       body: cuerpo !== undefined ? JSON.stringify(cuerpo) : undefined,
     });
 
-  /** Repartidor con `activos` pedidos ASIGNADO y `pendientes` pedidos PENDIENTE disponibles. */
+  /** Repartidor con `activos` pedidos ASIGNADO y `pendientes` pedidos PENDIENTE disponibles. Su capital alcanza para todos. */
   async function escenario({ activos = 0, pendientes = 0 } = {}) {
     const { restaurante, repartidor, pedido } = await crearPedidoEjemplo(prisma, { estado: "PENDIENTE" });
+    await prisma.repartidor.update({ where: { id: repartidor.id }, data: { capitalMaximo: "2000.00" } });
     const disponibles = [pedido];
     for (let i = 1; i < pendientes; i++) disponibles.push(await crearPedido(prisma, { restauranteId: restaurante.id }));
     const asignados = [];
@@ -60,7 +62,7 @@ describe("rutas /api/repartidor en pedimo_test", () => {
   test("401 sin sesión en todas las rutas; 403 si está suspendido", async () => {
     await limpiarTablas(prisma);
     const { repartidor } = await escenario();
-    const rutas = [["/pedidos"], ["/pedidos/disponibles"], [`/cierre?dia=${DIA}`], ["/pedidos/1/tomar", "POST"], ["/sincronizar", "POST"]];
+    const rutas = [["/pedidos"], ["/pedidos/disponibles"], [`/cierre?dia=${DIA}`], ["/pedidos/1/tomar", "POST"], ["/sincronizar", "POST"], ["/disponibilidad"], ["/disponibilidad", "POST"]];
     for (const [ruta, metodo] of rutas) {
       const r = await pedir(ruta, { metodo });
       assert.equal(r.status, 401, ruta);
@@ -166,7 +168,9 @@ describe("rutas /api/repartidor en pedimo_test", () => {
   test("tomar un pedido ya tomado: 409; inexistente: 404; id inválido: 400", async () => {
     await limpiarTablas(prisma);
     const { restaurante, repartidor, disponibles } = await escenario({ pendientes: 1 });
-    const otro = await prisma.repartidor.create({ data: { nombre: "Otro", telefono: "555-0009", ...leerIne("OTRO00000000000000") } });
+    const otro = await prisma.repartidor.create({
+      data: { nombre: "Otro", telefono: "555-0009", disponibleHasta: new Date("2100-01-01"), ...leerIne("OTRO00000000000000") },
+    });
     assert.equal((await pedir(`/pedidos/${disponibles[0].id}/tomar`, { repartidorId: otro.id, metodo: "POST" })).status, 200);
     assert.equal((await pedir(`/pedidos/${disponibles[0].id}/tomar`, { repartidorId: repartidor.id, metodo: "POST" })).status, 409);
     assert.equal((await pedir(`/pedidos/999999/tomar`, { repartidorId: repartidor.id, metodo: "POST" })).status, 404);
@@ -257,6 +261,89 @@ describe("rutas /api/repartidor en pedimo_test", () => {
     const [resultado] = (await r.json()).resultados;
     assert.equal(resultado.resultado, "RECHAZADO");
     assert.deepEqual(resultado.pedido, { id: asignados[0].id, estado: "ASIGNADO" });
+  });
+
+  // --- Disponibilidad ---
+
+  const cambiarDisponible = (repartidorId, disponible) => pedir("/disponibilidad", { repartidorId, metodo: "POST", cuerpo: { disponible } });
+
+  test("disponibilidad: se activa 4 horas, se renueva, vence sola y se puede apagar", async (t) => {
+    t.after(() => (reloj = undefined));
+    await limpiarTablas(prisma);
+    const { repartidor } = await escenario({ pendientes: 1 });
+    const id = repartidor.id;
+    await prisma.repartidor.update({ where: { id }, data: { disponibleHasta: null } });
+    const hasta = async () => (await (await pedir("/disponibilidad", { repartidorId: id })).json()).disponibleHasta;
+    const verLista = async () => (await pedir("/pedidos/disponibles", { repartidorId: id })).status;
+
+    reloj = new Date("2026-12-08T01:00:00.000Z");
+    assert.deepEqual([await hasta(), await verLista()], [null, 403]);
+    const r = await cambiarDisponible(id, true);
+    assert.deepEqual([r.status, await r.json()], [200, { ok: true, disponibleHasta: "2026-12-08T05:00:00.000Z" }]);
+    assert.deepEqual([await hasta(), await verLista()], ["2026-12-08T05:00:00.000Z", 200]);
+
+    reloj = new Date("2026-12-08T02:00:00.000Z");
+    await cambiarDisponible(id, true);
+    reloj = new Date("2026-12-08T05:59:59.999Z");
+    assert.deepEqual([await hasta(), await verLista()], ["2026-12-08T06:00:00.000Z", 200]);
+    reloj = new Date("2026-12-08T06:00:00.000Z");
+    assert.deepEqual([await hasta(), await verLista()], [null, 403]);
+
+    await cambiarDisponible(id, true);
+    assert.equal(await verLista(), 200);
+    assert.equal((await (await cambiarDisponible(id, false)).json()).disponibleHasta, null);
+    assert.deepEqual([await hasta(), await verLista()], [null, 403]);
+  });
+
+  test("disponibilidad: 400 si no es true o false, y no cambia nada", async () => {
+    await limpiarTablas(prisma);
+    const { repartidor } = await escenario();
+    for (const malo of [undefined, null, "false", 0]) assert.equal((await cambiarDisponible(repartidor.id, malo)).status, 400);
+    assert.equal((await pedir("/disponibilidad", { repartidorId: repartidor.id, metodo: "POST" })).status, 400);
+    const enBase = await prisma.repartidor.findUnique({ where: { id: repartidor.id } });
+    assert.deepEqual(enBase.disponibleHasta, repartidor.disponibleHasta);
+  });
+
+  test("no disponible: no toma pedidos, pero conserva y termina los que tiene", async () => {
+    await limpiarTablas(prisma);
+    const { repartidor, disponibles, asignados } = await escenario({ activos: 1, pendientes: 1 });
+    await cambiarDisponible(repartidor.id, false);
+
+    const r = await pedir(`/pedidos/${disponibles[0].id}/tomar`, { repartidorId: repartidor.id, metodo: "POST" });
+    assert.equal(r.status, 403);
+    assert.match((await r.json()).error, /Actívate/);
+    const libre = await prisma.pedido.findUnique({ where: { id: disponibles[0].id } });
+    assert.deepEqual([libre.estado, libre.repartidorId], ["PENDIENTE", null]);
+
+    const { pedidos } = await (await pedir("/pedidos", { repartidorId: repartidor.id })).json();
+    assert.deepEqual(pedidos.map((p) => p.id), [asignados[0].id]);
+    const pedidoId = asignados[0].id;
+    const cambios = [
+      { idCambio: "d-1", pedidoId, a: "RECOGIDO", horaTelefono: "2026-11-25T18:00:00.000Z" },
+      { idCambio: "d-2", pedidoId, a: "ENTREGADO", claveEntrega: CLAVE_PRUEBA, horaTelefono: "2026-11-25T18:10:00.000Z" },
+    ];
+    const { resultados } = await (await pedir("/sincronizar", { repartidorId: repartidor.id, metodo: "POST", cuerpo: { cambios } })).json();
+    assert.deepEqual(resultados.map((x) => x.resultado), ["APLICADO", "APLICADO"]);
+  });
+
+  test("el administrador ve quién está disponible; suspender y reactivar lo deja no disponible", async () => {
+    await limpiarTablas(prisma);
+    const { repartidor } = await escenario();
+    const admin = async (ruta, cuerpo) => {
+      const r = await fetch(base.replace(/repartidor$/, "admin") + ruta, {
+        method: cuerpo ? "POST" : "GET",
+        headers: { ...(await autorizar(prisma, "ADMINISTRADOR")), "Content-Type": "application/json" },
+        body: cuerpo && JSON.stringify(cuerpo),
+      });
+      assert.equal(r.status, 200);
+      return r.json();
+    };
+    const disponible = async () => (await admin("/repartidores")).repartidores[0].disponible;
+    assert.equal(await disponible(), true);
+    await admin(`/repartidores/${repartidor.id}/estado`, { estado: "SUSPENDIDO", motivo: "Prueba" });
+    assert.equal(await disponible(), false);
+    await admin(`/repartidores/${repartidor.id}/estado`, { estado: "ACTIVO", motivo: "Prueba" });
+    assert.equal(await disponible(), false);
   });
 
   // --- Clave de entrega ---

@@ -279,6 +279,8 @@ Reemplaza a "Generar PIN". Donde las notas anteriores dicen "Generar PIN", ahora
 
 ### Solicitudes de incorporación
 
+El envío público, el enlace al aprobar y el borrado de fotos al rechazar se reemplazaron: ver "Cuenta con teléfono verificado antes de la solicitud".
+
 - Formulario público `#/solicitud` (`POST /api/solicitudes`). No crea cuentas ni envía mensajes. Una pendiente por teléfono y tipo, y máximo 100 en total. La respuesta no revela si el teléfono ya tiene cuenta; el panel sí lo avisa, y esa solicitud no se puede aprobar.
 - En el panel, "Solicitudes": aprobar crea la cuenta y su enlace en una sola operación; rechazar pide un motivo. La INE la captura el administrador al aprobar.
 - Al rechazar, el panel ofrece enviar por WhatsApp el motivo y el enlace para mandar otra solicitud. Lo envía el administrador y Pedimo no puede saber si lo hizo: él lo confirma con "Ya lo envié" (queda en Auditoría y se puede desmarcar).
@@ -327,6 +329,35 @@ Al cerrar la sesión de un repartidor, los pedidos se borran del teléfono si la
 - El administrador puede ver la clave con un motivo, que queda en Auditoría (`CLAVE_CONSULTADA`).
 - El teléfono del cliente ahora debe tener 10 dígitos, en cualquier modo.
 
+## Soporte
+
+- Migración `20261207211644_reportes_soporte`: tabla `reportes_soporte`, con un solo dueño (repartidor o negocio) y pedido opcional. No mueve dinero ni cambia pedidos: los descuentos siguen en reclamos.
+- `GET` y `POST /soporte` en `/api/repartidor` y `/api/restaurante` (backend/src/rutas/soporte.js), y `GET /api/admin/soporte?estado=` y `POST /api/admin/soporte/:id/resolver`. Máximo 10 reportes abiertos por cuenta.
+- Pantallas `#/soporte`, `#/restaurante/soporte` (con `/<pedido>` desde un pedido) y `#/admin/soporte`. El repartidor puede reportar con el perfil incompleto.
+- WhatsApp y llamada también sin sesión: en la entrada, la solicitud y el enlace de acceso. El teléfono y el horario se definen al compilar (frontend/.env.example); sin teléfono no aparecen los botones.
+- No hay notificaciones: el administrador se entera al abrir el panel o si la persona toca "Avisar por WhatsApp".
+- Auditoría guarda que se resolvió, sin la descripción ni la respuesta.
+- Fuera de esta versión: reportes de clientes, fotos, chat y envío sin señal.
+
+## App de Android y web limitada
+
+- Frontend dentro de Capacitor 9 (frontend/android, `com.pedimo.app`), para los tres roles. Guía: docs/app-android.md.
+- Migración `20261207214713_origen_sesion`: `sesiones.origen` (WEB o APP). Las sesiones anteriores quedan como WEB.
+- Con `PEDIMO_SOLO_APP=si`, ver disponibles, tomar y activarse responden 403 a una sesión web. Terminar pedidos, el cierre, el perfil y soporte siguen en la web. Está apagado por defecto.
+- `GET /api/app`, sin sesión: si la web está limitada y la versión mínima de la app.
+- Los enlaces que el administrador envía desde la app usan `VITE_URL_WEB`: dentro de ella la página vive en `https://localhost`.
+- Probado en un emulador con Android 17: los tres roles, tomar un pedido, marcar sin señal, cerrar la app y sincronizar al volver, botón Atrás, llamadas, galería y cámara.
+- `npm audit` avisa de `tar`, que solo usa la herramienta de compilación de Capacitor. No va dentro de la app.
+- Fuera de esta versión: iPhone y Play Integrity.
+
+## Avisos de pedido nuevo
+
+- Firebase Cloud Messaging, sin librería en el servidor (backend/src/avisos/). Se configuran con `PEDIMO_FIREBASE_CLAVE`; sin ella no hay avisos. Guía: docs/app-android.md.
+- Migración `20261207233204_token_push`: `sesiones.tokenPush`, único. Se guarda con `POST /api/repartidor/push`, solo desde la app, y se borra al cerrar la sesión o cuando Firebase dice que ya no sirve.
+- El permiso se pide al activarse por primera vez. Antes de eso el teléfono no se registra en Firebase.
+- Se envían después de responder al negocio y no se reintentan. No llevan datos del cliente.
+- Probados con envíos reales en un emulador: con la app abierta, con la app cerrada, al tocar el aviso y después de cerrar sesión.
+
 ## INE con hash
 
 - `repartidores.ine` se reemplaza por `ineHash` (único, HMAC-SHA256 con `PEDIMO_CLAVE_INE`) e `ineUltimos4`. Migración `20261206234000_ine_hash`.
@@ -339,18 +370,96 @@ Al cerrar la sesión de un repartidor, los pedidos se borran del teléfono si la
 - Un teléfono perdido conserva los datos ya descargados (nombre, teléfono y dirección de los clientes de los pedidos activos, y los cambios por enviar con su clave de entrega). Generar un enlace de acceso nuevo le quita el acceso al servidor, pero no borra esos datos: siguen en el teléfono hasta cerrar la sesión ahí con la cola vacía o borrar los datos de la app.
 - Para reducirlo, el repartidor debe tener bloqueo de pantalla y cerrar sesión al terminar el turno, con señal y sin cambios por enviar.
 
+## Pedidos en tiempo real
+
+- `GET /api/{restaurante,repartidor,admin}/eventos` y `GET /api/cliente/pedidos/:token/eventos` dejan la respuesta abierta (SSE) y avisan cuando cambia un pedido. El aviso no lleva datos: la pantalla repite su consulta. Código: `tiempoReal.js` en backend/src y frontend/src.
+- Una ruta nueva que cambie un pedido debe llamar a `tiempoReal.avisarPedido` después de confirmar la transacción.
+- Solo funciona con la pantalla a la vista. Las conexiones viven en memoria: con más de un proceso de Node, los avisos no llegarían a todos.
+
+## Cuenta con teléfono verificado antes de la solicitud
+
+- Quien quiere unirse escribe su teléfono en `#/registro`, recibe un código por WhatsApp y crea su contraseña. Con esa cuenta, de rol `SOLICITANTE`, llena la solicitud en `#/solicitud` y ve cómo va.
+- Migración `20261208170654_cuenta_solicitante`: rol `SOLICITANTE`, `solicitudes.credencialId` y la tabla `verificaciones_telefono`.
+- `POST /api/registro/codigo`, `/verificar` y `/cuenta` (backend/src/verificacion.js). Límites y plantilla: docs/whatsapp.md. Con `PEDIMO_WHATSAPP` apagado el registro está cerrado; `GET /api/app` lo dice en `registroAbierto`.
+- Pedir el código responde igual si el teléfono ya tiene cuenta. Solo quien escribe el código correcto se entera.
+- `POST /api/solicitudes` y `GET /api/solicitudes/mia` piden sesión de solicitante. Una pendiente por cuenta; en revisión no se edita.
+- Al aprobar, la misma cuenta pasa a repartidor o negocio con su teléfono y contraseña, y se cierran sus sesiones: al volver a entrar ve sus pantallas. Ya no hace falta el enlace de acceso, que sigue para altas manuales y contraseñas olvidadas de cuentas aprobadas.
+- Al rechazar, la persona entra, ve el motivo y corrige sin capturar todo otra vez. Reenviar crea otra solicitud, y las fotos que no cambió pasan a ella. El servidor nunca le devuelve las imágenes, solo cuáles tiene.
+- Las fotos de una rechazada se borran a los 30 días (backend/src/limpieza.js, al arrancar y cada 6 horas). El aviso de privacidad ya lo dice.
+- Un solicitante que olvidó su contraseña repite el registro: crea otra y conserva su información.
+- Las solicitudes anteriores no tienen cuenta ni teléfono verificado: solo se pueden rechazar.
+- Al guardar un teléfono se rechazan los que empiezan con 0 o repiten un solo dígito. Para entrar no se revisa, por las cuentas que ya existan.
+- Límite: el administrador no puede dar de alta a mano, con el mismo teléfono, a quien ya se registró. Debe enviar su solicitud.
+
+## Seguimiento del pedido y ubicación del repartidor
+
+- El cliente ve etapas: esperando pago o confirmación, "En preparación · listo ~hh:mm" (hasta `listoEstimado`), buscando repartidor, en camino, "Ya casi llega" (≤ 300 m, `backend/src/calculos/llegada.js`) y entregado. Lógica en `frontend/src/etapas.js`; barra en `componentes/PasosPedido.jsx`.
+- El repartidor manda su ubicación (`POST /api/repartidor/ubicacion`) solo con un pedido RECOGIDO, cada 15 s, con la app abierta (`frontend/src/repartidor/ubicacion.js`). Sin RECOGIDO el servidor responde 409 y el teléfono espera 1 min.
+- Se guarda solo el último punto, en memoria (`backend/src/ubicaciones.js`): sin tabla ni historial. Vence a los 2 min y se borra al entregar o cancelar. Como `tiempoReal.js`, requiere un solo proceso de Node.
+- Mapa en vivo solo para el cliente con cuenta: `GET /api/cliente/cuenta/pedidos/:id/ubicacion` y `pantallas/SeguimientoPedido.jsx`. El enlace de WhatsApp se puede reenviar: solo recibe `porLlegar`, nunca coordenadas.
+- Aviso SSE `ubicacion` en el canal `pedido:<id>`; las pantallas del cliente vuelven a consultar.
+- Avisos push al cliente de la app (`backend/src/avisos/avisarCliente.js`): negocio aceptó o rechazó, repartidor asignado, en camino, ya casi llega (una vez por pedido) y entregado o cancelado. Sin datos personales: salen en la pantalla bloqueada.
+- WhatsApp al cliente: solo en los pedidos que registra el negocio. Ese cliente no tiene la app y por ahí recibe su clave de entrega. Los pedidos de la app nunca mandan WhatsApp.
+
+## Pantallas del cliente y tienda del negocio
+
+- Sin sesión, la app abre el catálogo (`#/c/inicio`). Repartidores, negocios y administrador entran por `#/entrar`. Con una sesión de trabajo guardada, `#/` abre lo suyo, como antes.
+- La cuenta de cliente es aparte aunque use el mismo teléfono: se guarda como `cliente` y sus pantallas viven en `#/c/…` (frontend/src/pantallas/cliente/). El servidor arma los enlaces `#/c/pedido/ID` y `#/c/pago-simulado/ID`.
+- El catálogo y el carrito sirven sin cuenta. El carrito es de un solo negocio y vive en el teléfono; el total siempre lo da `/cotizar`.
+- Si se pierde la respuesta al pedir, solo se puede repetir el mismo envío: lleva el mismo `idRegistro` y no se duplica.
+- Negocio: `#/restaurante/tienda` (aparecer en la app, abrir y cerrar, categoría, horario, portada y logo), fotos y secciones del menú, y aceptar o rechazar en el detalle del pedido. Para aparecer en la app necesita su ubicación, que marca el administrador.
+- Repartidor: en un pedido con tarjeta no paga ni cobra nada (`pagoAlRestaurante` en frontend/src/repartidor/reglas.js).
+- Pago con tarjeta (backend/src/pagos/index.js): un rechazo no cierra el cobro, el cliente puede intentar con otra tarjeta y volver a abrir el pago desde el pedido (`POST /api/cliente/cuenta/pedidos/ID/pago`). Si se cobra dos veces, se devuelve el segundo cobro.
+- Se devuelve el pago si cancela el cliente, el negocio o el repartidor, y si el negocio rechaza o no responde. Lo que no se pudo devolver se reintenta cada 10 minutos y al arrancar el servidor; el administrador lo ve en Pedidos.
+- Corte con tarjeta: el negocio y el administrador ven los productos que cobró Pedimo y quién le paga a quién. Reportes muestra la comisión del procesador.
+- Prueba de punta a punta con tres navegadores: frontend/test/integracion/cliente.integracion.test.js.
+- Fuera de esta versión: avisos push al cliente y al negocio, soporte con reportes del cliente y calificaciones.
+
+## Tarjeta: pago al repartidor y cancelaciones
+
+Decidido con David el 12 de diciembre de 2026.
+
+- Pago al repartidor: corte el domingo y pago a más tardar el martes, por transferencia. Se paga el neto: lo que Pedimo le debe por envíos con tarjeta menos la comisión de sus envíos en efectivo. El administrador también puede pagarle antes, sin pasar de lo que se le debe.
+- Los pagos se guardan en `pagos_repartidores` con su folio. El saldo nunca se guarda: se calcula con pedidos, entregas, pagos y descuentos (backend/src/cuentaRepartidor.js). El administrador ve a quién le debe en Cortes y paga desde la cuenta del repartidor; el repartidor lo ve en Cierre.
+- Pedido con tarjeta cancelado después de recogido: el negocio siempre lo cobra en su corte, menos su comisión. El pago del cliente queda retenido (`porResolver`) hasta que el administrador elige la causa en Pedidos, y ya no se puede cambiar:
+  - Cliente: no se le devuelve y el repartidor cobra su envío. Cuenta como venta.
+  - Repartidor: se le devuelve al cliente y al repartidor se le descuenta lo que Pedimo paga al negocio ($270 en el ejemplo de $300).
+  - Sin responsable: se le devuelve al cliente y lo absorbe Pedimo. Sale en Reportes como pérdida.
+- Si se cancela antes de recoger, la devolución sigue siendo automática. En efectivo no cambia nada.
+
+## Protección del efectivo (modelo de negocio, fase 1)
+
+Aprobado por David el 12 de diciembre de 2026. La comparación con Uber Eats, DiDi Food y Rappi está en docs/modelo-negocio.md.
+
+- Migración `impago_y_cliente_nuevo`: `pedidos.impago`, `parametros.pedidosParaConfianza` y `parametros.topeEfectivoNuevo`.
+- Impago: el repartidor toca "El cliente no pagó" en un pedido en efectivo ya recogido. Viaja en la cola como `causa: "IMPAGO"`; sin ese campo se cancela como antes. El pedido queda marcado y la cuenta, bloqueada. Solo alcanza a cuentas de la app: un pedido por teléfono se marca, pero no hay cuenta que bloquear.
+- El administrador desbloquea en `#/admin/clientes`, con motivo. El pedido conserva su marca.
+- Capital: al tomar se suman los productos en efectivo que ya lleva (`backend/src/calculos/capital.js`). Disponibles muestra el pedido sin dejar tomarlo, y no se le avisa de los que no le alcanzan. Con $500 no puede llevar dos pedidos de $300: se sube su capital en su ficha.
+- Si ningún repartidor activo tiene capital para un pedido, la app no lo acepta en efectivo. Los que registra el negocio sí se guardan y pueden quedarse sin repartidor.
+- Cliente nuevo: `/cotizar` responde `motivoSinEfectivo`, y al pedir se revisa otra vez con la fila del cliente bloqueada.
+- Reglas editables en `#/admin/reglas`, con historial. Volver a correr la semilla ya no borra lo que cambió el administrador.
+- Fases siguientes: cuota de servicio, propina y pedido mínimo (2), promociones (3) y mandados (4).
+
 ## Pendientes antes del piloto
 
-- WhatsApp al cliente: crear la cuenta de Meta, aprobar las plantillas y probar un envío real. Solo se ha probado simulado (docs/whatsapp.md).
+- **Antes de encender Mercado Pago:** que los repartidores acepten por escrito el descuento de productos por una falla suya, y que un abogado revise ese texto y el aviso de no devolución que ve el cliente al pagar con tarjeta. Mientras no esté, usar "Accidente o causa sin aclarar" en lugar de "Falla del repartidor".
+- Probar con una cuenta de prueba de Mercado Pago: pago, rechazo, otra tarjeta y devolución. Hasta ahora solo se ha probado simulado.
+
+- Tiempo real: en el hosting, usar un solo proceso de Node y comprobar que el proxy no retiene la respuesta ni corta conexiones con menos de 25 s de inactividad. Probarlo también en la app de Android.
+- Avisos: copiar la clave de Firebase al servidor publicado y probarlos en los teléfonos de los repartidores, sobre todo Xiaomi, Huawei y Oppo.
+- App de Android: publicar con HTTPS, crear y respaldar la llave de firma, y probar en un teléfono real (docs/app-android.md).
+- Soporte: definir el teléfono y el horario en `frontend/.env` y volver a compilar. Decidir cuánto tiempo se guardan los reportes.
+- WhatsApp: crear la cuenta de Meta, aprobar las tres plantillas y probar un envío real de cada una. Sin esto nadie puede registrarse. Solo se ha probado simulado (docs/whatsapp.md).
 - Decidir si la comida pagada por anticipado genera comisión del restaurante. Hoy la genera igual que las demás.
 - El pago anticipado solo se puede marcar por la API: la pantalla del restaurante no lo ofrece.
+- Seguimiento: enviar la ubicación con la pantalla apagada requiere un servicio en primer plano en Android (plugin de Capacitor); hoy solo con la app abierta.
 - Límite de intentos por IP en el inicio de sesión (`POST /api/sesion`). El bloqueo es por credencial: quien conozca el teléfono del administrador, o el teléfono o número de otra cuenta, puede impedir que entre con 5 fallos cada 15 minutos.
   - Decidir antes cómo se obtiene la IP detrás del proxy del hosting (`trust proxy` de Express). Sin configurarlo, todos comparten la IP del proxy y el límite los bloquearía juntos; si se confía de más en `X-Forwarded-For`, se puede falsificar para evadirlo.
-- El mismo límite por IP en `POST /api/solicitudes`: hoy alguien puede llenar el tope de 100 pendientes y nadie más podría enviar. Con fotos, ese tope ocupa hasta 250 MB.
+- El mismo límite por IP en `POST /api/registro/codigo`: hoy alguien puede gastar los 100 códigos del día, con su costo, y nadie más podría registrarse. Con cuentas verificadas también podría llenar el tope de 100 solicitudes pendientes. Con fotos, ese tope ocupa hasta 250 MB.
 - Aviso de privacidad (`#/privacidad`): es un borrador. Falta la revisión del abogado y el nombre, domicilio y contacto del responsable. No recibir documentos reales antes.
 - Decidir si se excluyen giros, como alcohol o medicamentos con receta. Hoy lo decide el administrador al aprobar.
 - Cambiar de bicicleta a motocicleta, o renovar la foto de la licencia o la póliza, no se puede desde la app.
-- Decidir cuánto tiempo se guardan las solicitudes rechazadas. Hoy no se borran: nombre, teléfono y motivo siguen a la vista en el panel.
+- Decidir cuánto tiempo se guardan las solicitudes rechazadas y las cuentas que nunca envían una. Hoy solo se borran las fotos: los datos escritos, el teléfono y el motivo se conservan.
 - Editar los porcentajes generales y el pago mínimo (documento, sección 5.3).
 - Probar en un teléfono real con HTTPS, que el service worker necesita. Incluye enviar un enlace de acceso por WhatsApp: con `localhost` no abre en otro teléfono.
 - Borrar los datos de prueba de `pedimo`: restaurante 1 y repartidor 2, con sus pedidos.

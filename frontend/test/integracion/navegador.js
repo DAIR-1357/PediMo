@@ -35,6 +35,8 @@ export async function abrirNavegador() {
   if (!ejecutable) throw new Error('No se encontró Edge ni Chrome. Indica la ruta en PEDIMO_NAVEGADOR.')
   const perfil = fs.mkdtempSync(path.join(os.tmpdir(), 'pedimo-navegador-'))
   const proceso = spawn(ejecutable, [
+    // Una página anterior congelada puede dejar a medias el borrado de IndexedDB entre un caso y otro.
+    '--disable-features=BackForwardCache',
     '--headless=new', '--no-first-run', '--disable-gpu', '--remote-debugging-port=0', `--user-data-dir=${perfil}`, 'about:blank',
   ], { stdio: 'ignore' })
   process.once('exit', () => proceso.kill())
@@ -53,12 +55,16 @@ export async function abrirNavegador() {
   }
 
   async function cerrar() {
-    if (proceso.exitCode === null) {
-      const salida = once(proceso, 'exit')
-      if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ id: ++consecutivo, method: 'Browser.close' }))
-      else proceso.kill()
-      await Promise.race([salida, pausa(5000).then(() => proceso.kill())])
+    // Edge puede seguir en otro proceso aunque el que se arrancó ya haya terminado: se cierra por su conexión.
+    const salida = proceso.exitCode === null ? once(proceso, 'exit') : null
+    if (ws?.readyState === WebSocket.OPEN) {
+      const cierre = once(ws, 'close')
+      ws.send(JSON.stringify({ id: ++consecutivo, method: 'Browser.close' }))
+      await Promise.race([cierre, pausa(5000)])
+    } else {
+      proceso.kill()
     }
+    if (salida) await Promise.race([salida, pausa(5000).then(() => proceso.kill())])
     fs.rmSync(perfil, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 })
   }
 
@@ -92,8 +98,8 @@ export async function abrirNavegador() {
   }
 
   /** Espera a que el texto visible cumpla la expresión (o deje de cumplirla, con esperado = false). */
-  async function esperarTexto(patron, esperado = true) {
-    const limite = Date.now() + ESPERA_MS
+  async function esperarTexto(patron, esperado = true, esperaMs = ESPERA_MS) {
+    const limite = Date.now() + esperaMs
     let texto = ''
     while (Date.now() < limite) {
       texto = await evaluar('() => document.body?.innerText ?? ""').catch(() => null)

@@ -1,6 +1,9 @@
 import { useCallback } from 'react'
 import { enlaceRechazo } from '../../admin/activacion.js'
+import Estado from '../../componentes/Estado.jsx'
+import Vacio from '../../componentes/Vacio.jsx'
 import { formatoFechaHora } from '../../formato.js'
+import { ubicacionWeb } from '../../plataforma.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
 import { useAccion } from '../useAccion.js'
 import Boton from './Boton.jsx'
@@ -14,7 +17,7 @@ function Rechazada({ solicitud: s, marcar }) {
     <section className="tarjeta" aria-label={`Solicitud rechazada de ${s.nombre}`}>
       <p className="fila">
         <strong>{s.nombre}</strong>
-        <span className="estado">{s.tipo === 'REPARTIDOR' ? 'Repartidor' : 'Negocio'}</span>
+        <Estado valor={s.tipo}>{s.tipo === 'REPARTIDOR' ? 'Repartidor' : 'Negocio'}</Estado>
       </p>
       <p>WhatsApp: {s.telefono}</p>
       <p>Motivo: {s.motivo}</p>
@@ -26,7 +29,7 @@ function Rechazada({ solicitud: s, marcar }) {
       </p>
       {/* El mensaje pide enviar otra solicitud: si ya la envió, no se ofrece. */}
       {s.otraPendiente ? <p className="aviso">Ya envió otra solicitud: está por revisar.</p> : (
-        <a className={avisada ? 'boton boton-secundario' : 'boton'} href={enlaceRechazo(s, window.location)} target="_blank" rel="noreferrer">
+        <a className={avisada ? 'boton boton-secundario' : 'boton'} href={enlaceRechazo(s, ubicacionWeb())} target="_blank" rel="noreferrer">
           {avisada ? 'Enviar otra vez por WhatsApp' : 'Enviar por WhatsApp'}
         </a>
       )}
@@ -54,7 +57,7 @@ export default function Rechazadas({ api, filtro }) {
       <ConConsulta consulta={consulta}>
         {(solicitudes) => (
           <>
-            {solicitudes.length === 0 && <p className="vacio">No hay solicitudes rechazadas.</p>}
+            {solicitudes.length === 0 && <Vacio icono="solicitudes">No hay solicitudes rechazadas.</Vacio>}
             <div className="rejilla">
               {solicitudes.map((s) => <Rechazada key={s.id} solicitud={s} marcar={marcar} />)}
             </div>

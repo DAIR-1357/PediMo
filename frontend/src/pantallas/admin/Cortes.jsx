@@ -1,6 +1,9 @@
 import { useCallback, useState } from 'react'
 import { estadoCorte, sumarDias } from '../../admin/datos.js'
 import { diaLocal } from '../../cierre.js'
+import Aviso from '../../componentes/Aviso.jsx'
+import Estado from '../../componentes/Estado.jsx'
+import Vacio from '../../componentes/Vacio.jsx'
 import { formatoFechaHora, formatoPesos } from '../../formato.js'
 import { contarPedidos, formatoDia, lunesDe } from '../../restaurante/textos.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
@@ -8,6 +11,7 @@ import Boton from './Boton.jsx'
 import ConConsulta from './ConConsulta.jsx'
 import Confirmacion from './Confirmacion.jsx'
 import FormularioDatos from './FormularioDatos.jsx'
+import PagosRepartidores from './PagosRepartidores.jsx'
 
 const CAMPOS_PAGO = [{ nombre: 'comprobante', etiqueta: 'Comprobante', ayuda: 'Folio de la transferencia o del recibo firmado' }]
 
@@ -16,7 +20,11 @@ function Pago({ corte, pagar }) {
   if (!abierto) return <Boton onClick={() => setAbierto(true)}>Registrar pago</Boton>
   return (
     <>
-      <p>Pago completo de {formatoPesos(corte.aPagarCentavos)}.</p>
+      <p>
+        {corte.pagoAlNegocioCentavos > 0
+          ? `Pedimo le paga ${formatoPesos(corte.pagoAlNegocioCentavos)} al negocio. Haz la transferencia antes de registrarla.`
+          : `Pago completo de ${formatoPesos(corte.aPagarCentavos)}.`}
+      </p>
       <FormularioDatos
         campos={CAMPOS_PAGO}
         textoGuardar="Confirmar pago"
@@ -28,15 +36,22 @@ function Pago({ corte, pagar }) {
 }
 
 function Corte({ corte: c, hoy, generar, pagar }) {
+  const recibe = c.pagoAlNegocioCentavos > 0
   return (
     <li className="tarjeta">
       <div className="fila">
         <h2>{c.restaurante.nombre}</h2>
-        <span className="estado">{estadoCorte(c, hoy)}</span>
+        <Estado valor={c.estado}>{estadoCorte(c, hoy)}</Estado>
       </div>
       <dl className="montos">
         <dt>Ventas entregadas ({contarPedidos(c.entregados.pedidos)})</dt>
         <dd>{formatoPesos(c.entregados.montoComidaCentavos)}</dd>
+        {c.canceladosCobrados > 0 && (
+          <>
+            <dt>De ellos, cancelados ya recogidos</dt>
+            <dd>{c.canceladosCobrados}</dd>
+          </>
+        )}
         <dt>Comisión</dt>
         <dd>{formatoPesos(c.comisionCentavos)}</dd>
         <dt>Descuentos por reclamos</dt>
@@ -47,10 +62,16 @@ function Corte({ corte: c, hoy, generar, pagar }) {
             <dd>{formatoPesos(c.saldoAnteriorCentavos)}</dd>
           </>
         )}
+        {c.comidaTarjetaCentavos > 0 && (
+          <>
+            <dt>Productos pagados con tarjeta (los cobró Pedimo)</dt>
+            <dd>{formatoPesos(c.comidaTarjetaCentavos)}</dd>
+          </>
+        )}
       </dl>
       <dl className="montos montos-cierre">
-        <dt>A pagar</dt>
-        <dd>{formatoPesos(c.aPagarCentavos)}</dd>
+        <dt>{recibe ? 'Pedimo paga al negocio' : 'A pagar'}</dt>
+        <dd>{formatoPesos(recibe ? c.pagoAlNegocioCentavos : c.aPagarCentavos)}</dd>
         {c.saldoAFavorCentavos > 0 && (
           <>
             <dt>Saldo a favor para el siguiente</dt>
@@ -68,11 +89,13 @@ function Corte({ corte: c, hoy, generar, pagar }) {
           <Pago corte={c} pagar={pagar} />
         </>
       )}
-      {c.razonNoGenerable && <p className="aviso aviso-alerta">{c.razonNoGenerable}</p>}
+      {c.razonNoGenerable && <Aviso>{c.razonNoGenerable}</Aviso>}
       {c.generable && (
         <Confirmacion
           textoAbrir="Generar corte"
-          pregunta={`Se guardará con ${formatoPesos(c.aPagarCentavos)} a pagar. Después no se puede cambiar.`}
+          pregunta={`Se guardará con ${
+            recibe ? `${formatoPesos(c.pagoAlNegocioCentavos)} que Pedimo paga al negocio` : `${formatoPesos(c.aPagarCentavos)} a pagar`
+          }. Después no se puede cambiar.`}
           textoConfirmar="Confirmar corte"
           alConfirmar={() => generar(c.restaurante.id)}
         />
@@ -108,7 +131,7 @@ export default function Cortes({ api }) {
       <ConConsulta consulta={consulta}>
         {(cortes) => (
           <>
-            {cortes.length === 0 && <p className="vacio">No hay cortes ni pedidos por cortar en esta semana.</p>}
+            {cortes.length === 0 && <Vacio icono="cortes">No hay cortes ni pedidos por cortar en esta semana.</Vacio>}
             <ul className="lista rejilla">
               {/* Con el estado en la key, los formularios se cierran cuando el cambio ya se ve. */}
               {cortes.map((c) => <Corte key={`${c.restaurante.id}-${c.estado}`} corte={c} hoy={hoy} generar={generar} pagar={pagar} />)}
@@ -116,6 +139,7 @@ export default function Cortes({ api }) {
           </>
         )}
       </ConConsulta>
+      <PagosRepartidores api={api} />
     </>
   )
 }

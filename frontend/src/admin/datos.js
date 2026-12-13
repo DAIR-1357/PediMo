@@ -47,6 +47,9 @@ export function prepararProducto(v) {
   return {
     nombre: obligatorio(v.nombre, 'Escribe el nombre del producto'),
     precioCentavos: pesosACentavos(v.precio, 'el precio'),
+    // Vacíos se mandan como null: así se borran.
+    ...(v.descripcion === undefined ? {} : { descripcion: v.descripcion.trim() || null }),
+    ...(v.seccion === undefined ? {} : { seccion: v.seccion.trim() || null }),
   }
 }
 
@@ -57,6 +60,35 @@ export function prepararTramos(filas) {
     tarifaClienteCentavos: pesosACentavos(pesos, `la tarifa del tramo ${i + 1}`),
   }))
 }
+
+function entero(texto, mensaje) {
+  const limpio = texto.trim()
+  if (!/^\d{1,3}$/.test(limpio)) throw new Error(mensaje)
+  return Number(limpio)
+}
+
+export function prepararParametros(v) {
+  return {
+    topeEfectivoNuevoCentavos: pesosACentavos(v.tope, 'el tope en efectivo'),
+    pedidosParaConfianza: entero(v.pedidos, 'Escribe cuántos pedidos, por ejemplo 2'),
+    minutosRespuestaNegocio: entero(v.minutos, 'Escribe los minutos, por ejemplo 10'),
+  }
+}
+
+export const camposParametros = (p) => [
+  {
+    nombre: 'tope', etiqueta: 'Tope en efectivo para clientes nuevos ($)', inicial: centavosAPesos(p.topeEfectivoNuevoCentavos), modo: 'decimal',
+    ayuda: 'Solo productos, sin envío. Con tarjeta no hay tope',
+  },
+  {
+    nombre: 'pedidos', etiqueta: 'Pedidos recibidos para dejar de ser nuevo', inicial: String(p.pedidosParaConfianza), modo: 'numeric',
+    ayuda: 'Con 0 no hay tope para nadie',
+  },
+  {
+    nombre: 'minutos', etiqueta: 'Minutos del negocio para aceptar', inicial: String(p.minutosRespuestaNegocio), modo: 'numeric',
+    ayuda: 'De 3 a 60. Si no responde, el pedido se rechaza solo',
+  },
+]
 
 /** Solo lo que cambió, para no registrar ediciones vacías. */
 export function soloCambios(actual, nuevo) {
@@ -131,6 +163,8 @@ export const prepararAcceso = (v) => obligatorio(v.telefonoAcceso, 'Escribe el t
 export const camposProducto = (p) => [
   { nombre: 'nombre', etiqueta: 'Producto', inicial: p?.nombre },
   { nombre: 'precio', etiqueta: 'Precio ($)', inicial: p && centavosAPesos(p.precioCentavos), modo: 'decimal' },
+  { nombre: 'descripcion', etiqueta: 'Descripción (opcional)', inicial: p?.descripcion ?? '', ayuda: 'La ven los clientes en la app' },
+  { nombre: 'seccion', etiqueta: 'Sección del menú (opcional)', inicial: p?.seccion ?? '', ayuda: 'Agrupa productos. Por ejemplo: Tacos, Bebidas' },
 ]
 
 export const CAMPOS_RECLAMO = [

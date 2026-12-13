@@ -15,6 +15,8 @@ function validarMonto(valor, nombre, idPedido, permitirNegativo = false) {
 /**
  * Suma por separado los montos de los pedidos entregados del día.
  * - efectivoAEntregarCentavos: suma de comisionEnvio (lo que el repartidor entrega a la plataforma).
+ *   En los pagados con tarjeta (pagadoConTarjeta) no cobró nada: Pedimo le debe su pago, que se resta.
+ *   Por eso puede quedar negativo: Pedimo le debe.
  * - gananciasCentavos: suma de pagoRepartidor.
  * - totalCobradoCentavos: suma de lo cobrado a los clientes.
  * Los tres totales nunca se suman entre sí.
@@ -42,7 +44,12 @@ function calcularCierreDia(pedidos) {
       );
     }
 
-    cierre.efectivoAEntregarCentavos += p.comisionEnvioCentavos;
+    if (p.pagadoConTarjeta === true) {
+      if (p.totalCobradoCentavos !== 0) throw new RangeError(`Pedido ${idPedido}: con tarjeta el repartidor no cobra nada`);
+      cierre.efectivoAEntregarCentavos -= p.pagoRepartidorCentavos;
+    } else {
+      cierre.efectivoAEntregarCentavos += p.comisionEnvioCentavos;
+    }
     cierre.gananciasCentavos += p.pagoRepartidorCentavos;
     cierre.totalCobradoCentavos += p.totalCobradoCentavos;
   });

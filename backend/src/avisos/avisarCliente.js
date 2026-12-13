@@ -1,0 +1,30 @@
+// Avisos push al cliente de la app mientras su pedido avanza. Los pedidos que registra el negocio no tienen cliente
+// con cuenta: a ese cliente le llega el WhatsApp con su clave (src/mensajes/), no estos avisos.
+
+const { avisarCuenta: avisarCuentaReal } = require("./avisarCuenta");
+
+// Salen en la pantalla bloqueada: sin datos personales ni montos.
+const TEXTOS = Object.freeze({
+  ASIGNADO: "Un repartidor va por tu pedido",
+  RECOGIDO: "Tu pedido va en camino",
+  POR_LLEGAR: "Tu pedido ya casi llega. Ten lista tu clave de entrega",
+  ENTREGADO: "Tu pedido fue entregado. ¡Gracias por pedir con Pedimo!",
+  CANCELADO: "Tu pedido se canceló. Abre la app para ver el motivo",
+});
+
+/**
+ * Nunca lanza, como avisarCuenta. No hace nada si el pedido no es de la app o el momento no tiene aviso.
+ * @param momento un estado de TEXTOS o "POR_LLEGAR"
+ */
+async function avisarCliente(prisma, enviar, pedido, momento, { ahora, avisarCuenta = avisarCuentaReal, registrarError = console.error } = {}) {
+  const texto = TEXTOS[momento];
+  if (!enviar || !texto || !pedido.clienteId) return;
+  try {
+    const nombre = pedido.restaurante?.nombre ?? (await prisma.restaurante.findUnique({ where: { id: pedido.restauranteId }, select: { nombre: true } }))?.nombre;
+    await avisarCuenta(prisma, enviar, { clienteId: pedido.clienteId }, { titulo: `Tu pedido de ${nombre ?? "Pedimo"}`, texto }, { ahora, registrarError });
+  } catch (error) {
+    registrarError(`Aviso al cliente: ${error.name}`);
+  }
+}
+
+module.exports = { avisarCliente, TEXTOS_CLIENTE: TEXTOS };

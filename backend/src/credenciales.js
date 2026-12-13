@@ -11,7 +11,11 @@ const MAX_FALLOS = 5;
 const BLOQUEO_MS = 15 * 60 * 1000;
 const VIGENCIA_ENLACE_MS = 48 * 60 * 60 * 1000;
 
-const INCLUIR_DUENO = { repartidor: { select: { estado: true } }, restaurante: { select: { estado: true } } };
+const INCLUIR_DUENO = {
+  repartidor: { select: { estado: true } },
+  restaurante: { select: { estado: true } },
+  cliente: { select: { estado: true } },
+};
 
 const errorDatos = () => new ErrorEntrada("Los datos de acceso no son correctos", 401);
 
@@ -56,11 +60,12 @@ function reservarIntento(prisma, id, ahora) {
 }
 
 /**
- * @param dueno { telefonoAcceso } | { rol, repartidorId } | { rol, restauranteId }
- * @returns { token, expiraEn, rol, id }; id es null para el administrador.
+ * @param dueno { telefonoAcceso } | { telefonoCliente } | { rol, repartidorId } | { rol, restauranteId } | { rol, clienteId }
+ * @param origen "WEB" | "APP"
+ * @returns { token, expiraEn, rol, id }; id es null para el administrador y el de la credencial para un solicitante.
  * Lanza ErrorEntrada: 401 (mismo error para teléfono, id, secreto o bloqueo) o 403.
  */
-async function iniciarSesion(prisma, dueno, secreto, ahora) {
+async function iniciarSesion(prisma, dueno, secreto, ahora, origen = "WEB") {
   const encontrada = await prisma.credencial.findFirst({ where: dueno, select: { id: true } });
   const reservada = encontrada && (await reservarIntento(prisma, encontrada.id, ahora));
   if (!reservada) return rechazarSinComparar(secreto);
@@ -73,10 +78,11 @@ async function iniciarSesion(prisma, dueno, secreto, ahora) {
     // La contraseña pudo cambiar mientras se comparaba: la anterior ya no debe abrir sesión.
     if (credencial?.secretoHash !== secretoHash) throw errorDatos();
     await tx.credencial.update({ where: { id }, data: { intentosFallidos: 0, bloqueadaHasta: null } });
-    const persona = credencial.repartidor ?? credencial.restaurante;
+    const persona = credencial.repartidor ?? credencial.restaurante ?? credencial.cliente;
     if (persona && persona.estado !== "ACTIVO") return null;
-    const { rol, repartidorId, restauranteId } = credencial;
-    return { ...(await crearSesion(tx, credencial, ahora)), rol, id: repartidorId ?? restauranteId };
+    const { rol, repartidorId, restauranteId, clienteId } = credencial;
+    const duenoId = rol === "SOLICITANTE" ? id : (repartidorId ?? restauranteId ?? clienteId);
+    return { ...(await crearSesion(tx, credencial, ahora, origen)), rol, id: duenoId };
   }).then((sesion) => {
     // Fuera de la transacción, para que el reinicio de la cuenta sí se guarde.
     if (!sesion) throw new ErrorEntrada("Cuenta suspendida o dada de baja", 403);
@@ -93,6 +99,9 @@ function nombrarCuenta({ repartidorId, restauranteId }) {
 /** Lanza 409 si el teléfono ya abre otra cuenta, de cualquier rol. */
 async function rechazarTelefonoRepetido(tx, telefonoAcceso, { repartidorId = null, restauranteId = null }) {
   const otra = await tx.credencial.findUnique({ where: { telefonoAcceso } });
+  if (otra?.rol === "SOLICITANTE") {
+    throw new ErrorEntrada("Con ese teléfono alguien ya se registró para unirse. Pide que envíe su solicitud y apruébala ahí", 409);
+  }
   if (!otra || (otra.repartidorId === repartidorId && otra.restauranteId === restauranteId)) return;
   throw new ErrorEntrada(`Con ese teléfono ya entra el ${nombrarCuenta(otra)}`, 409);
 }
@@ -161,4 +170,4 @@ async function activar(prisma, token, contrasena, ahora) {
   });
 }
 
-module.exports = { iniciarSesion, activar, prepararActivacion, conTelefonoUnico, nombrarCuenta, rechazarTelefonoRepetido };
+module.exports = { iniciarSesion, activar, prepararActivacion, conTelefonoUnico, bloquearCredencial, rechazarTelefonoRepetido };

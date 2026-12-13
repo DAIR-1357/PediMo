@@ -29,6 +29,12 @@ export default function Reportes({ api }) {
             <dl className="montos">
               <dt>Pedidos entregados</dt>
               <dd>{r.pedidosEntregados}</dd>
+              {r.canceladosCobrados > 0 && (
+                <>
+                  <dt>No entregados por causa del cliente (cobrados)</dt>
+                  <dd>{r.canceladosCobrados}</dd>
+                </>
+              )}
               <dt>Ventas</dt>
               <dd>{formatoPesos(r.ventasCentavos)}</dd>
             </dl>
@@ -39,6 +45,18 @@ export default function Reportes({ api }) {
               <dd>{formatoPesos(r.comisionesEnvioCentavos)}</dd>
               <dt>Reclamos aprobados ({r.reclamosAprobados})</dt>
               <dd>{formatoPesos(-r.reclamosAprobadosCentavos)}</dd>
+              {r.perdidasCancelacionCentavos > 0 && (
+                <>
+                  <dt>Cancelaciones que absorbió Pedimo</dt>
+                  <dd>{formatoPesos(-r.perdidasCancelacionCentavos)}</dd>
+                </>
+              )}
+              {r.comisionesProcesadorCentavos > 0 && (
+                <>
+                  <dt>Comisión por cobros con tarjeta</dt>
+                  <dd>{formatoPesos(-r.comisionesProcesadorCentavos)}</dd>
+                </>
+              )}
             </dl>
             <dl className="montos montos-cierre">
               <dt>Utilidad</dt>

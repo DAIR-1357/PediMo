@@ -1,22 +1,27 @@
 import { useCallback, useState } from 'react'
+import { textoCausa } from '../../admin/cancelaciones.js'
 import { diaLocal } from '../../cierre.js'
+import Aviso from '../../componentes/Aviso.jsx'
+import Estado from '../../componentes/Estado.jsx'
+import Vacio from '../../componentes/Vacio.jsx'
 import { formatoPesos } from '../../formato.js'
-import { contarPedidos, textoEstadoPedido, textoMensaje } from '../../restaurante/textos.js'
+import { contarPedidos, textoEstadoPago, textoEstadoPedido, textoMensaje } from '../../restaurante/textos.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
 import ConConsulta from './ConConsulta.jsx'
 import Confirmacion from './Confirmacion.jsx'
 import NuevoReclamo from './NuevoReclamo.jsx'
+import ResolverCancelacion from './ResolverCancelacion.jsx'
 import VerClave from './VerClave.jsx'
 
 const EN_CURSO = ['PENDIENTE', 'ASIGNADO', 'RECOGIDO']
 const ESTADOS_RECLAMABLES = ['ENTREGADO', 'CANCELADO', 'DEVUELTO']
 
-function Pedido({ api, pedido: p, desbloquear }) {
+function Pedido({ api, pedido: p, desbloquear, resolver }) {
   return (
     <li className="tarjeta">
       <div className="fila">
         <h2>Pedido {p.id}</h2>
-        <span className="estado">{textoEstadoPedido(p.estado)}</span>
+        <Estado valor={p.estado}>{textoEstadoPedido(p.estado)}</Estado>
       </div>
       <div>
         <p><strong>{p.restaurante.nombre}</strong></p>
@@ -24,7 +29,16 @@ function Pedido({ api, pedido: p, desbloquear }) {
         <p>{p.clienteNombre}, {p.clienteTelefono}</p>
         <p>{p.clienteDireccion} ({p.distanciaKm} km)</p>
       </div>
-      {p.motivoCancelacion && <p className="nota">Motivo: {p.motivoCancelacion}</p>}
+      {(p.motivoRechazo ?? p.motivoCancelacion) && <p className="nota">Motivo: {p.motivoRechazo ?? p.motivoCancelacion}</p>}
+      {p.impago && <p><strong>El cliente no pagó</strong></p>}
+      {p.metodoPago === 'TARJETA' && <p>Tarjeta: {textoEstadoPago(p.estadoPago)}</p>}
+      {p.causaCancelacion && <p>No se entregó: {textoCausa(p.causaCancelacion).toLowerCase()}</p>}
+      {p.porResolver && <ResolverCancelacion pedido={p} resolver={(causa, motivo) => resolver(p.id, causa, motivo)} />}
+      {p.reembolsoPendiente && (
+        <Aviso tipo="error">
+          Falta devolverle el pago al cliente. Pedimo lo reintenta cada 10 minutos. Si sigue igual, devuélvelo desde tu cuenta de Mercado Pago.
+        </Aviso>
+      )}
       <dl className="montos">
         <dt>Productos</dt>
         <dd>{formatoPesos(p.montoComidaCentavos)}</dd>
@@ -35,7 +49,7 @@ function Pedido({ api, pedido: p, desbloquear }) {
       </dl>
       {p.claveBloqueada && (
         <>
-          <p className="aviso aviso-error">Clave bloqueada tras {p.intentosClave} intentos incorrectos.</p>
+          <Aviso tipo="error">Clave bloqueada tras {p.intentosClave} intentos incorrectos.</Aviso>
           {p.estado === 'RECOGIDO' && (
             <Confirmacion
               textoAbrir="Desbloquear clave"
@@ -60,9 +74,18 @@ function Pedido({ api, pedido: p, desbloquear }) {
 
 export default function PedidosAdmin({ api }) {
   const [dia, setDia] = useState(() => diaLocal(new Date()))
-  const consulta = useConsulta(useCallback(() => api.obtenerPedidos(dia), [api, dia]))
-  const { recargar } = consulta
+  const consulta = useConsulta(useCallback(() => api.obtenerPedidos(dia), [api, dia]), { enVivo: true })
+  // De cualquier día: no se deben perder de vista al cambiar la fecha.
+  const pendientes = useConsulta(api.obtenerPendientes, { enVivo: true })
+  const recargar = () => {
+    consulta.recargar()
+    pendientes.recargar()
+  }
 
+  async function resolver(id, causa, motivo) {
+    await api.resolverPedido(id, causa, motivo)
+    recargar()
+  }
   async function desbloquear(id) {
     await api.desbloquearPedido(id)
     recargar()
@@ -70,6 +93,18 @@ export default function PedidosAdmin({ api }) {
 
   return (
     <>
+      {(pendientes.datos?.length > 0 || pendientes.error) && (
+        <section className="contenido" aria-label="Necesitan tu atención">
+          <h2>Necesitan tu atención</h2>
+          <ConConsulta consulta={pendientes}>
+            {(pedidos) => (
+              <ul className="lista rejilla">
+                {pedidos.map((p) => <Pedido key={p.id} api={api} pedido={p} desbloquear={desbloquear} resolver={resolver} />)}
+              </ul>
+            )}
+          </ConConsulta>
+        </section>
+      )}
       <label htmlFor="dia-admin">Día</label>
       <input id="dia-admin" type="date" value={dia} onChange={(e) => e.target.value && setDia(e.target.value)} />
       <ConConsulta consulta={consulta}>
@@ -78,7 +113,7 @@ export default function PedidosAdmin({ api }) {
             {!consulta.error && (
               <button type="button" className="boton boton-secundario" onClick={recargar}>Actualizar lista</button>
             )}
-            {datos.pedidos.length === 0 && <p className="vacio">No hay pedidos de este día.</p>}
+            {datos.pedidos.length === 0 && <Vacio icono="pedidos">No hay pedidos de este día.</Vacio>}
             {datos.pedidos.length > 0 && (
               <>
                 <section className="tarjeta" aria-label="Resumen">
@@ -93,7 +128,10 @@ export default function PedidosAdmin({ api }) {
                   </dl>
                 </section>
                 <ul className="lista rejilla">
-                  {datos.pedidos.map((p) => <Pedido key={p.id} api={api} pedido={p} desbloquear={desbloquear} />)}
+                  {/* Los que necesitan atención ya están arriba, completos. */}
+                  {datos.pedidos.filter((p) => !p.porResolver && !p.reembolsoPendiente).map((p) => (
+                    <Pedido key={p.id} api={api} pedido={p} desbloquear={desbloquear} resolver={resolver} />
+                  ))}
                 </ul>
               </>
             )}

@@ -3,7 +3,9 @@
 import 'fake-indexeddb/auto'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { crearContrasena, entrarConTelefono, enviarSolicitud, renovar, salir } from '../src/acceso.js'
+import {
+  crearContrasena, crearCuenta, entrarComoCliente, entrarConTelefono, enviarSolicitud, obtenerSolicitud, pedirCodigo, renovar, salir, verificarCodigo,
+} from '../src/acceso.js'
 import { leerToken } from '../src/admin/sesion.js'
 import { crearAlmacen } from '../src/repartidor/almacen.js'
 import { crearApi } from '../src/repartidor/api.js'
@@ -23,6 +25,7 @@ test('entrarConTelefono: el rol lo dice el servidor, y cada sesión se guarda do
   const casos = [
     ['REPARTIDOR', 2, ' 048213 ', '048213'],
     ['RESTAURANTE', 3, '048213', '048213'],
+    ['SOLICITANTE', 9, 'mi clave nueva', 'mi clave nueva'],
     ['ADMINISTRADOR', null, ' una contraseña larga ', ' una contraseña larga '], // no se recorta
   ]
   for (const [rolServidor, id, escrito, enviado] of casos) {
@@ -249,10 +252,83 @@ test('crearContrasena: manda el token, recuerda el teléfono y no guarda la cont
   await assert.rejects(con(async () => { throw new TypeError('x') }), { tipo: 'RED', message: /prueba entrar/ })
 })
 
+test('registro: pide el código, lo verifica y crea la cuenta; solo quedan guardados la sesión y el teléfono', async () => {
+  const a = almacenamiento()
+  const llamadas = []
+  const con = (datos) => ({
+    almacenamiento: a,
+    fetch: async (url, o) => { llamadas.push([url, JSON.parse(o.body)]); return json({ ok: true, ...datos }) },
+  })
+  assert.equal(await pedirCodigo(' 7470000001 ', con()), '7470000001')
+  assert.deepEqual(await verificarCodigo('7470000001', '012345', con({ registro: 'reg', recuperada: false })), { registro: 'reg', recuperada: false })
+  await crearCuenta('reg', 'mi clave nueva', 'mi clave nueva', { ...con({ token: TOKEN, id: 9 }), app: true })
+  assert.deepEqual(llamadas, [
+    ['/api/registro/codigo', { telefono: '7470000001' }],
+    ['/api/registro/verificar', { telefono: '7470000001', codigo: '012345' }],
+    ['/api/registro/cuenta', { registro: 'reg', contrasena: 'mi clave nueva', origen: 'APP' }],
+  ])
+  assert.deepEqual(leerSesion('solicitante', a), { id: 9, token: TOKEN })
+  assert.equal(a.m.size, 2)
+
+  const nunca = { fetch: async () => assert.fail('no debe llamar al servidor') }
+  await assert.rejects(pedirCodigo(' ', nunca), /Escribe tu teléfono/)
+  await assert.rejects(verificarCodigo('7470000001', '', nunca), /Escribe el código/)
+  await assert.rejects(crearCuenta('reg', 'mi clave nueva', 'otra', nunca), /no coinciden/)
+  const cerrado = { fetch: async () => json({ ok: false, error: 'Por ahora el registro está cerrado' }, 503) }
+  await assert.rejects(pedirCodigo('7470000001', cerrado), { message: 'Por ahora el registro está cerrado' })
+})
+
+test('cliente: entra a su cuenta aparte, y una respuesta de otro rol no guarda nada', async () => {
+  const a = almacenamiento()
+  let cuerpo
+  const responder = (datos) => async (url, opciones) => {
+    cuerpo = JSON.parse(opciones.body)
+    return json({ ok: true, token: TOKEN, ...datos })
+  }
+  await entrarComoCliente(' 7471112233 ', ' clave ', { fetch: responder({ rol: 'CLIENTE', id: 5 }), app: false, almacenamiento: a })
+  assert.deepEqual(cuerpo, { telefono: '7471112233', secreto: ' clave ', como: 'cliente' })
+  assert.deepEqual(leerSesion('cliente', a), { id: 5, token: TOKEN })
+  assert.equal(leerSesion('repartidor', a), null)
+  assert.equal(leerUltimoTelefono(a), '7471112233')
+
+  const otro = almacenamiento()
+  await assert.rejects(entrarComoCliente('1', 'x', { fetch: responder({ rol: 'REPARTIDOR', id: 2 }), app: false, almacenamiento: otro }))
+  assert.equal(otro.m.size, 0)
+})
+
+test('cliente: el registro verifica para su cuenta y manda el nombre solo si es nueva', async () => {
+  const a = almacenamiento()
+  const llamadas = []
+  const fetch = async (url, opciones) => {
+    llamadas.push([url, JSON.parse(opciones.body)])
+    return json({ ok: true, registro: 'r1', recuperada: false, token: TOKEN, rol: 'CLIENTE', id: 5 })
+  }
+  await verificarCodigo('7471112233', '123456', { paraCliente: true, fetch })
+  await assert.rejects(crearCuenta('r1', 'mi clave nueva', 'mi clave nueva', { cliente: { nombre: ' ' }, fetch, almacenamiento: a }), /Escribe tu nombre/)
+  await crearCuenta('r1', 'mi clave nueva', 'mi clave nueva', { cliente: { nombre: ' Ana ' }, fetch, app: false, almacenamiento: a })
+  await crearCuenta('r1', 'mi clave nueva', 'mi clave nueva', { cliente: { nombre: undefined }, fetch, app: false, almacenamiento: a })
+  assert.deepEqual(llamadas, [
+    ['/api/registro/verificar', { telefono: '7471112233', codigo: '123456', para: 'cliente' }],
+    ['/api/registro/cliente', { registro: 'r1', contrasena: 'mi clave nueva', nombre: 'Ana' }],
+    ['/api/registro/cliente', { registro: 'r1', contrasena: 'mi clave nueva' }],
+  ])
+  assert.deepEqual(leerSesion('cliente', a), { id: 5, token: TOKEN })
+  assert.equal(leerSesion('solicitante', a), null)
+})
+
+test('obtenerSolicitud: usa la sesión, y un 401 de la API avisa que ya no sirve', async () => {
+  let llamada
+  const fetch = async (url, o) => { llamada = [o.method, url, o.headers.Authorization]; return json({ ok: true, telefono: '1', solicitud: null }) }
+  assert.deepEqual(await obtenerSolicitud(TOKEN, { fetch }), { telefono: '1', solicitud: null })
+  assert.deepEqual(llamada, ['GET', '/api/solicitudes/mia', `Bearer ${TOKEN}`])
+  await assert.rejects(obtenerSolicitud(TOKEN, { fetch: async () => json({ ok: false, error: 'x' }, 401) }), { tipo: 'ACCESO' })
+  await assert.rejects(obtenerSolicitud(TOKEN, { fetch: async () => new Response('portal', { status: 401 }) }), { tipo: 'SERVIDOR' })
+})
+
 test('enviarSolicitud: manda los datos y muestra el error del servidor', async () => {
   let llamada
-  const datos = { tipo: 'REPARTIDOR', nombre: 'Rosa', telefono: '7470000001' }
-  await enviarSolicitud(datos, { fetch: async (url, o) => { llamada = [url, JSON.parse(o.body)]; return json({ ok: true }, 202) } })
-  assert.deepEqual(llamada, ['/api/solicitudes', datos])
-  await assert.rejects(enviarSolicitud(datos, { fetch: async () => json({ ok: false, error: 'Falta el nombre' }, 400) }), { message: 'Falta el nombre' })
+  const datos = { tipo: 'REPARTIDOR', nombre: 'Rosa' }
+  await enviarSolicitud(TOKEN, datos, { fetch: async (url, o) => { llamada = [url, JSON.parse(o.body), o.headers.Authorization]; return json({ ok: true }, 202) } })
+  assert.deepEqual(llamada, ['/api/solicitudes', datos, `Bearer ${TOKEN}`])
+  await assert.rejects(enviarSolicitud(TOKEN, datos, { fetch: async () => json({ ok: false, error: 'Falta el nombre' }, 400) }), { message: 'Falta el nombre' })
 })

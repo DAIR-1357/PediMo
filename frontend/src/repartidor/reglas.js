@@ -34,13 +34,16 @@ export function estadoEfectivo(pedido, cola) {
  * Valida un cambio contra lo guardado en el teléfono y devuelve los campos que se encolan.
  * @throws {ErrorCambio} con un mensaje para mostrar al repartidor
  */
-export function prepararCambio(pedido, cola, { a, motivo, claveEntrega }) {
+export function prepararCambio(pedido, cola, { a, motivo, causa, claveEntrega }) {
   if (!pedido) throw new ErrorCambio('El pedido no está en este teléfono')
   const actual = estadoEfectivo(pedido, cola)
   if (!TRANSICIONES[actual]?.includes(a)) throw new ErrorCambio(`No se puede pasar de ${actual} a ${a}`)
 
   if (a === 'CANCELADO') {
-    return { pedidoId: pedido.id, a, motivo: validarMotivo(motivo, 'La cancelación requiere motivo') }
+    const cancelacion = { pedidoId: pedido.id, a, motivo: validarMotivo(motivo, 'La cancelación requiere motivo') }
+    if (causa === undefined) return cancelacion
+    if (!puedeMarcarImpago({ ...pedido, estado: actual })) throw new ErrorCambio('Solo se marca que no pagó en un pedido en efectivo ya recogido')
+    return { ...cancelacion, causa }
   }
   if (a === 'ENTREGADO') {
     if (pedido.claveBloqueada) throw new ErrorCambio('Clave bloqueada: avisa a la plataforma')
@@ -50,6 +53,10 @@ export function prepararCambio(pedido, cola, { a, motivo, claveEntrega }) {
   }
   return { pedidoId: pedido.id, a }
 }
+
+/** El cliente no pagó: solo si el repartidor iba a cobrarle, con el pedido ya recogido. */
+export const CAUSA_IMPAGO = 'IMPAGO'
+export const puedeMarcarImpago = (pedido) => pedido.estado === 'RECOGIDO' && pedido.metodoPago !== 'TARJETA'
 
 /** Qué puede hacer el repartidor con el pedido, según el estado que ve. */
 export function accionesPermitidas(pedido) {
@@ -63,16 +70,29 @@ export function accionesPermitidas(pedido) {
 }
 
 /**
- * Lo que el repartidor paga al recoger. Con pago anticipado, el restaurante ya cobró la comida.
+ * Lo que el repartidor paga al recoger. Con pago anticipado, el restaurante ya cobró la comida; con tarjeta, se la paga Pedimo.
  * Un pedido guardado en el teléfono sin el campo se trata como no pagado.
  */
 export function pagoAlRestaurante(pedido) {
-  return pedido.pagadoAnticipado === true ? 0 : pedido.montoComidaCentavos
+  return pedido.pagadoAnticipado === true || pedido.metodoPago === 'TARJETA' ? 0 : pedido.montoComidaCentavos
+}
+
+/** Aviso sobre lo que ya está pagado, o null si paga y cobra todo. El monto a cobrar lo da el servidor. */
+export function notaPago(pedido) {
+  if (pedido.metodoPago === 'TARJETA') return 'Pagado con tarjeta: no pagues al negocio ni cobres al cliente.'
+  return pedido.pagadoAnticipado === true ? 'Productos ya pagados: cobra solo el envío.' : null
+}
+
+/** Qué pasa si cancela, o null si no hay nada que advertir. El servidor deja por resolver los de tarjeta ya recogidos. */
+export function notaCancelar(pedido) {
+  return pedido.metodoPago === 'TARJETA' && pedido.estado === 'RECOGIDO'
+    ? 'Ya lo recogiste. Pedimo revisará qué pasó: si el cliente no lo recibió, te pagamos tu envío. Si fue por una falla tuya, se te descuentan los productos.'
+    : null
 }
 
 /** Formato que espera POST /api/repartidor/sincronizar. Único lugar por donde sale la clave. */
-export function aCambioApi({ idCambio, pedidoId, a, motivo, claveEntrega, horaTelefono }) {
-  return { idCambio, pedidoId, a, motivo, claveEntrega, horaTelefono }
+export function aCambioApi({ idCambio, pedidoId, a, motivo, causa, claveEntrega, horaTelefono }) {
+  return { idCambio, pedidoId, a, motivo, causa, claveEntrega, horaTelefono }
 }
 
 /** Une cada cambio enviado con su resultado. Los que no traen resultado reconocible siguen pendientes. */

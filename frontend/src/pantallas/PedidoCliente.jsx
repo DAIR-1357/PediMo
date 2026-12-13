@@ -1,19 +1,16 @@
 import { useCallback } from 'react'
 import { obtenerPedidoCliente } from '../cliente.js'
+import Aviso from '../componentes/Aviso.jsx'
+import Icono from '../componentes/Icono.jsx'
+import PasosPedido from '../componentes/PasosPedido.jsx'
+import { etapaCliente } from '../etapas.js'
 import { formatoPesos } from '../formato.js'
 import { useConsulta } from '../restaurante/useConsulta.js'
+import { useTiempoReal } from '../tiempoReal.js'
 import EstadoConsulta from './restaurante/EstadoConsulta.jsx'
 
-const ESTADOS = {
-  PENDIENTE: 'Buscando repartidor',
-  ASIGNADO: 'El repartidor va por tu pedido',
-  RECOGIDO: 'En camino',
-  ENTREGADO: 'Entregado',
-  CANCELADO: 'Cancelado',
-  DEVUELTO: 'No se entregó',
-}
-
 function Pedido({ pedido: p }) {
+  const etapa = etapaCliente(p)
   return (
     <>
       {p.claveEntrega && (
@@ -25,7 +22,9 @@ function Pedido({ pedido: p }) {
       )}
       <article className="tarjeta">
         <h2>Pedido {p.id} de {p.negocio}</h2>
-        <p><strong>{ESTADOS[p.estado] ?? p.estado}</strong></p>
+        <p role="status"><strong>{etapa.texto}</strong></p>
+        {etapa.detalle && <p>{etapa.detalle}</p>}
+        <PasosPedido paso={etapa.paso} />
         {p.repartidor && <p>Repartidor: {p.repartidor}</p>}
         <ul className="lista">
           {p.productos.map((x) => <li key={x.productoId}>{x.cantidad} × {x.nombre}</li>)}
@@ -49,9 +48,11 @@ function Pedido({ pedido: p }) {
 
 /** Se abre con el enlace del mensaje de WhatsApp. Si se va la señal, la clave ya mostrada sigue a la vista. */
 export default function PedidoCliente({ token }) {
-  const consulta = useConsulta(useCallback(() => obtenerPedidoCliente(token), [token]))
+  const consulta = useConsulta(useCallback(() => obtenerPedidoCliente(token), [token]), { enVivo: true })
+  // Al terminar el pedido, el servidor deja de enviar la clave y ya no hay más cambios.
+  useTiempoReal(consulta.datos?.claveEntrega ? `/api/cliente/pedidos/${token}/eventos` : null)
   if (consulta.datos === null) {
-    return <p className="aviso aviso-alerta">Este enlace ya no sirve. Si tu pedido sigue en camino, abre el mensaje más reciente de Pedimo.</p>
+    return <Aviso>Este enlace ya no sirve. Si tu pedido sigue en camino, abre el mensaje más reciente de Pedimo.</Aviso>
   }
   return (
     <>
@@ -60,7 +61,7 @@ export default function PedidoCliente({ token }) {
       {consulta.datos && !consulta.error && (
         <button type="button" className="boton boton-secundario" disabled={consulta.cargando} onClick={consulta.recargar}>Actualizar</button>
       )}
-      <a className="volver" href="#/privacidad">Aviso de privacidad</a>
+      <a className="volver" href="#/privacidad"><Icono nombre="volver" />Aviso de privacidad</a>
     </>
   )
 }

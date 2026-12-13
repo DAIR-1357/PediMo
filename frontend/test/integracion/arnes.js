@@ -34,13 +34,26 @@ export async function darPin(prisma, dueno) {
   await prisma.credencial.create({ data: { rol, ...dueno, telefonoAcceso, secretoHash: await hashSecreto(PIN) } })
 }
 
+/** Cuenta de solicitante con sesión, sin pasar por el código. Devuelve su token. Si ya existe, abre otra sesión. */
+export async function darSolicitante(prisma, telefono, contrasena) {
+  const { hashSecreto } = require('../../../backend/src/secretos.js')
+  const { crearSesion } = require('../../../backend/src/sesiones.js')
+  const credencial = await prisma.credencial.upsert({
+    where: { telefonoAcceso: telefono },
+    create: { rol: 'SOLICITANTE', telefonoAcceso: telefono, secretoHash: await hashSecreto(contrasena) },
+    update: {},
+  })
+  return (await crearSesion(prisma, credencial)).token
+}
+
 export const crearAdministrador = (prisma) =>
   require('../../../backend/scripts/crearAdministrador.js').guardarAdministrador(prisma, {
     telefono: TELEFONO_ADMIN, contrasena: CONTRASENA_ADMIN,
   })
 
-/** Llena la pantalla de acceso, la misma para todos los roles, como una persona. */
+/** Llena la pantalla de acceso de repartidores, negocios y administrador, como una persona. Desde el catálogo, primero va a ella. */
 export async function entrarEn(nav, telefono, secreto) {
+  if (/Soy repartidor o negocio/.test(await nav.esperarTexto(/Quiero unirme|Soy repartidor o negocio/))) await nav.clic('Soy repartidor o negocio')
   await nav.esperarTexto(/Quiero unirme/)
   await nav.escribir('#telefono', telefono)
   await nav.escribir('#secreto', secreto)
@@ -103,10 +116,12 @@ async function detener({ hijo, terminado }) {
 /**
  * Ejecuta flujo(prisma, ayudantes, servidores) con los dos servidores arriba. Siempre los detiene y limpia las tablas.
  * Con produccion = true sirve el build (vite build y vite preview) en lugar del servidor de desarrollo.
- * mensajes: 'apagado' o 'simulado'; nunca envía de verdad.
+ * soloApp: los pedidos nuevos no se ven ni se toman desde la web.
+ * mensajes y pagos: 'apagado' o 'simulado'; nunca envían ni cobran de verdad.
+ * servidores.leerCodigo(telefono): último código de verificación que el backend simuló enviar.
  * servidores.apagar() y servidores.encender() permiten cortar la red de verdad a media prueba.
  */
-export async function conServidores(t, flujo, { produccion = false, mensajes = 'apagado' } = {}) {
+export async function conServidores(t, flujo, { produccion = false, mensajes = 'apagado', pagos = 'apagado', soloApp = false } = {}) {
   // Carga .env.test y lanza si no apunta a pedimo_test. Va antes de arrancar cualquier cosa.
   const { urlBasePrueba } = require('../../../backend/test/ayudantes/entornoPrueba.js')
   const DATABASE_URL = urlBasePrueba()
@@ -123,6 +138,8 @@ export async function conServidores(t, flujo, { produccion = false, mensajes = '
 
     // El proxy de Vite apunta a este backend y no al de desarrollo (3000).
     const envVite = { ...process.env, PEDIMO_PROXY_API: URL_API }
+    // El build queda en dist/: ahí no debe ir un teléfono de prueba.
+    if (!produccion) Object.assign(envVite, { VITE_SOPORTE_TELEFONO: '7479999999', VITE_SOPORTE_HORARIO: 'De 9 a 21 h' })
     for (const variable of ['DATABASE_URL', 'NODE_ENV', 'VITE_API_URL']) delete envVite[variable]
     const VITE = 'node_modules/vite/bin/vite.js'
 
@@ -140,7 +157,14 @@ export async function conServidores(t, flujo, { produccion = false, mensajes = '
         NODE_ENV: 'test',
         PEDIMO_CLAVE_INE: ayudantes.CLAVE_INE_PRUEBA,
         PEDIMO_CLAVE_FOTOS: ayudantes.CLAVE_FOTOS_PRUEBA,
-        PEDIMO_WHATSAPP: mensajes, // definida aquí para no tomar la de backend/.env
+        // Definidas aquí para no tomar las de backend/.env
+        PEDIMO_WHATSAPP: mensajes,
+        PEDIMO_SOLO_APP: soloApp ? 'si' : 'no',
+        PEDIMO_APP_VERSION_MINIMA: '1',
+        PEDIMO_FIREBASE_CLAVE: '',
+        PEDIMO_PAGOS: pagos,
+        PEDIMO_RUTAS: 'linea',
+        PEDIMO_URL_APP: URL_VITE,
       }
       const backend = arrancar('Backend', ['index.js'], BACKEND, env)
       procesos.push(backend)
@@ -159,7 +183,11 @@ export async function conServidores(t, flujo, { produccion = false, mensajes = '
 
     await encender()
     t.diagnostic(`Servidores arriba: backend ${PUERTO_API}, Vite ${PUERTO_VITE}${produccion ? ' (build)' : ''}`)
-    await flujo(prisma, ayudantes, { encender, apagar })
+    const leerCodigo = (telefono) => {
+      const log = procesos.find((p) => p.nombre === 'Backend').log
+      return [...log.matchAll(new RegExp(`Código para ${telefono}: (\\d{6})`, 'g'))].at(-1)?.[1]
+    }
+    await flujo(prisma, ayudantes, { encender, apagar, leerCodigo })
   } catch (error) {
     fallo = error
   } finally {

@@ -81,6 +81,8 @@ test('pantallas del repartidor en el navegador', (t) =>
       await nav.comando('Storage.clearDataForOrigin', { origin: URL_VITE, storageTypes: 'all' })
       await limpiarTablas(prisma)
       const { restaurante, repartidor, pedido } = await crearPedidoEjemplo(prisma, { estado: estados[0], asignado: true })
+      // Con capital para varios pedidos de $300: aquí se prueba otra cosa.
+      await prisma.repartidor.update({ where: { id: repartidor.id }, data: { capitalMaximo: '2000.00' } })
       const pedidos = [pedido]
       for (const estado of estados.slice(1)) {
         pedidos.push(await crearPedido(prisma, {
@@ -164,6 +166,31 @@ test('pantallas del repartidor en el navegador', (t) =>
         assert.deepEqual([enServidor.estado, enServidor.repartidorId], ['RECOGIDO', repartidor.id])
       },
 
+      'no disponible: no ve pedidos nuevos y conserva los suyos; al vencer la hora lo muestra': async () => {
+        const { repartidor } = await empezar(['ASIGNADO', 'PENDIENTE'])
+        await nav.clic('Disponibles')
+        await nav.esperarTexto(/Estás disponible[\s\S]*Tomar pedido 2/)
+        await captura('disponible')
+        await nav.clic('Dejar de recibir')
+        await nav.esperarTexto(/No estás disponible[\s\S]*Actívate para ver los pedidos/)
+        await nav.esperarTexto(/Tomar pedido 2/, false)
+        await captura('no-disponible')
+        await nav.clic('Pedidos')
+        await nav.esperarTexto(/No estás disponible[\s\S]*Pedido 1/)
+        await nav.clic('Activarme')
+        await nav.esperarTexto(/Estás disponible/)
+        await nav.clic('Disponibles')
+        await nav.esperarTexto(/Tomar pedido 2/)
+
+        // Venció en el servidor: al volver a la app se actualiza.
+        await prisma.repartidor.update({ where: { id: repartidor.id }, data: { disponibleHasta: new Date(0) } })
+        await nav.evaluar("() => { document.dispatchEvent(new Event('visibilitychange')) }")
+        await nav.esperarTexto(/No estás disponible/)
+        await nav.sinSenal(true)
+        await nav.esperarTexto(/necesitas señal/)
+        assert.equal(await nav.evaluar("() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Activarme').disabled"), true)
+      },
+
       'con pago anticipado no se paga ni se cobra la comida': async () => {
         const { pedidos: [, anticipado] } = await empezar(['ASIGNADO', 'PENDIENTE'])
         await prisma.pedido.update({ where: { id: anticipado.id }, data: { pagadoAnticipado: true } })
@@ -217,7 +244,7 @@ test('pantallas del repartidor en el navegador', (t) =>
         assert.equal(await prisma.cambioSincronizado.count(), 0)
       },
 
-      'al tercer intento de clave se bloquea: avisa a la plataforma y no ofrece entregar': async () => {
+      'al tercer intento de clave se bloquea: avisa a soporte y no ofrece entregar': async () => {
         await empezar(['RECOGIDO'])
         for (let intento = 1; intento <= 3; intento++) {
           await nav.clic('Pedido 1')
@@ -229,7 +256,7 @@ test('pantallas del repartidor en el navegador', (t) =>
           await nav.esperarTexto(/Razón: clave incorrecta/, false)
         }
         await nav.evaluar(`() => { location.hash = '#/pedidos/1' }`)
-        await nav.esperarTexto(/avisa a la plataforma/)
+        await nav.esperarTexto(/avisa a soporte/)
         await captura('clave-bloqueada')
         assert.equal(await nav.evaluar(`() => document.querySelector('#clave-entrega')`), null)
         assert.doesNotMatch(await nav.evaluar('() => document.body.innerText'), /Marcar entregado/)

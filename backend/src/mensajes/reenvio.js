@@ -21,7 +21,7 @@ async function bloquearParaReenviar(tx, { pedidoId, restauranteId, activo }) {
   if (filas.length === 0) throw new ErrorEntrada("Pedido no encontrado", 404);
   const pedido = await tx.pedido.findUnique({
     where: { id: pedidoId },
-    select: { estado: true, tokenCliente: true, clienteTelefono: true },
+    select: { id: true, restauranteId: true, repartidorId: true, estado: true, tokenCliente: true, clienteTelefono: true },
   });
   if (!ESTADOS_EN_CURSO.includes(pedido.estado)) throw new ErrorEntrada("El pedido ya terminó", 409);
   if (pedido.tokenCliente === null) throw new ErrorEntrada("Este pedido no usa mensajes: dicta tú la clave al cliente", 409);
@@ -51,6 +51,7 @@ async function reenviarMensaje(tx, { pedidoId, restauranteId, activo, ahora }) {
 /**
  * Debe llamarse dentro de prisma.$transaction.
  * El mensaje anterior pudo llegar a otra persona: su clave y su enlace dejan de servir.
+ * @returns el pedido como estaba antes
  */
 async function corregirTelefono(tx, { pedidoId, restauranteId, activo, ahora, telefono }) {
   const { pedido } = await bloquearParaReenviar(tx, { pedidoId, restauranteId, activo });
@@ -74,6 +75,7 @@ async function corregirTelefono(tx, { pedidoId, restauranteId, activo, ahora, te
       usuario: `restaurante:${restauranteId}`,
     },
   });
+  return pedido;
 }
 
 module.exports = { INCLUIR_MENSAJE, MAX_REENVIOS, leerEstadoMensaje, reenviarMensaje, corregirTelefono };

@@ -1,6 +1,6 @@
-// Sesión del repartidor o del restaurante guardada en el teléfono: { id, token }. La del administrador está en admin/sesion.js.
+// Sesión del repartidor, del restaurante, del solicitante o del cliente guardada en el teléfono: { id, token }. La del administrador está en admin/sesion.js.
 // Con token null, la sesión venció: se conserva de quién es, para seguir mostrando sus pedidos y pedir solo la contraseña.
-// rol: 'repartidor' | 'restaurante'
+// rol: 'repartidor' | 'restaurante' | 'solicitante' | 'cliente'. La del solicitante se borra al vencer: entra de nuevo.
 
 const llaveSesion = (rol) => `pedimo.${rol}Sesion`
 const LLAVE_TELEFONO = 'pedimo.telefono'

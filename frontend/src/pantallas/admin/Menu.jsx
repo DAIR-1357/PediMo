@@ -1,3 +1,4 @@
+import Estado from '../../componentes/Estado.jsx'
 import { formatoPesos } from '../../formato.js'
 
 /** Solo lectura: cada negocio maneja su menú desde su cuenta. */
@@ -12,7 +13,7 @@ export default function Menu({ productos }) {
           <li key={p.id} className="tarjeta">
             <div className="fila">
               <strong>{p.nombre}</strong>
-              <span className={p.activo ? 'estado' : 'estado estado-inactivo'}>{p.activo ? formatoPesos(p.precioCentavos) : 'Desactivado'}</span>
+              {p.activo ? <strong>{formatoPesos(p.precioCentavos)}</strong> : <Estado valor="BAJA">Desactivado</Estado>}
             </div>
           </li>
         ))}

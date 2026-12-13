@@ -5,6 +5,7 @@ import { leerSesion, vencerSesion } from '../sesion.js'
 
 const BASE = (import.meta.env?.VITE_API_URL ?? '') + '/api/restaurante'
 const ESPERA_MAXIMA_MS = 15_000
+const ESPERA_FOTO_MS = 60_000
 
 /** alPerderAcceso se llama cuando la sesión guardada ya no sirve para este restaurante. */
 export function crearApiRestaurante(
@@ -16,7 +17,7 @@ export function crearApiRestaurante(
     return new ErrorApi('ACCESO', 'Tu sesión venció. Escribe tu contraseña para continuar.')
   }
 
-  async function pedir(ruta, cuerpo, metodo = cuerpo ? 'POST' : 'GET') {
+  async function pedir(ruta, cuerpo, metodo = cuerpo ? 'POST' : 'GET', espera = ESPERA_MAXIMA_MS) {
     const sesion = leerSesion('restaurante', almacenamiento)
     if (sesion?.id !== restauranteId || sesion.token === null) throw sinAcceso()
 
@@ -30,7 +31,7 @@ export function crearApiRestaurante(
           Authorization: `Bearer ${sesion.token}`,
           ...(cuerpo ? { 'Content-Type': 'application/json' } : {}),
         },
-        signal: AbortSignal.timeout(ESPERA_MAXIMA_MS),
+        signal: AbortSignal.timeout(espera),
         ...(cuerpo ? { body: JSON.stringify(cuerpo) } : {}),
       })
       texto = await respuesta.text()
@@ -65,6 +66,18 @@ export function crearApiRestaurante(
     obtenerProductos: async () => (await pedir('/productos')).productos,
     crearProducto: (datos) => pedir('/productos', datos),
     editarProducto: (id, cambios) => pedir(`/productos/${id}`, cambios, 'PATCH'),
+    /** imagen: JPEG en base64; null la quita. */
+    cambiarFotoProducto: async (id, imagen) => (await pedir(`/productos/${id}/imagen`, { imagen }, 'PUT', ESPERA_FOTO_MS)).producto,
+    /** @returns { tienda, categorias } */
+    obtenerTienda: async () => {
+      const { tienda, categorias } = await pedir('/tienda')
+      return { tienda, categorias }
+    },
+    editarTienda: (cambios) => pedir('/tienda', cambios, 'PATCH'),
+    /** tipo: 'portada' o 'logo'. imagen: JPEG en base64; null la quita. */
+    cambiarImagen: (tipo, imagen) => pedir(`/imagenes/${tipo}`, { imagen }, 'PUT', ESPERA_FOTO_MS),
+    aceptarPedido: (id, minutos) => pedir(`/pedidos/${id}/aceptar`, { minutos }),
+    rechazarPedido: (id, motivo) => pedir(`/pedidos/${id}/rechazar`, { motivo }),
     cotizar: ({ dia, distanciaKm, productos }) => pedir('/pedidos/cotizar', { dia, distanciaKm, productos }),
     registrarPedido: async (registro) => (await pedir('/pedidos', registro)).pedido,
     obtenerPedidos: async (dia) => (await pedir(`/pedidos?dia=${encodeURIComponent(dia)}`)).pedidos,
@@ -75,5 +88,7 @@ export function crearApiRestaurante(
     obtenerVentas: (dia) => pedir(`/ventas?dia=${encodeURIComponent(dia)}`),
     obtenerCorte: (semana) => pedir(`/corte?semana=${encodeURIComponent(semana)}`),
     obtenerReclamos: async () => (await pedir('/reclamos')).reclamos,
+    obtenerReportes: async () => (await pedir('/soporte')).reportes,
+    enviarReporte: async (reporte) => (await pedir('/soporte', reporte)).reporte,
   }
 }

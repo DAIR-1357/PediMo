@@ -1,29 +1,23 @@
-// Envío de una entrega de efectivo. Si no se sabe si el servidor la guardó, queda anotada en la pestaña y solo se
-// puede repetir igual (mismo idRegistro y monto), aunque se recargue o se cambie de pantalla.
+// Dinero entre Pedimo y un repartidor: el efectivo que entrega y lo que Pedimo le paga.
 
-const llave = (repartidorId) => `pedimo.entregaSinRespuesta.${repartidorId}`
+import { crearEnvioSeguro } from './envioSeguro.js'
 
-/** Devuelve { idRegistro, montoCentavos } o null. */
-export function leerEntregaSinRespuesta(repartidorId, almacenamiento = globalThis.sessionStorage) {
-  try {
-    const { idRegistro, montoCentavos } = JSON.parse(almacenamiento.getItem(llave(repartidorId)))
-    return typeof idRegistro === 'string' && Number.isSafeInteger(montoCentavos) ? { idRegistro, montoCentavos } : null
-  } catch {
-    return null
-  }
-}
+const entregas = crearEnvioSeguro({
+  prefijo: 'pedimo.entregaSinRespuesta',
+  limpiar: ({ idRegistro, montoCentavos }) =>
+    typeof idRegistro === 'string' && Number.isSafeInteger(montoCentavos) ? { idRegistro, montoCentavos } : null,
+  registrar: async (api, repartidorId, envio) => (await api.registrarEntrega(repartidorId, envio)).entrega,
+})
+export const leerEntregaSinRespuesta = entregas.leer
+export const enviarEntrega = entregas.enviar
 
-/** Devuelve la entrega guardada. Si falla, leerEntregaSinRespuesta dice si quedó en duda. */
-export async function enviarEntrega(api, repartidorId, { idRegistro, montoCentavos }, almacenamiento = globalThis.sessionStorage) {
-  // Se anota antes de enviar: cubre también que la página se cierre a medio envío.
-  almacenamiento.setItem(llave(repartidorId), JSON.stringify({ idRegistro, montoCentavos }))
-  try {
-    const { entrega } = await api.registrarEntrega(repartidorId, { idRegistro, montoCentavos })
-    almacenamiento.removeItem(llave(repartidorId))
-    return entrega
-  } catch (error) {
-    // Si la API la rechazó, no se guardó: se puede corregir.
-    if (error.tipo === 'PETICION') almacenamiento.removeItem(llave(repartidorId))
-    throw error
-  }
-}
+const pagos = crearEnvioSeguro({
+  prefijo: 'pedimo.pagoSinRespuesta',
+  limpiar: ({ idRegistro, montoCentavos, comprobante }) =>
+    typeof idRegistro === 'string' && Number.isSafeInteger(montoCentavos) && typeof comprobante === 'string'
+      ? { idRegistro, montoCentavos, comprobante }
+      : null,
+  registrar: async (api, repartidorId, envio) => (await api.registrarPagoRepartidor(repartidorId, envio)).pago,
+})
+export const leerPagoSinRespuesta = pagos.leer
+export const enviarPago = pagos.enviar

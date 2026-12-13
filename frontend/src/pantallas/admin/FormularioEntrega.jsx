@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { enviarEntrega, leerEntregaSinRespuesta } from '../../admin/entregas.js'
 import { pesosACentavos } from '../../admin/montos.js'
+import Aviso from '../../componentes/Aviso.jsx'
 import { formatoPesos } from '../../formato.js'
 import { nuevoIdRegistro } from '../../restaurante/registro.js'
 import { useAccion } from '../useAccion.js'
@@ -33,9 +34,9 @@ function EntregaSinRespuesta({ montoCentavos, repetir }) {
   const { ocupado, error, ejecutar } = useAccion()
   return (
     <div className="formulario" role="group" aria-label="Entrega sin respuesta">
-      <p className="aviso aviso-alerta" role="status">
+      <Aviso role="status">
         No sabemos si se guardó la entrega de {formatoPesos(montoCentavos)}. Repite el mismo envío: no se cuenta dos veces.
-      </p>
+      </Aviso>
       {error && <p className="texto-error" role="alert">{error}</p>}
       <Boton disabled={ocupado} onClick={() => ejecutar(repetir)}>Repetir el mismo envío</Boton>
     </div>

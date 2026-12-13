@@ -1,5 +1,8 @@
 import { useCallback } from 'react'
 import { camposRepartidor, prepararRepartidor } from '../../admin/datos.js'
+import Aviso from '../../componentes/Aviso.jsx'
+import Icono from '../../componentes/Icono.jsx'
+import Vacio from '../../componentes/Vacio.jsx'
 import { formatoPesos } from '../../formato.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
 import ConConsulta from './ConConsulta.jsx'
@@ -17,9 +20,9 @@ export default function DetalleRepartidor({ api, id }) {
 
   return (
     <>
-      <a className="volver" href="#/admin/repartidores">Volver a repartidores</a>
+      <a className="volver" href="#/admin/repartidores"><Icono nombre="volver" />Volver a repartidores</a>
       <ConConsulta consulta={consulta}>
-        {(r) => r === null ? <p className="vacio">Repartidor no encontrado.</p> : (
+        {(r) => r === null ? <Vacio icono="repartidores">Repartidor no encontrado.</Vacio> : (
           <>
             <DatosAlta
               titulo={r.nombre}
@@ -32,10 +35,11 @@ export default function DetalleRepartidor({ api, id }) {
               }}
             >
               <p>Teléfono: {r.telefono}</p>
+              {r.estado === 'ACTIVO' && <p>Pedidos nuevos: {r.disponible ? 'disponible' : 'no disponible'}</p>}
               <p>INE: termina en {r.ineTerminacion}</p>
               <p>Capital máximo: {formatoPesos(r.capitalMaximoCentavos)}</p>
               <DatosVehiculo datos={r} />
-              {r.perfilPendiente && <p className="aviso aviso-alerta">Todavía no completa su perfil: no puede ver ni tomar pedidos.</p>}
+              {r.perfilPendiente && <Aviso>Todavía no completa su perfil: no puede ver ni tomar pedidos.</Aviso>}
               <Fotos fotos={r.fotos} api={api} />
               <p className="nota">Número de repartidor: {r.id}</p>
             </DatosAlta>

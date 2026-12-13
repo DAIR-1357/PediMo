@@ -1,8 +1,14 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
+import Aviso from '../componentes/Aviso.jsx'
+import BarraAccion from '../componentes/BarraAccion.jsx'
+import Estado from '../componentes/Estado.jsx'
+import Icono from '../componentes/Icono.jsx'
+import Vacio from '../componentes/Vacio.jsx'
 import { formatoPesos, textoEstado } from '../formato.js'
-import { accionesPermitidas, pagoAlRestaurante } from '../repartidor/reglas.js'
+import { accionesPermitidas, CAUSA_IMPAGO, notaCancelar, notaPago, pagoAlRestaurante, puedeMarcarImpago } from '../repartidor/reglas.js'
 import { irA } from '../rutas.js'
 import FormularioMotivo from './FormularioMotivo.jsx'
+import Mapa from './Mapa.jsx'
 import { useAccion } from './useAccion.js'
 
 /**
@@ -23,7 +29,7 @@ function FormularioEntrega({ alEntregar }) {
   }
 
   return (
-    <form className="tarjeta" onSubmit={entregar}>
+    <form className="formulario" onSubmit={entregar}>
       <label htmlFor="clave-entrega">Clave de entrega (pídesela al cliente)</label>
       <input
         id="clave-entrega"
@@ -40,15 +46,22 @@ function FormularioEntrega({ alEntregar }) {
   )
 }
 
+/** Punto que marcó el cliente de la app. El mapa usa datos: se carga solo si lo pide. */
+function PuntoEntrega({ destino }) {
+  const [abierto, setAbierto] = useState(false)
+  if (abierto) return <Mapa de="entrega" inicial={destino} />
+  return <button type="button" className="boton boton-secundario" onClick={() => setAbierto(true)}>Ver en el mapa</button>
+}
+
 export default function Detalle({ pedidoId, vista, acciones }) {
   const { ocupado, error, ejecutar } = useAccion()
   const pedido = vista.pedidos.find((p) => p.id === pedidoId)
 
   if (!pedido) {
     return (
-      <p className="vacio">
+      <Vacio icono="pedidos">
         El pedido {pedidoId} ya no está en tu lista. <a href="#/pedidos">Volver a mis pedidos</a>
-      </p>
+      </Vacio>
     )
   }
 
@@ -62,11 +75,11 @@ export default function Detalle({ pedidoId, vista, acciones }) {
 
   return (
     <>
-      <a className="volver" href="#/pedidos">Volver a mis pedidos</a>
+      <a className="volver" href="#/pedidos"><Icono nombre="volver" />Volver a mis pedidos</a>
       <article className="tarjeta">
         <div className="fila">
           <h2>Pedido {pedido.id}</h2>
-          <span className="estado">{textoEstado(pedido.estado)}{pedido.porEnviar && ', por enviar'}</span>
+          <Estado valor={pedido.estado}>{textoEstado(pedido.estado)}{pedido.porEnviar && ', por enviar'}</Estado>
         </div>
         {pedido.restaurante && (
           <div>
@@ -81,35 +94,58 @@ export default function Detalle({ pedidoId, vista, acciones }) {
           <p>{pedido.clienteNombre}</p>
           <p>{pedido.clienteDireccion} ({pedido.distanciaKm} km)</p>
           <p><a href={`tel:${pedido.clienteTelefono}`}>{pedido.clienteTelefono}</a></p>
+          {pedido.notas && <p className="texto-libre"><strong>Notas:</strong> {pedido.notas}</p>}
+          {pedido.destino && <PuntoEntrega destino={pedido.destino} />}
         </div>
         <dl className="montos">
           <dt>Pagas al negocio</dt>
           <dd>{formatoPesos(pagoAlRestaurante(pedido))}</dd>
-          <dt>Cobras al cliente</dt>
-          <dd>{formatoPesos(pedido.totalCobrarCentavos)}</dd>
+          <dt className="monto-principal">Cobras al cliente</dt>
+          <dd className="monto-principal">{formatoPesos(pedido.totalCobrarCentavos)}</dd>
           <dt>Tu ganancia</dt>
           <dd>{formatoPesos(pedido.pagoRepartidorCentavos)}</dd>
         </dl>
-        {pedido.pagadoAnticipado && <p className="nota">Productos ya pagados: cobra solo el envío.</p>}
+        {notaPago(pedido) && <p className="nota">{notaPago(pedido)}</p>}
       </article>
 
       {permitidas.avisarPlataforma && (
-        <p className="aviso aviso-error" role="alert">Clave bloqueada por intentos fallidos: avisa a la plataforma.</p>
+        <Aviso tipo="error" role="alert">
+          Clave bloqueada por intentos fallidos: <a href={`#/soporte/${pedido.id}`}>avisa a soporte</a>.
+        </Aviso>
       )}
-      {error && <p className="aviso aviso-error" role="alert">{error}</p>}
-      {permitidas.recoger && (
-        <button type="button" className="boton" disabled={ocupado} onClick={() => ejecutar(() => registrar('RECOGIDO'))}>
-          Marcar recogido
-        </button>
+      <a className="volver" href={`#/soporte/${pedido.id}`}><Icono nombre="soporte" />Reportar un problema</a>
+      {puedeMarcarImpago(pedido) && (
+        <FormularioMotivo
+          textoAbrir="El cliente no pagó"
+          pregunta="¿Qué pasó?"
+          nota={pedido.pagadoAnticipado
+            ? 'No entregues el pedido. Se cancela y el cliente no podrá volver a pedir en la app hasta que Pedimo lo revise.'
+            : 'No entregues el pedido. Regresa los productos al negocio para que te devuelva tu dinero. El cliente no podrá volver a pedir en la app hasta que Pedimo lo revise.'}
+          textoConfirmar="Confirmar que no pagó"
+          alConfirmar={(motivo) => terminar('CANCELADO', { motivo, causa: CAUSA_IMPAGO })}
+        />
       )}
-      {permitidas.entregar && <FormularioEntrega alEntregar={(claveEntrega) => terminar('ENTREGADO', { claveEntrega })} />}
       {permitidas.cancelar && (
         <FormularioMotivo
           textoAbrir="Cancelar pedido"
           pregunta="¿Por qué se cancela el pedido?"
+          nota={notaCancelar(pedido)}
           textoConfirmar="Confirmar cancelación"
           alConfirmar={(motivo) => terminar('CANCELADO', { motivo })}
         />
+      )}
+      {permitidas.recoger && (
+        <BarraAccion>
+          {error && <p className="texto-error" role="alert">{error}</p>}
+          <button type="button" className="boton" disabled={ocupado} onClick={() => ejecutar(() => registrar('RECOGIDO'))}>
+            Marcar recogido
+          </button>
+        </BarraAccion>
+      )}
+      {permitidas.entregar && (
+        <BarraAccion>
+          <FormularioEntrega alEntregar={(claveEntrega) => terminar('ENTREGADO', { claveEntrega })} />
+        </BarraAccion>
       )}
     </>
   )

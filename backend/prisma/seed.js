@@ -67,6 +67,16 @@ function decidirCierreTarifas(vigentes, propuesta) {
  * @returns resumen { tarifas: {crear, actualizar, sin_cambios}, sobrantes: [{id, hastaKm, tarifaCliente}],
  *                    sobrantesCerradas: número, parametros: accion }
  */
+// Categorías iniciales del catálogo de la app del cliente. El icono es un nombre de componentes/Icono.jsx.
+const CATEGORIAS = [
+  { nombre: "Comida", icono: "comida", orden: 1 },
+  { nombre: "Antojitos", icono: "antojitos", orden: 2 },
+  { nombre: "Panadería", icono: "panaderia", orden: 3 },
+  { nombre: "Bebidas", icono: "bebidas", orden: 4 },
+  { nombre: "Tienda", icono: "tienda", orden: 5 },
+  { nombre: "Farmacia", icono: "farmacia", orden: 6 },
+];
+
 async function sembrar(
   prisma,
   { tarifas = TARIFAS, parametros = PARAMETROS, ahora = new Date(), cerrarSobrantes = false } = {}
@@ -77,6 +87,7 @@ async function sembrar(
       sobrantes: [],
       sobrantesCerradas: 0,
       parametros: null,
+      categorias: 0,
     };
 
     const vigentesAntes = await tx.tarifa.findMany({
@@ -114,9 +125,15 @@ async function sembrar(
       await tx.parametros.update({ where: { id: vigente.id }, data: { vigenteHasta: ahora } });
     }
     if (accion === "crear" || accion === "reemplazar") {
-      await tx.parametros.create({ data: { ...parametros, vigenteDesde: ahora } });
+      // Lo que no está en la propuesta se conserva: lo pudo cambiar el administrador.
+      const { id, ...conservados } = vigente ?? {};
+      await tx.parametros.create({ data: { ...conservados, ...parametros, vigenteDesde: ahora, vigenteHasta: null } });
     }
     resumen.parametros = accion;
+
+    // Las que ya existen no se tocan: el administrador pudo cambiarlas.
+    const categorias = await tx.categoria.createMany({ data: CATEGORIAS, skipDuplicates: true });
+    resumen.categorias = categorias.count;
 
     return resumen;
   });
@@ -131,7 +148,7 @@ async function main() {
     const r = await sembrar(prisma, { cerrarSobrantes });
     console.log(
       `Tarifas: ${r.tarifas.crear} creadas, ${r.tarifas.actualizar} actualizadas, ${r.tarifas.sin_cambios} sin cambios. ` +
-        `Parámetros: ${r.parametros}.`
+        `Parámetros: ${r.parametros}. Categorías nuevas: ${r.categorias}.`
     );
     if (r.sobrantes.length > 0 && !cerrarSobrantes) {
       console.log("Tarifas vigentes que no están en la propuesta:");
@@ -157,6 +174,7 @@ if (require.main === module) {
 module.exports = {
   TARIFAS,
   PARAMETROS,
+  CATEGORIAS,
   BANDERA_CERRAR_SOBRANTES,
   decidirTarifa,
   decidirParametros,

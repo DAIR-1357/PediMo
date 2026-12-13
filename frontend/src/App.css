@@ -6,6 +6,55 @@
   flex-direction: column;
 }
 
+.cabecera {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+}
+
+/* Estado de la conexión, bajo el encabezado */
+.conexion {
+  display: flex;
+  align-items: center;
+  gap: var(--e2);
+  padding: var(--e2) var(--e4);
+  font-size: var(--letra-nota);
+  font-weight: 600;
+  background: var(--alerta-fondo);
+  color: var(--alerta);
+}
+
+.conexion .icono {
+  width: 20px;
+  height: 20px;
+}
+
+.conexion-enviando {
+  background: var(--azul-claro);
+  color: var(--marino);
+}
+
+.conexion-enviando .icono {
+  animation: girar 1.2s linear infinite;
+}
+
+.conexion-listo {
+  background: var(--exito-fondo);
+  color: var(--exito);
+}
+
+@keyframes girar {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .conexion-enviando .icono {
+    animation: none;
+  }
+}
+
 .encabezado {
   display: flex;
   align-items: center;
@@ -225,8 +274,9 @@ main {
   gap: var(--e3);
   padding: 1rem;
   background: var(--blanco);
-  border: 1px solid var(--borde);
+  border: 1px solid transparent;
   border-radius: var(--radio-tarjeta);
+  box-shadow: var(--sombra-tarjeta);
 }
 
 label {
@@ -314,36 +364,222 @@ p.aviso:has(> .icono) {
   font-weight: 600;
 }
 
-.pestanas {
+/* Navegación: abajo en el teléfono, arriba en el del administrador y al lado en escritorio */
+.navegacion {
   position: sticky;
   bottom: 0;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  background: var(--blanco);
-  border-top: 1px solid var(--borde);
+  z-index: 4;
+  display: flex;
   padding-bottom: env(safe-area-inset-bottom);
+  background: var(--marino);
 }
 
-.pestanas a {
-  display: grid;
-  place-items: center;
-  min-height: 3.5rem;
-  align-content: center;
+.navegacion a {
+  position: relative;
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   gap: 2px;
-  color: var(--texto-suave);
+  min-width: 0;
+  min-height: var(--alto-navegacion);
   font-size: var(--letra-chica);
+  color: var(--sobre-marino);
   text-decoration: none;
-  border-top: 3px solid transparent;
 }
 
-.pestanas a[aria-current] {
-  color: var(--marino);
+.navegacion a[aria-current] {
   font-weight: 700;
-  border-top-color: var(--electrico);
+  color: var(--blanco);
 }
 
-.pestanas a[aria-current] .icono {
+.navegacion a[aria-current] .icono {
   color: var(--electrico);
+}
+
+.navegacion a[aria-current]::before {
+  content: '';
+  position: absolute;
+  inset: 0 25% auto;
+  height: 3px;
+  background: var(--electrico);
+  border-radius: 0 0 3px 3px;
+}
+
+.navegacion a:focus-visible {
+  outline-offset: -3px;
+}
+
+.navegacion-arriba {
+  position: relative; /* offsetLeft de sus enlaces */
+  scrollbar-width: none;
+  padding-bottom: 0;
+  overflow-x: auto;
+}
+
+.navegacion-arriba a {
+  flex: none;
+  flex-direction: row;
+  gap: var(--e2);
+  min-height: var(--tactil);
+  padding: 0 var(--e3);
+}
+
+@media (min-width: 900px) {
+  .app.app-lateral {
+    display: grid;
+    grid-template: auto 1fr / 14rem minmax(0, 1fr);
+    max-width: none;
+  }
+
+  .app-lateral .cabecera {
+    grid-area: 1 / 2;
+  }
+
+  .app-lateral .navegacion {
+    position: sticky;
+    top: 0;
+    grid-area: 1 / 1 / 3 / 2;
+    height: 100dvh;
+    flex-direction: column;
+    overflow: hidden auto;
+    gap: var(--e1);
+    padding: var(--e3) var(--e2);
+  }
+
+  .app-lateral .navegacion a {
+    flex: none;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: var(--e3);
+    min-height: var(--tactil);
+    padding: 0 var(--e3);
+    font-size: var(--letra-nota);
+    border-radius: var(--radio);
+  }
+
+  .app-lateral .navegacion a[aria-current],
+  .app-lateral .navegacion a:hover {
+    background: rgb(255 255 255 / 12%);
+  }
+
+  .app-lateral .navegacion a[aria-current]::before {
+    inset: 25% auto 25% 0;
+    width: 3px;
+    height: auto;
+    border-radius: 0 3px 3px 0;
+  }
+
+  .app-lateral main {
+    grid-area: 2 / 2;
+    width: 100%;
+    max-width: 72rem;
+    padding: var(--e5);
+  }
+
+  /* En una pantalla ancha, un botón o una fecha no ocupan todo el renglón. */
+  .app-lateral main > :is(.boton, input, select),
+  .app-lateral .contenido > .boton {
+    align-self: flex-start;
+    width: auto;
+    min-width: 16rem;
+  }
+
+  .app-lateral .barra-accion > :is(.boton, .botones) {
+    align-self: flex-end;
+    min-width: 24rem;
+  }
+}
+
+/* Acción principal: pegada a la navegación, o al borde si la navegación no está abajo */
+.barra-accion {
+  position: sticky;
+  bottom: calc(var(--alto-navegacion) + env(safe-area-inset-bottom));
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: var(--e2);
+  margin: auto -1rem -1rem;
+  padding: var(--e3) var(--e4);
+  background: var(--blanco);
+  box-shadow: var(--sombra-barra);
+}
+
+@media (min-width: 900px) {
+  .app-lateral .barra-accion {
+    bottom: 0;
+    margin: auto 0 calc(-1 * var(--e5));
+    border-radius: var(--radio-tarjeta) var(--radio-tarjeta) 0 0;
+  }
+}
+
+/* Ocupan toda la pantalla, para que su barra de acción quede abajo */
+main > .contenido,
+.formulario-pantalla {
+  flex: 1;
+}
+
+/* Pedido en una lista */
+.tarjeta.tarjeta-pedido {
+  gap: var(--e3);
+}
+
+a.tarjeta:hover {
+  border-color: var(--electrico);
+}
+
+.tarjeta-pedido-titulo {
+  font-size: 1.1rem;
+}
+
+.recorrido {
+  display: flex;
+  flex-direction: column;
+  gap: var(--e2);
+}
+
+.recorrido > p {
+  position: relative;
+  padding-left: 22px;
+}
+
+.recorrido > p::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 0.45em;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border: 3px solid var(--electrico);
+  border-radius: 50%;
+}
+
+.recorrido-origen {
+  font-size: var(--letra-nota);
+  color: var(--texto-suave);
+}
+
+.recorrido-destino {
+  font-weight: 600;
+}
+
+.recorrido > .recorrido-destino::before {
+  background: var(--electrico);
+}
+
+.tarjeta-pedido-monto {
+  padding-top: var(--e3);
+  font-size: var(--letra-nota);
+  color: var(--texto-suave);
+  border-top: 1px solid var(--borde);
+}
+
+.tarjeta-pedido-monto strong {
+  font-size: var(--letra-titulo);
+  color: var(--marino);
+  font-variant-numeric: tabular-nums;
 }
 
 h2 {
@@ -384,6 +620,17 @@ h3 {
   align-items: center;
   justify-content: space-between;
   gap: var(--e3);
+}
+
+/* Un monto no se parte en dos renglones. */
+.fila > strong:last-child:not(:first-child) {
+  flex: none;
+}
+
+a[href^='tel:'] {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tactil);
 }
 
 .sincronizacion {
@@ -427,16 +674,20 @@ h3 {
   font-variant-numeric: tabular-nums;
 }
 
-.aviso-error {
-  background: var(--error-fondo);
-  color: var(--error);
+/* El monto que importa en ese momento */
+dt.monto-principal {
+  align-self: center;
   font-weight: 600;
 }
 
-.aviso-conexion {
-  padding: 0.6rem 1rem;
-  background: var(--alerta-fondo);
-  color: var(--alerta);
+dd.monto-principal {
+  font-size: var(--letra-cifra);
+  line-height: 1.2;
+}
+
+.aviso-error {
+  background: var(--error-fondo);
+  color: var(--error);
   font-weight: 600;
 }
 
@@ -445,9 +696,26 @@ h3 {
   text-align: center;
 }
 
+.vacio .icono {
+  width: 48px;
+  height: 48px;
+  margin-bottom: var(--e2);
+  color: var(--electrico);
+  stroke-width: 1.5;
+}
+
 .volver {
   align-self: flex-start;
-  padding: 0.4rem 0;
+  display: flex;
+  align-items: center;
+  gap: var(--e2);
+  min-height: var(--tactil);
+  font-size: var(--letra-nota);
+}
+
+.volver .icono {
+  width: 20px;
+  height: 20px;
 }
 
 .estado-curso,
@@ -492,11 +760,6 @@ a.boton {
 .montos-cierre {
   gap: 0.9rem 1rem;
   font-size: 1.1rem;
-}
-
-/* Pantallas del restaurante */
-.pestanas-restaurante {
-  grid-template-columns: repeat(5, 1fr);
 }
 
 .lista {
@@ -544,28 +807,57 @@ a.boton {
   margin: 1rem auto;
 }
 
-/* Entrada: franja azul marino con la tarjeta blanca encima, donde va el logo horizontal */
+/* Entrada: hoja blanca, donde va el logo horizontal, sobre azul marino */
 .app-entrada {
   max-width: none;
-  background: linear-gradient(var(--marino) 168px, transparent 168px);
+  background: var(--marino);
 }
 
 .app-entrada main {
-  width: 100%;
-  max-width: 28rem;
-  margin: 0 auto;
-  padding: 48px var(--e4) var(--e5);
-  gap: var(--e4);
+  padding: var(--e6) 0 0;
 }
 
 .entrada {
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: var(--e5);
-  padding: var(--e6) var(--e4) var(--e4);
+  width: 100%;
+  padding: var(--e6) var(--e5) var(--e5);
   background: var(--blanco);
-  border: 1px solid var(--borde);
-  border-radius: var(--radio-tarjeta);
+  border-radius: 24px 24px 0 0;
+}
+
+.entrada .boton {
+  min-height: 56px;
+}
+
+/* Lo que escribió una persona, con sus saltos de línea */
+.texto-libre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Al final de la hoja: entrar es la acción principal */
+.entrada-unirse {
+  display: flex;
+  flex-direction: column;
+  margin-top: auto;
+}
+
+@media (min-width: 600px) {
+  .app-entrada main {
+    align-items: center;
+    justify-content: center;
+    padding: var(--e5);
+  }
+
+  .entrada {
+    flex: none;
+    max-width: 28rem;
+    padding: var(--e6);
+    border-radius: 24px;
+  }
 }
 
 .logo-horizontal {
@@ -577,6 +869,7 @@ a.boton {
 
 /* La tarjeta ya la pone .entrada */
 .entrada .tarjeta {
+  box-shadow: none;
   gap: var(--e4);
   max-width: none;
   margin: 0;
@@ -613,26 +906,6 @@ a.boton {
   cursor: pointer;
 }
 
-.pestanas-admin {
-  grid-template-columns: repeat(4, 1fr); /* dos filas en el teléfono: todo queda a la vista */
-}
-
-.pestanas-admin a {
-  min-height: 2.75rem;
-  font-size: 0.75rem;
-}
-
-@media (min-width: 40rem) {
-  .pestanas-admin {
-    grid-template-columns: repeat(8, 1fr);
-  }
-
-  .pestanas-admin a {
-    min-height: 3.5rem;
-    font-size: 0.85rem;
-  }
-}
-
 .rejilla {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
@@ -660,10 +933,6 @@ a.boton {
 
 .conteos dd {
   font-weight: 700;
-}
-
-.estado-inactivo {
-  color: var(--error);
 }
 
 .fila-montos {
@@ -758,7 +1027,7 @@ figure {
   height: 20rem;
   border: 1px solid var(--borde);
   border-radius: var(--radio);
-  isolation: isolate; /* sus capas no tapan las pestañas */
+  isolation: isolate; /* sus capas no tapan la navegación */
 }
 
 .marcador {
@@ -766,4 +1035,241 @@ figure {
   border: 3px solid #fff;
   border-radius: 50%;
   box-shadow: 0 0 5px #000;
+}
+
+/* Avance del pedido para el cliente (componentes/PasosPedido.jsx). El texto dice el paso: el color solo ayuda. */
+.pasos {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--e1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--letra-chica);
+}
+
+.paso {
+  padding-top: var(--e1);
+  border-top: 6px solid var(--borde);
+  color: var(--texto-suave);
+}
+
+.paso-hecho {
+  border-top-color: var(--electrico);
+}
+
+.paso-actual {
+  border-top-color: var(--marino);
+  color: var(--marino);
+  font-weight: 700;
+}
+
+/* Marcadores del seguimiento (mapa.js): negocio, casa del cliente y repartidor. */
+.marcador-negocio {
+  background: var(--marino);
+}
+
+.marcador-destino {
+  background: var(--exito);
+}
+
+.marcador-repartidor {
+  background: var(--electrico);
+}
+
+/* --- Catálogo y app del cliente --- */
+.crece {
+  flex: 1;
+  min-width: 0;
+}
+
+.categorias {
+  display: flex;
+  gap: var(--e2);
+  margin: 0 -1rem;
+  padding: 4px 1rem; /* deja ver el borde del foco */
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.categorias button {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--e2);
+  min-height: var(--tactil);
+  padding: 0 var(--e4);
+  font: inherit;
+  font-size: var(--letra-nota);
+  font-weight: 600;
+  color: var(--marino);
+  background: var(--blanco);
+  border: 1.5px solid var(--borde-campo);
+  border-radius: var(--radio-pastilla);
+  cursor: pointer;
+}
+
+.categorias button[aria-pressed='true'] {
+  color: var(--blanco);
+  background: var(--marino);
+  border-color: var(--marino);
+}
+
+.foto-catalogo {
+  display: block;
+  flex: none;
+  object-fit: cover;
+  background: var(--azul-claro);
+  border-radius: var(--radio);
+}
+
+.foto-catalogo-vacia {
+  display: grid;
+  place-items: center;
+}
+
+.portada {
+  width: 100%;
+  height: 9rem;
+}
+
+.portada.foto-catalogo-vacia {
+  height: 5rem;
+}
+
+.miniatura {
+  flex: none;
+  width: 5.5rem;
+  height: 5.5rem;
+  object-fit: cover;
+  border-radius: var(--radio);
+}
+
+.logo-negocio {
+  width: 3rem;
+  height: 3rem;
+}
+
+.producto {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  gap: var(--e3);
+}
+
+.producto-datos {
+  display: flex;
+  flex-direction: column;
+  gap: var(--e1);
+  min-width: 0;
+}
+
+.tarjeta > .cantidad {
+  align-self: flex-end;
+}
+
+.nota-producto {
+  display: block;
+}
+
+.enlace-trabajo {
+  align-self: center;
+  margin-top: auto;
+}
+
+.tarjeta .producto-datos h3 {
+  font-size: 1rem;
+  color: inherit;
+}
+
+/* Opciones de un renglón cada una */
+.opciones-lista {
+  display: flex;
+  flex-direction: column;
+  gap: var(--e2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.opciones-lista > label {
+  display: flex;
+  align-items: center;
+  gap: var(--e3);
+  min-height: var(--tactil);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+/* Opciones cortas, como minutos */
+.opciones-chicas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--e2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.opciones-chicas legend {
+  margin-bottom: var(--e2);
+}
+
+.opciones-chicas label {
+  display: flex;
+  align-items: center;
+  gap: var(--e2);
+  min-height: var(--tactil);
+  padding: 0 var(--e3);
+  border: 1.5px solid var(--borde-campo);
+  border-radius: var(--radio);
+}
+
+.opciones-chicas label:has(:checked) {
+  background: var(--azul-claro);
+  border-color: var(--marino);
+}
+
+/* Horario de la tienda */
+.dia-horario {
+  display: flex;
+  flex-direction: column;
+  gap: var(--e2);
+  min-width: 0;
+  margin: 0;
+  padding: var(--e2) 0 0;
+  border: 0;
+  border-top: 1px solid var(--borde);
+}
+
+.rango-horario {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr auto;
+  align-items: center;
+  gap: var(--e2);
+}
+
+.rango-horario input {
+  min-width: 0;
+  padding-inline: var(--e2);
+}
+
+.acciones-horario {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--e4);
+}
+
+.boton-texto {
+  min-height: var(--tactil);
+  padding: 0;
+  font: inherit;
+  font-size: var(--letra-nota);
+  color: var(--marino);
+  text-decoration: underline;
+  background: none;
+  border: 0;
+  cursor: pointer;
 }

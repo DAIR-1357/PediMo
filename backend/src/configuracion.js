@@ -17,7 +17,7 @@ function filtroVigencia(fecha) {
 /**
  * Lee tarifas y parámetros vigentes a la fecha indicada.
  * @returns {Promise<{ tramos: {hastaKm, tarifaCliente}[], comisionRestaurantePorcentaje,
- *                     comisionEnvioPorcentaje, pagoMinimo }>} valores como Prisma Decimal
+ *                     comisionEnvioPorcentaje, pagoMinimo }>} valores como Prisma Decimal. Además, los de la app
  * @throws {ErrorConfiguracion} si no hay tarifas o parámetros vigentes
  */
 async function cargarParametros(prisma, fecha = new Date()) {
@@ -47,6 +47,11 @@ async function cargarParametros(prisma, fecha = new Date()) {
     comisionRestaurantePorcentaje: parametros.comisionRestauranteDefault,
     comisionEnvioPorcentaje: parametros.comisionEnvioPorcentaje,
     pagoMinimo: parametros.pagoMinimoRepartidor,
+    // Solo para los pedidos de la app.
+    factorRuta: parametros.factorRuta,
+    minutosRespuestaNegocio: parametros.minutosRespuestaNegocio,
+    pedidosParaConfianza: parametros.pedidosParaConfianza,
+    topeEfectivoNuevo: parametros.topeEfectivoNuevo,
   };
 }
 

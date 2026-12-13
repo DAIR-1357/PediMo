@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { crearApiAdmin } from '../../src/admin/api.js'
 import { estadoCorte, prepararReclamo, sumarDias } from '../../src/admin/datos.js'
-import { enviarEntrega, leerEntregaSinRespuesta } from '../../src/admin/entregas.js'
+import { consecuencias } from '../../src/admin/cancelaciones.js'
+import { enviarEntrega, enviarPago, leerEntregaSinRespuesta, leerPagoSinRespuesta } from '../../src/admin/entregas.js'
 
 function almacen(inicial = []) {
   const m = new Map(inicial)
@@ -84,6 +85,27 @@ test('api: rutas y cuerpos de cortes, reclamos y reportes', async () => {
     ['POST', '/reclamos/4/aprobar', undefined],
     ['POST', '/reclamos/4/rechazar', { motivo: 'Sin evidencia' }],
     ['GET', '/reportes?desde=2026-11-30&hasta=2026-12-06', undefined],
+  ])
+})
+
+test('pago al repartidor sin respuesta: queda anotado con su comprobante, aparte de las entregas', async () => {
+  const a = almacen()
+  const pago = { ...ENVIO, comprobante: 'SPEI 1' }
+  const caida = crearApiAdmin('t', { fetch: async () => { throw new TypeError('Failed to fetch') } })
+  await assert.rejects(enviarPago(caida, 7, pago, a), { tipo: 'RED' })
+  assert.deepEqual([leerPagoSinRespuesta(7, a), leerPagoSinRespuesta(8, a), leerEntregaSinRespuesta(7, a)], [pago, null, null])
+  const api = crearApiAdmin('t', { fetch: responder({ ok: true, repetido: true, pago: { id: 3 } }) })
+  assert.deepEqual(await enviarPago(api, 7, pago, a), { id: 3 })
+  assert.equal(a.m.size, 0)
+})
+
+test('consecuencias: solo dice lo que aplica a cada causa', () => {
+  const opcion = { devolucionClienteCentavos: 33000, pagoNegocioCentavos: 27000, pagoRepartidorCentavos: 0, descuentoRepartidorCentavos: 0, perdidaPedimoCentavos: 27000 }
+  assert.deepEqual(consecuencias(opcion), [
+    'Se le devuelven $330.00 al cliente.',
+    'El negocio cobra $270.00 en su corte.',
+    'El repartidor no cobra el envío.',
+    'Pedimo absorbe $270.00.',
   ])
 })
 

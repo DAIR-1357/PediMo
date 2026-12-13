@@ -11,6 +11,7 @@
 
   /* Derivados del marino */
   --fondo: #f3f6fb; /* página. Marino encima: 14.68 */
+  --sobre-marino: #c5d3ea; /* sección inactiva de la navegación, sobre marino: 10.51 */
   --azul-claro: #e6f2ff; /* elemento activo. Marino encima: 14.01 */
   --texto-suave: #4a5b7c; /* notas. Sobre blanco 6.82, sobre el fondo 6.30 */
   --borde-campo: #6b7c9c; /* límite de campos. Sobre blanco 4.21, sobre el fondo 3.89 */
@@ -42,6 +43,9 @@
   --radio-tarjeta: 12px;
   --radio-pastilla: 999px;
   --tactil: 48px; /* alto mínimo de lo que se toca */
+  --alto-navegacion: 64px;
+  --sombra-tarjeta: 0 1px 3px rgb(7 31 80 / 10%);
+  --sombra-barra: 0 -4px 16px rgb(7 31 80 / 10%);
 
   font: 18px/1.45 system-ui, sans-serif;
   color: var(--marino);
@@ -50,6 +54,11 @@
 
 * {
   box-sizing: border-box;
+}
+
+/* Lo enfocado no queda debajo del encabezado ni de la barra de acción. */
+html {
+  scroll-padding: 96px 0 160px;
 }
 
 body,

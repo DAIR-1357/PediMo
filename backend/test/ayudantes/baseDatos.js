@@ -24,6 +24,10 @@ const TABLAS = [
   "entregas_efectivo",
   "repartidores",
   "restaurantes",
+  "credenciales",
+  "verificaciones_telefono",
+  "imagenes",
+  "clientes",
 ];
 
 function crearClientePrueba() {
@@ -70,7 +74,12 @@ function autorizar(prisma, rol, id) {
 }
 
 async function crearSesionDirecta(prisma, rol, id) {
-  const dueno = { REPARTIDOR: { repartidorId: id }, RESTAURANTE: { restauranteId: id }, ADMINISTRADOR: {} }[rol];
+  const dueno = {
+    REPARTIDOR: { repartidorId: id },
+    RESTAURANTE: { restauranteId: id },
+    ADMINISTRADOR: {},
+    CLIENTE: { clienteId: id, telefonoCliente: `9${String(id).padStart(9, "0")}` },
+  }[rol];
   const token = generarToken();
   await prisma.credencial.create({
     data: {
@@ -83,13 +92,13 @@ async function crearSesionDirecta(prisma, rol, id) {
   return { Authorization: `Bearer ${token}` };
 }
 
-/** Crea restaurante, repartidor y un pedido del ejemplo ($300 a 2 km). */
+/** Crea restaurante, repartidor disponible y un pedido del ejemplo ($300 a 2 km). */
 async function crearPedidoEjemplo(prisma, { estado = "PENDIENTE", asignado = false } = {}) {
   const restaurante = await prisma.restaurante.create({
     data: { nombre: "Fonda Prueba", direccion: "Centro 1", contacto: "555-0001" },
   });
   const repartidor = await prisma.repartidor.create({
-    data: { nombre: "Repartidor Prueba", telefono: "555-0002", ...leerIne("PRUEBA000000000000") },
+    data: { nombre: "Repartidor Prueba", telefono: "555-0002", disponibleHasta: new Date("2100-01-01"), ...leerIne("PRUEBA000000000000") },
   });
   const pedido = await crearPedido(prisma, {
     restauranteId: restaurante.id,

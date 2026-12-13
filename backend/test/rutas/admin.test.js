@@ -147,8 +147,8 @@ describe("rutas /api/admin en pedimo_test", () => {
     const taco = await prisma.productoMenu.create({ data: { restauranteId: id, nombre: "Taco", precio: "15.00" } });
     const agua = await prisma.productoMenu.create({ data: { restauranteId: id, nombre: "Agua", precio: "10.00", activo: false } });
     const esperado = [
-      { id: taco.id, nombre: "Taco", precioCentavos: 1500, activo: true },
-      { id: agua.id, nombre: "Agua", precioCentavos: 1000, activo: false },
+      { id: taco.id, nombre: "Taco", precioCentavos: 1500, activo: true, descripcion: null, seccion: null, orden: 0, imagen: null },
+      { id: agua.id, nombre: "Agua", precioCentavos: 1000, activo: false, descripcion: null, seccion: null, orden: 0, imagen: null },
     ];
     const menu = async () => (await admin("GET", `/restaurantes/${id}/menu`)).datos.productos;
     assert.deepEqual(await menu(), esperado);
@@ -285,7 +285,7 @@ describe("rutas /api/admin en pedimo_test", () => {
 
     const r = await admin("GET", "/pedidos?dia=2026-11-25");
     assert.equal(r.status, 200);
-    assert.deepEqual(r.datos.porEstado, { PENDIENTE: 1, ASIGNADO: 0, RECOGIDO: 0, ENTREGADO: 1, CANCELADO: 0, DEVUELTO: 0 });
+    assert.deepEqual(r.datos.porEstado, { PAGO_PENDIENTE: 0, POR_CONFIRMAR: 0, RECHAZADO: 0, PENDIENTE: 1, ASIGNADO: 0, RECOGIDO: 0, ENTREGADO: 1, CANCELADO: 0, DEVUELTO: 0 });
     const [primero, segundo] = r.datos.pedidos;
     assert.equal(primero.id, pedido.id);
     assert.deepEqual(primero.restaurante, { id: restaurante.id, nombre: restaurante.nombre });

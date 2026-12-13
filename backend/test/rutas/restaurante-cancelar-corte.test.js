@@ -182,6 +182,7 @@ describe("cancelación, ventas, corte y reclamos del restaurante en pedimo_test"
       entregados: { pedidos: 1, montoComidaCentavos: 30000, comisionCentavos: 3000 },
       enCurso: { pedidos: 3, montoComidaCentavos: 90000 },
       cancelados: { pedidos: 1, montoComidaCentavos: 30000 },
+      canceladosCobrados: 0,
     });
     assert.equal((await pedir("/ventas", a)).status, 400);
   });
@@ -210,11 +211,14 @@ describe("cancelación, ventas, corte y reclamos del restaurante en pedimo_test"
       entregados: { pedidos: 2, montoComidaCentavos: 60000, comisionCentavos: 6000 },
       enCurso: { pedidos: 1, montoComidaCentavos: 30000 },
       cancelados: { pedidos: 1, montoComidaCentavos: 30000 },
+      canceladosCobrados: 0,
       comisionCentavos: 6000,
       descuentosCentavos: 0,
       saldoAnteriorCentavos: 0,
       aPagarCentavos: 6000,
       saldoAFavorCentavos: 0,
+      comidaTarjetaCentavos: 0,
+      pagoAlNegocioCentavos: 0,
     });
     assert.equal(await prisma.corte.count(), 0); // consultar no crea el corte
   });

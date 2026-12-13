@@ -17,6 +17,7 @@ function identificarRestaurante(prisma, { ahora }) {
     }
 
     req.restaurante = restaurante;
+    req.origenSesion = credencial.origen;
     next();
   };
 }

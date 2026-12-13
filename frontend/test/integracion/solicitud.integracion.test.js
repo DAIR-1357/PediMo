@@ -1,4 +1,4 @@
-// Integración: de la solicitud con documentos al primer pedido, en Edge contra el backend real en pedimo_test.
+// Integración: de crear la cuenta con un código al primer pedido, con una solicitud rechazada y corregida, en Edge contra el backend real en pedimo_test.
 // Con PEDIMO_CAPTURAS=<carpeta> guarda una imagen de cada pantalla.
 
 import assert from 'node:assert/strict'
@@ -12,8 +12,8 @@ import { abrirNavegador } from './navegador.js'
 const { sembrar } = createRequire(import.meta.url)('../../../backend/prisma/seed.js')
 const CLAVE = 'mi clave del puesto'
 
-test('solicitud, aprobación y perfil en el navegador', (t) =>
-  conServidores(t, async (prisma, { crearPedidoEjemplo }) => {
+test('registro, solicitud, corrección, aprobación y perfil en el navegador', (t) =>
+  conServidores(t, async (prisma, { crearPedidoEjemplo }, { leerCodigo }) => {
     await sembrar(prisma)
     await crearAdministrador(prisma)
     const { pedido } = await crearPedidoEjemplo(prisma)
@@ -66,24 +66,54 @@ test('solicitud, aprobación y perfil en el navegador', (t) =>
       await entrarEn(nav, TELEFONO_ADMIN, CONTRASENA_ADMIN)
       await nav.esperarTexto(/Solicitudes/)
     }
-    /** Toma el enlace de WhatsApp, sale del panel y crea la contraseña como la persona. */
-    const activarYEntrar = async (telefono) => {
-      await nav.esperarTexto(/Cuenta creada/)
-      const enlace = await nav.evaluar('() => document.querySelector("a[href^=\\"https://wa.me/\\"]").href')
-      const token = /#\/activar\/([\w-]+)/.exec(decodeURIComponent(enlace))[1]
+    /** Sale del panel y entra como la persona, con la contraseña que creó al registrarse. */
+    const entrarAprobado = async (telefono) => {
+      await nav.esperarTexto(/Solicitud aprobada/)
       await nav.clic('Salir')
-      await ir(`#/activar/${token}`)
-      await nav.esperarTexto(/Crea tu contraseña/)
+      await entrarEn(nav, telefono, CLAVE)
+    }
+    const pedirCodigo = async (telefono) => {
+      await nav.esperarTexto(/Crea tu cuenta/)
+      await nav.escribir('#telefono-registro', telefono)
+      await nav.clic('Enviar código')
+      await nav.esperarTexto(/Escribe el código de 6 dígitos/)
+      return leerCodigo(telefono)
+    }
+    const crearClave = async () => {
+      await nav.esperarTexto(/Teléfono verificado/)
       await nav.escribir('#contrasena', CLAVE)
       await nav.escribir('#repetida', CLAVE)
-      await nav.clic('Guardar contraseña')
-      await nav.esperarTexto(/Tu contraseña quedó guardada/)
-      await entrarEn(nav, telefono, CLAVE)
+      await captura('contrasena')
+      await nav.clic('Guardar y continuar')
+      await nav.esperarTexto(/Completa tu solicitud/)
     }
 
     try {
+      await t.test('0. crea su cuenta: un código equivocado no sirve; con el correcto y su contraseña queda dentro', async () => {
+        await nav.comando('Page.navigate', { url: `${URL_VITE}/#/entrar` })
+        await nav.esperarTexto(/Quiero unirme/)
+        await nav.clic('Quiero unirme como repartidor o negocio')
+        await nav.esperarTexto(/Crea tu cuenta/)
+        await captura('telefono')
+        await nav.escribir('#telefono-registro', '5555555555')
+        await nav.clic('Enviar código')
+        await nav.esperarTexto(/Ese teléfono no existe/)
+        const codigo = await pedirCodigo('7478880001')
+        await captura('codigo')
+        await nav.escribir('#codigo', codigo === '000000' ? '000001' : '000000')
+        await nav.clic('Verificar')
+        await nav.esperarTexto(/no es correcto/)
+        // El teléfono recargó la página mientras veía WhatsApp.
+        await nav.comando('Page.reload')
+        await nav.esperarTexto(/Ya tengo un código/)
+        await nav.clic('Ya tengo un código')
+        await nav.esperarTexto(/WhatsApp 7478880001/)
+        await nav.escribir('#codigo', codigo)
+        await nav.clic('Verificar')
+        await crearClave()
+      })
+
       await t.test('1. repartidor en moto: sin licencia se le ofrece la bicicleta; con todo, envía', async () => {
-        await nav.comando('Page.navigate', { url: `${URL_VITE}/#/solicitud` })
         await nav.esperarTexto(/¿La moto es tuya\?/)
         await nav.clic('Enviar solicitud')
         await nav.esperarTexto(/Falta el nombre/)
@@ -93,7 +123,7 @@ test('solicitud, aprobación y perfil en el navegador', (t) =>
         await marcar('tipoVehiculo', 'MOTOCICLETA')
         await nav.esperarTexto(/Licencia, frente/)
 
-        await escribir({ nombre: 'Rosa Díaz', telefono: '747 888 0001', placas: 'abc-12d' })
+        await escribir({ nombre: 'Rosa Díaz', placas: 'abc-12d' })
         await fijar('#fechaNacimiento', '1995-03-10')
         await marcar('vehiculoPropio', 'si')
         await marcar('tieneLicencia', 'si')
@@ -108,18 +138,25 @@ test('solicitud, aprobación y perfil en el navegador', (t) =>
         await marcar('aceptaAviso', 'si')
         await captura('moto')
         await nav.clic('Enviar solicitud')
-        await nav.esperarTexto(/Recibimos tu solicitud/)
-        await nav.clic('Volver')
+        await nav.esperarTexto(/Tu solicitud está en revisión/)
+        await captura('en-revision')
+        await nav.clic('Salir')
       })
 
       await t.test('2. negocio: sin marcar el mapa no se envía; al tocarlo queda la ubicación', async () => {
-        await ir('#/solicitud')
-        await nav.esperarTexto(/Quiero unirme a Pedimo/)
+        await nav.esperarTexto(/Quiero unirme/)
+        await ir('#/registro')
+        await nav.esperarTexto(/Crea tu cuenta/)
+        await nav.evaluar('() => { document.querySelector("#telefono-registro").value = "" }')
+        const codigo = await pedirCodigo('7478880002')
+        await nav.escribir('#codigo', codigo)
+        await nav.clic('Verificar')
+        await crearClave()
         await elegir('#tipo', 'RESTAURANTE')
         await nav.esperarTexto(/Toca el mapa justo donde/)
         await elegir('#giro', 'Otro')
         await nav.esperarTexto(/¿Qué vende\?/)
-        await escribir({ nombre: 'Huaraches Luz', otroGiro: 'Huaraches', contacto: 'Luz', direccion: 'Centro 9', telefono: '7478880002' })
+        await escribir({ nombre: 'Huaraches Luz', otroGiro: 'Huaraches', contacto: 'Luz', direccion: 'Centro 9' })
         for (const clave of ['INE_FRENTE', 'INE_REVERSO', 'NEGOCIO', 'NEGOCIO_2']) await ponerFoto(clave)
         await marcar('aceptaAviso', 'si')
         await nav.clic('Enviar solicitud')
@@ -133,11 +170,39 @@ test('solicitud, aprobación y perfil en el navegador', (t) =>
         await nav.esperarTexto(/Ubicación marcada/)
         await captura('negocio')
         await nav.clic('Enviar solicitud')
-        await nav.esperarTexto(/Recibimos tu solicitud/)
+        await nav.esperarTexto(/Tu solicitud está en revisión/)
         const { latitud, longitud, giro } = await prisma.solicitud.findFirst({ where: { tipo: 'RESTAURANTE' } })
         assert.ok(Math.abs(Number(latitud) - 17.6529) < 0.001 && Math.abs(Number(longitud) + 99.3731) < 0.001)
         assert.equal(giro, 'Huaraches')
-        await nav.clic('Volver')
+        await nav.clic('Salir')
+      })
+
+      await t.test('2b. rechazada: entra, ve el motivo y todo lo que llenó, cambia una foto y reenvía', async () => {
+        await entrarAdmin()
+        await nav.clic('Rechazar') // la primera es la de Rosa
+        await nav.escribir('textarea', 'La INE no se lee')
+        await nav.clic('Confirmar rechazo')
+        await nav.esperarTexto(/Solicitud rechazada[\s\S]*Rosa Díaz/)
+        await nav.clic('Salir')
+        await entrarEn(nav, '7478880001', CLAVE)
+        await nav.esperarTexto(/Tu solicitud no se aprobó[\s\S]*La INE no se lee/)
+        await captura('rechazada')
+        await nav.clic('Corregir y reenviar')
+        await nav.esperarTexto(/Corrige tu solicitud[\s\S]*Ya la tenemos/)
+        const valores = await nav.evaluar(`() => {
+          const v = Object.fromEntries(new FormData(document.querySelector('form')))
+          return [v.tipo, v.nombre, v.fechaNacimiento, v.tipoVehiculo, v.vehiculoPropio, v.tieneLicencia, v.placas, v.licenciaVence, v.seguroVence]
+        }`)
+        assert.deepEqual(valores, ['REPARTIDOR', 'Rosa Díaz', '1995-03-10', 'MOTOCICLETA', 'si', 'si', 'ABC12D', '2099-01-01', '2099-02-01'])
+        await ponerFoto('INE_FRENTE')
+        await marcar('aceptaAviso', 'si')
+        await captura('corregir')
+        await nav.clic('Enviar solicitud')
+        await nav.esperarTexto(/Tu solicitud está en revisión/)
+        assert.equal(await prisma.foto.count({ where: { solicitud: { nombre: 'Rosa Díaz', estado: 'PENDIENTE' } } }), 5)
+        await nav.clic('Salir')
+        // Para que siga siendo la primera de la lista.
+        await prisma.solicitud.updateMany({ where: { nombre: 'Rosa Díaz' }, data: { creadaEn: new Date('2026-01-01') } })
       })
 
       await t.test('3. el administrador ve los documentos solo al pedirlos, y aprueba al repartidor', async () => {
@@ -150,8 +215,8 @@ test('solicitud, aprobación y perfil en el navegador', (t) =>
         await nav.clic('Aprobar')
         await nav.escribir('[name="ine"]', 'ROSADF12345678XY01')
         await captura('revision')
-        await nav.clic('Aprobar y crear cuenta')
-        await activarYEntrar('7478880001')
+        await nav.clic('Confirmar aprobación')
+        await entrarAprobado('7478880001')
       })
 
       await t.test('4. primera entrada: completa su perfil y entonces ve los pedidos', async () => {
@@ -165,6 +230,8 @@ test('solicitud, aprobación y perfil en el navegador', (t) =>
         await escribir({ marca: 'Italika', modelo: 'FT150', color: 'Rojo' })
         await captura('completar-perfil')
         await nav.clic('Guardar y ver pedidos')
+        await nav.esperarTexto(/Actívate para ver los pedidos/)
+        await nav.clic('Activarme')
         await nav.esperarTexto(/Recoger en Fonda Prueba/)
         assert.equal((await prisma.pedido.findUnique({ where: { id: pedido.id } })).estado, 'PENDIENTE')
 
@@ -191,8 +258,8 @@ test('solicitud, aprobación y perfil en el navegador', (t) =>
       await t.test('5. el negocio aprobado entra directo y ve su perfil con mapa y fotos', async () => {
         await entrarAdmin()
         await nav.clic('Aprobar')
-        await nav.clic('Aprobar y crear cuenta')
-        await activarYEntrar('7478880002')
+        await nav.clic('Confirmar aprobación')
+        await entrarAprobado('7478880002')
         await nav.esperarTexto(/Pedidos del día/)
         await nav.clic('Huaraches Luz')
         await captura('menu-negocio')
@@ -234,4 +301,4 @@ test('solicitud, aprobación y perfil en el navegador', (t) =>
     } finally {
       await nav.cerrar()
     }
-  }))
+  }, { mensajes: 'simulado' }))

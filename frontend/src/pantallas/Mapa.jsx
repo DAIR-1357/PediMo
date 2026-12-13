@@ -1,17 +1,35 @@
 import { useEffect, useRef, useState } from 'react'
 
 const ERRORES_GPS = {
-  1: 'No diste permiso para usar tu ubicación. Toca el mapa para marcar el negocio.',
-  2: 'No se pudo obtener tu ubicación. Toca el mapa para marcar el negocio.',
+  1: 'No diste permiso para usar tu ubicación. Toca el mapa para marcar el lugar.',
+  2: 'No se pudo obtener tu ubicación. Toca el mapa para marcar el lugar.',
   3: 'Tu ubicación tardó demasiado. Intenta de nuevo o toca el mapa.',
 }
 
+/** lugar: de qué es el punto. usarGps, tocar y mover solo se ven al marcarlo. */
+const TEXTOS = {
+  negocio: {
+    lugar: 'Ubicación del negocio',
+    usarGps: 'Estoy en el negocio: usar mi ubicación',
+    tocar: 'Toca el mapa justo donde está el negocio.',
+    mover: 'Si el punto no está en tu negocio, muévelo.',
+  },
+  entrega: {
+    lugar: 'Lugar de entrega',
+    usarGps: 'Estoy en esa dirección: usar mi ubicación',
+    tocar: 'Toca el mapa justo donde entregamos.',
+    mover: 'Si el punto no está en tu puerta, muévelo.',
+  },
+}
+
 /**
- * Mapa con la ubicación de un negocio.
+ * Mapa con una ubicación.
+ * @param de 'negocio' o 'entrega'
  * @param inicial { latitud, longitud } o null; después el mapa lleva su propio marcador
  * @param alMarcar recibe la ubicación elegida. Sin él, es de solo lectura.
  */
-export default function Mapa({ inicial = null, alMarcar }) {
+export default function Mapa({ de = 'negocio', inicial = null, alMarcar }) {
+  const textos = TEXTOS[de]
   const contenedor = useRef(null)
   const mapa = useRef(null)
   const avisar = useRef(alMarcar)
@@ -35,7 +53,7 @@ export default function Mapa({ inicial = null, alMarcar }) {
           setGps({ buscando: false, mensaje: null })
           avisar.current(ubicacion)
         }
-        mapa.current = crearMapa(contenedor.current, { ubicacion: primera, alMarcar: editable ? recibir : undefined })
+        mapa.current = crearMapa(contenedor.current, { ubicacion: primera, lugar: TEXTOS[de].lugar, alMarcar: editable ? recibir : undefined })
       },
       () => vigente && setFallo(true),
     )
@@ -44,7 +62,7 @@ export default function Mapa({ inicial = null, alMarcar }) {
       mapa.current?.quitar()
       mapa.current = null
     }
-  }, [primera, editable])
+  }, [primera, editable, de])
 
   function usarGps() {
     if (!navigator.geolocation) {
@@ -59,7 +77,7 @@ export default function Mapa({ inicial = null, alMarcar }) {
         mapa.current.marcar(ubicacion)
         setMarcada(true)
         avisar.current(ubicacion)
-        setGps({ buscando: false, mensaje: `Precisión aproximada: ${Math.round(coords.accuracy)} metros. Si el punto no está en tu negocio, muévelo.` })
+        setGps({ buscando: false, mensaje: `Precisión aproximada: ${Math.round(coords.accuracy)} metros. ${textos.mover}` })
       },
       (e) => setGps({ buscando: false, mensaje: ERRORES_GPS[e.code] ?? ERRORES_GPS[2] }),
       { enableHighAccuracy: true, timeout: 20_000 },
@@ -78,13 +96,13 @@ export default function Mapa({ inicial = null, alMarcar }) {
     <div className="campo">
       {editable && (
         <button type="button" className="boton boton-secundario" disabled={gps.buscando} onClick={usarGps}>
-          {gps.buscando ? 'Buscando…' : 'Estoy en el negocio: usar mi ubicación'}
+          {gps.buscando ? 'Buscando…' : textos.usarGps}
         </button>
       )}
       <div ref={contenedor} className="mapa" role="group" aria-label="Mapa" />
       {editable && (
         <p className="nota" role="status">
-          {gps.mensaje ?? (marcada ? 'Ubicación marcada. Puedes mover el punto.' : 'Toca el mapa justo donde está el negocio.')}
+          {gps.mensaje ?? (marcada ? 'Ubicación marcada. Puedes mover el punto.' : textos.tocar)}
         </p>
       )}
     </div>

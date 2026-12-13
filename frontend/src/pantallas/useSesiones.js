@@ -7,11 +7,13 @@ const leerTodas = () => ({
   administrador: leerToken(),
   restaurante: leerSesion('restaurante'),
   repartidor: leerSesion('repartidor'),
+  solicitante: leerSesion('solicitante'),
+  cliente: leerSesion('cliente'),
 })
 
 /**
  * Sesiones guardadas en este equipo, por rol; null si nadie ha entrado con ese rol.
- * administrador: su token. restaurante y repartidor: { id, token }, con token null si venció.
+ * administrador: su token. Los demás: { id, token }, con token null si venció.
  */
 export function useSesiones() {
   const [sesiones, setSesiones] = useState(leerTodas)

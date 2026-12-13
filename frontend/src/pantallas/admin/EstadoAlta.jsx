@@ -1,4 +1,5 @@
 import { textoEstadoAlta } from '../../admin/datos.js'
+import Estado from '../../componentes/Estado.jsx'
 import FormularioMotivo from '../FormularioMotivo.jsx'
 import Confirmacion from './Confirmacion.jsx'
 
@@ -9,7 +10,7 @@ export default function EstadoAlta({ estado, efecto, cambiar }) {
     <section className="tarjeta" aria-label="Estado" key={estado}>
       <div className="fila">
         <h2>Estado</h2>
-        <span className="estado">{textoEstadoAlta(estado)}</span>
+        <Estado valor={estado}>{textoEstadoAlta(estado)}</Estado>
       </div>
       <p className="nota">{efecto}</p>
       {estado === 'ACTIVO' ? (

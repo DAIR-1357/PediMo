@@ -17,7 +17,7 @@ function registrarReportes(router, prisma) {
 
     const [pedidos, reclamos] = await Promise.all([
       prisma.pedido.findMany({
-        where: { estado: "ENTREGADO", dia: { gte: desde, lte: hasta } },
+        where: { dia: { gte: desde, lte: hasta }, OR: [{ estado: "ENTREGADO" }, { causaCancelacion: { not: null } }] },
         select: {
           id: true,
           estado: true,
@@ -26,6 +26,8 @@ function registrarReportes(router, prisma) {
           tarifaCliente: true,
           pagoRepartidor: true,
           comisionEnvio: true,
+          causaCancelacion: true,
+          pago: { select: { estado: true, comisionProcesador: true } },
         },
       }),
       // creadoEn es un instante: se trae un margen y se filtra abajo por el día en México.
@@ -47,6 +49,7 @@ function registrarReportes(router, prisma) {
         pedidos: pedidos.map((p) => ({
           id: p.id,
           estado: p.estado,
+          causaCancelacion: p.causaCancelacion,
           montoComidaCentavos: aCentavos(p.montoComida),
           comisionCentavos: aCentavos(p.comisionRestaurante),
           tarifaClienteCentavos: aCentavos(p.tarifaCliente),
@@ -54,6 +57,10 @@ function registrarReportes(router, prisma) {
           comisionEnvioCentavos: aCentavos(p.comisionEnvio),
         })),
         reclamosCentavos: reclamos.filter(enPeriodo).map((r) => aCentavos(r.montoDescontar)),
+        // La comisión de Mercado Pago la absorbe Pedimo.
+        procesadorCentavos: pedidos
+          .filter((p) => p.pago?.estado === "APROBADO" && p.pago.comisionProcesador !== null)
+          .map((p) => aCentavos(p.pago.comisionProcesador)),
       }),
     });
   });

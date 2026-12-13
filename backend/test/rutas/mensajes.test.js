@@ -55,7 +55,7 @@ describe("mensajes al cliente en pedimo_test", () => {
     restaurante = await prisma.restaurante.create({ data: { nombre: "Fonda", direccion: "Centro 1", contacto: "555-0001" } });
     producto = await prisma.productoMenu.create({ data: { restauranteId: restaurante.id, nombre: "Guisado", precio: "150.00" } });
     repartidor = await prisma.repartidor.create({
-      data: { nombre: "Juan Pérez", telefono: "7470000001", ...leerIne("PRUEBA000000000000") },
+      data: { nombre: "Juan Pérez", telefono: "7470000001", disponibleHasta: new Date("2100-01-01"), ...leerIne("PRUEBA000000000000") },
     });
   });
 
@@ -127,6 +127,7 @@ describe("mensajes al cliente en pedimo_test", () => {
     assert.equal(pagina.cache, "no-store");
     assert.deepEqual(pagina.datos.pedido, {
       id, estado: "ASIGNADO", negocio: "Fonda", repartidor: "Juan Pérez", pagadoAnticipado: false,
+      aceptadoEn: null, listoEstimado: null, porLlegar: null,
       montoComidaCentavos: 30000, tarifaClienteCentavos: 3000, totalCobrarCentavos: 33000,
       productos: [{ productoId: producto.id, nombre: "Guisado", cantidad: 2 }], claveEntrega: CLAVE_PRUEBA,
     });

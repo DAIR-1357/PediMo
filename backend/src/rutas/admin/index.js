@@ -12,14 +12,19 @@ const { registrarSolicitudes } = require("./solicitudes");
 const { registrarFotos } = require("./fotos");
 const { registrarTarifas } = require("./tarifas");
 const { registrarPedidos } = require("./pedidos");
+const { registrarClientes } = require("./clientes");
+const { registrarParametros } = require("./parametros");
 const { registrarCortes } = require("./cortes");
 const { registrarReclamos } = require("./reclamos");
 const { registrarCuentas } = require("./cuentas");
 const { registrarReportes } = require("./reportes");
+const { registrarSoporteAdmin } = require("./soporte");
 
-function crearRutasAdmin(prisma, { ahora }) {
+function crearRutasAdmin(prisma, { ahora, tiempoReal, pagos = null, enviarAviso = null, avisarCuenta }) {
   const router = express.Router();
   router.use(identificarAdministrador(prisma, { ahora }));
+
+  router.get("/eventos", (req, res) => tiempoReal.conectar(res, ["admin"]));
 
   registrarRestaurantes(router, prisma);
   registrarRepartidores(router, prisma, { ahora });
@@ -27,11 +32,14 @@ function crearRutasAdmin(prisma, { ahora }) {
   registrarSolicitudes(router, prisma, { ahora });
   registrarFotos(router, prisma);
   registrarTarifas(router, prisma, { ahora });
-  registrarPedidos(router, prisma);
+  registrarPedidos(router, prisma, { ahora, tiempoReal, pagos, enviarAviso, avisarCuenta });
+  registrarClientes(router, prisma);
+  registrarParametros(router, prisma, { ahora });
   registrarCortes(router, prisma, { ahora });
   registrarReclamos(router, prisma, { ahora });
   registrarCuentas(router, prisma, { ahora });
   registrarReportes(router, prisma);
+  registrarSoporteAdmin(router, prisma, { ahora });
 
   // Errores de entrada con mensaje en español. El resto lo maneja la app (500 sin detalles).
   router.use((error, req, res, next) => {

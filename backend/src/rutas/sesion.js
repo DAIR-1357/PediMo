@@ -2,7 +2,7 @@
 
 const express = require("express");
 const { activar, iniciarSesion } = require("../credenciales");
-const { ErrorEntrada, leerId, leerTelefono } = require("../entrada");
+const { ErrorEntrada, leerDigitosTelefono, leerId, leerOrigen } = require("../entrada");
 const { leerToken } = require("../middleware/leerSesion");
 const { cerrarSesion } = require("../sesiones");
 
@@ -14,12 +14,21 @@ function leerSecreto(valor) {
   return valor;
 }
 
-/** Con teléfono se entra; el rol lo dice la credencial. Con rol e id se renueva una sesión vencida. */
-function leerDueno({ telefono, rol, id }) {
-  if (rol === undefined) return { telefonoAcceso: leerTelefono(telefono) };
+/**
+ * Con teléfono se entra; el rol lo dice la credencial. Con rol e id se renueva una sesión vencida.
+ * como: "cliente" entra a la cuenta de cliente de ese teléfono. Sin él, a la de repartidor, negocio o administrador:
+ * así las versiones de la app anteriores al cliente siguen igual.
+ */
+function leerDueno({ telefono, rol, id, como }) {
+  if (como !== undefined && como !== "cliente") throw new ErrorEntrada("como solo puede ser cliente");
+  if (rol === undefined) {
+    const digitos = leerDigitosTelefono(telefono);
+    return como === "cliente" ? { telefonoCliente: digitos } : { telefonoAcceso: digitos };
+  }
   if (rol === "REPARTIDOR") return { rol, repartidorId: leerId(id, "del repartidor") };
   if (rol === "RESTAURANTE") return { rol, restauranteId: leerId(id, "del negocio") };
-  throw new ErrorEntrada("rol debe ser REPARTIDOR o RESTAURANTE");
+  if (rol === "CLIENTE") return { rol, clienteId: leerId(id, "del cliente") };
+  throw new ErrorEntrada("rol debe ser REPARTIDOR, RESTAURANTE o CLIENTE");
 }
 
 function crearRutasSesion(prisma, { ahora }) {
@@ -32,7 +41,8 @@ function crearRutasSesion(prisma, { ahora }) {
   router.post("/", async (req, res) => {
     const cuerpo = req.body ?? {};
     const dueno = leerDueno(cuerpo);
-    res.json({ ok: true, ...(await iniciarSesion(prisma, dueno, leerSecreto(cuerpo.secreto), ahora())) });
+    const origen = leerOrigen(cuerpo.origen);
+    res.json({ ok: true, ...(await iniciarSesion(prisma, dueno, leerSecreto(cuerpo.secreto), ahora(), origen)) });
   });
 
   // Con el enlace que envió el administrador. Después se entra de la forma normal.

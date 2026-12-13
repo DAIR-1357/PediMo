@@ -1,4 +1,6 @@
 import { useCallback, useState } from 'react'
+import Estado from '../../componentes/Estado.jsx'
+import Vacio from '../../componentes/Vacio.jsx'
 import { formatoFechaHora, formatoPesos } from '../../formato.js'
 import { formatoDia, textoEstadoReclamo } from '../../restaurante/textos.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
@@ -13,7 +15,7 @@ function Reclamo({ reclamo: r, aprobar, rechazar }) {
     <li className="tarjeta">
       <div className="fila">
         <h2>Reclamo {r.id}</h2>
-        <span className="estado">{textoEstadoReclamo(r.estado)}</span>
+        <Estado valor={r.estado}>{textoEstadoReclamo(r.estado)}</Estado>
       </div>
       <div>
         <p><strong>{r.restaurante.nombre}</strong></p>
@@ -75,7 +77,7 @@ export default function ReclamosAdmin({ api }) {
       <ConConsulta consulta={consulta}>
         {(reclamos) => (
           <>
-            {reclamos.length === 0 && <p className="vacio">No hay reclamos que mostrar.</p>}
+            {reclamos.length === 0 && <Vacio icono="reclamos">No hay reclamos que mostrar.</Vacio>}
             <ul className="lista rejilla">
               {reclamos.map((r) => <Reclamo key={`${r.id}-${r.estado}`} reclamo={r} aprobar={aprobar} rechazar={rechazar} />)}
             </ul>

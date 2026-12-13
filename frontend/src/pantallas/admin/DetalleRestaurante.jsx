@@ -1,5 +1,7 @@
 import { useCallback, useState } from 'react'
 import { camposRestaurante, prepararRestaurante } from '../../admin/datos.js'
+import Aviso from '../../componentes/Aviso.jsx'
+import Icono from '../../componentes/Icono.jsx'
 import { contarPedidos } from '../../restaurante/textos.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
 import ConConsulta from './ConConsulta.jsx'
@@ -23,7 +25,7 @@ export default function DetalleRestaurante({ api, id }) {
 
   return (
     <>
-      <a className="volver" href="#/admin/restaurantes">Volver a negocios</a>
+      <a className="volver" href="#/admin/restaurantes"><Icono nombre="volver" />Volver a negocios</a>
       <ConConsulta consulta={consulta}>
         {({ restaurante: r, productos }) => (
           <>
@@ -52,7 +54,7 @@ export default function DetalleRestaurante({ api, id }) {
               }}
             />
             {enCurso > 0 && (
-              <p className="aviso aviso-alerta" role="status">Tiene {contarPedidos(enCurso)} en curso, que continúan hasta terminar.</p>
+              <Aviso role="status">Tiene {contarPedidos(enCurso)} en curso, que continúan hasta terminar.</Aviso>
             )}
             <EnviarAcceso cuenta={r} generar={(telefono) => api.generarEnlaceRestaurante(id, telefono)} alTerminar={recargar} />
             <EstadoAlta

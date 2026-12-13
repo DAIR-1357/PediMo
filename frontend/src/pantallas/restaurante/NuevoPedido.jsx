@@ -1,5 +1,8 @@
 import { useState } from 'react'
+import Aviso from '../../componentes/Aviso.jsx'
+import BarraAccion from '../../componentes/BarraAccion.jsx'
 import { diaLocal } from '../../cierre.js'
+import Vacio from '../../componentes/Vacio.jsx'
 import { formatoPesos } from '../../formato.js'
 import { nuevoIdRegistro, prepararRegistro } from '../../restaurante/registro.js'
 import { formatoDia } from '../../restaurante/textos.js'
@@ -79,20 +82,22 @@ function Confirmacion({ registro, montos, menu, api, alCorregir }) {
           <dd>{formatoPesos(montos.montoComidaCentavos)}</dd>
           <dt>Envío</dt>
           <dd>{formatoPesos(montos.tarifaClienteCentavos)}</dd>
-          <dt>Total que paga el cliente</dt>
-          <dd>{formatoPesos(montos.totalClienteCentavos)}</dd>
+          <dt className="monto-principal">Total que paga el cliente</dt>
+          <dd className="monto-principal">{formatoPesos(montos.totalClienteCentavos)}</dd>
           <dt>Tu comisión al entregarse</dt>
           <dd>{formatoPesos(montos.comisionRestauranteCentavos)}</dd>
         </dl>
       </section>
-      {error && <p className="aviso aviso-error" role="alert">{error}</p>}
-      {incierto && (
-        <p className="aviso aviso-alerta">No sabemos si el pedido quedó registrado. Toca Confirmar otra vez: no se duplica.</p>
-      )}
-      <div className="botones">
-        <button type="button" className="boton boton-secundario" disabled={ocupado || incierto} onClick={alCorregir}>Corregir</button>
-        <button type="button" className="boton" disabled={ocupado} onClick={confirmar}>Confirmar pedido</button>
-      </div>
+      <BarraAccion>
+        {error && <Aviso tipo="error" role="alert">{error}</Aviso>}
+        {incierto && (
+          <Aviso>No sabemos si el pedido quedó registrado. Toca Confirmar otra vez: no se duplica.</Aviso>
+        )}
+        <div className="botones">
+          <button type="button" className="boton boton-secundario" disabled={ocupado || incierto} onClick={alCorregir}>Corregir</button>
+          <button type="button" className="boton" disabled={ocupado} onClick={confirmar}>Confirmar pedido</button>
+        </div>
+      </BarraAccion>
     </>
   )
 }
@@ -133,38 +138,42 @@ export default function NuevoPedido({ api }) {
     <>
       <EstadoConsulta consulta={consulta} />
       {menu?.length === 0 && (
-        <p className="vacio">No tienes productos activos. <a href="#/restaurante/menu">Ir a tu menú</a></p>
+        <Vacio icono="menu">No tienes productos activos. <a href="#/restaurante/menu">Ir a tu menú</a></Vacio>
       )}
       {menu?.length > 0 && (
-        <form className="formulario" onSubmit={revisar} noValidate>
-          <section className="tarjeta" aria-labelledby="titulo-menu">
-            <h2 id="titulo-menu">Productos</h2>
-            <ul className="lista">
-              {menu.map((p) => (
-                <Producto
-                  key={p.id}
-                  producto={p}
-                  cantidad={cantidades[p.id] ?? 0}
-                  alCambiar={(n) => setCantidades((c) => ({ ...c, [p.id]: n }))}
-                />
-              ))}
-            </ul>
-          </section>
-          <section className="tarjeta" aria-labelledby="titulo-entrega">
-            <h2 id="titulo-entrega">Entrega</h2>
-            <label htmlFor="clienteNombre">Nombre del cliente</label>
-            <input {...campo('clienteNombre')} maxLength={100} />
-            <label htmlFor="clienteTelefono">Teléfono del cliente, con WhatsApp</label>
-            <input {...campo('clienteTelefono')} type="tel" maxLength={30} />
-            <label htmlFor="clienteDireccion">Dirección del cliente</label>
-            <textarea {...campo('clienteDireccion')} rows={2} maxLength={300} />
-            <label htmlFor="distanciaKm">Distancia en km</label>
-            <input {...campo('distanciaKm')} inputMode="decimal" />
-            <label htmlFor="dia">Día</label>
-            <input {...campo('dia')} type="date" />
-          </section>
-          {error && <p className="aviso aviso-error" role="alert">{error}</p>}
-          <button type="submit" className="boton" disabled={ocupado}>Ver total</button>
+        <form className="formulario formulario-pantalla" onSubmit={revisar} noValidate>
+          <div className="rejilla">
+            <section className="tarjeta" aria-labelledby="titulo-menu">
+              <h2 id="titulo-menu">Productos</h2>
+              <ul className="lista">
+                {menu.map((p) => (
+                  <Producto
+                    key={p.id}
+                    producto={p}
+                    cantidad={cantidades[p.id] ?? 0}
+                    alCambiar={(n) => setCantidades((c) => ({ ...c, [p.id]: n }))}
+                  />
+                ))}
+              </ul>
+            </section>
+            <section className="tarjeta" aria-labelledby="titulo-entrega">
+              <h2 id="titulo-entrega">Entrega</h2>
+              <label htmlFor="clienteNombre">Nombre del cliente</label>
+              <input {...campo('clienteNombre')} maxLength={100} />
+              <label htmlFor="clienteTelefono">Teléfono del cliente, con WhatsApp</label>
+              <input {...campo('clienteTelefono')} type="tel" maxLength={30} />
+              <label htmlFor="clienteDireccion">Dirección del cliente</label>
+              <textarea {...campo('clienteDireccion')} rows={2} maxLength={300} />
+              <label htmlFor="distanciaKm">Distancia en km</label>
+              <input {...campo('distanciaKm')} inputMode="decimal" />
+              <label htmlFor="dia">Día</label>
+              <input {...campo('dia')} type="date" />
+            </section>
+          </div>
+          <BarraAccion>
+            {error && <Aviso tipo="error" role="alert">{error}</Aviso>}
+            <button type="submit" className="boton" disabled={ocupado}>Ver total</button>
+          </BarraAccion>
         </form>
       )}
     </>

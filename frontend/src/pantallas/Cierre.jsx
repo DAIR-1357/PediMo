@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { avisoNoIncluidos, diaLocal, lineaEfectivo } from '../cierre.js'
+import Aviso from '../componentes/Aviso.jsx'
 import { formatoPesos } from '../formato.js'
+import CuentaPedimo from './CuentaPedimo.jsx'
 
 export default function Cierre({ vista, estado, acciones }) {
   const [dia, setDia] = useState(() => diaLocal(new Date()))
@@ -33,17 +35,17 @@ export default function Cierre({ vista, estado, acciones }) {
     <>
       <label htmlFor="dia-cierre">Día</label>
       <input id="dia-cierre" type="date" value={dia} onChange={(e) => e.target.value && setDia(e.target.value)} />
-      {aviso && <p className="aviso aviso-alerta" role="status">{aviso}</p>}
+      {aviso && <Aviso role="status">{aviso}</Aviso>}
       {sinConexion && (
         <p className="nota">{visible ? 'Estos son los últimos montos recibidos.' : 'Para ver el cierre necesitas señal.'}</p>
       )}
-      {error && !sinConexion && <p className="aviso aviso-error" role="alert">{error}</p>}
+      {error && !sinConexion && <Aviso tipo="error" role="alert">{error}</Aviso>}
       {visible && (
         <section className="tarjeta" aria-label="Montos del cierre">
           <p>{visible.pedidosEntregados === 1 ? '1 pedido entregado' : `${visible.pedidosEntregados} pedidos entregados`}</p>
           <dl className="montos montos-cierre">
-            <dt>{efectivo.etiqueta}</dt>
-            <dd>{efectivo.monto}</dd>
+            <dt className="monto-principal">{efectivo.etiqueta}</dt>
+            <dd className="monto-principal">{efectivo.monto}</dd>
             <dt>Tus ganancias</dt>
             <dd>{formatoPesos(visible.ganancias.centavos)}</dd>
             <dt>Total cobrado a clientes</dt>
@@ -51,6 +53,7 @@ export default function Cierre({ vista, estado, acciones }) {
           </dl>
         </section>
       )}
+      <CuentaPedimo acciones={acciones} sinConexion={sinConexion} version={vista.ultimaSincronizacion} />
     </>
   )
 }

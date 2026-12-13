@@ -210,11 +210,14 @@ describe("cuentas, entregas y reportes en /api/admin, en pedimo_test", () => {
       desde: DIA,
       hasta: DIA,
       pedidosEntregados: 1,
+      canceladosCobrados: 0,
       ventasCentavos: 30000,
       comisionesRestauranteCentavos: 3000,
       comisionesEnvioCentavos: 300,
       reclamosAprobados: 1,
       reclamosAprobadosCentavos: 1050,
+      comisionesProcesadorCentavos: 0,
+      perdidasCancelacionCentavos: 0,
       utilidadCentavos: 2250,
     });
   });

@@ -2,28 +2,34 @@
 
 import { useSyncExternalStore } from 'react'
 
-const PANTALLAS = ['pedidos', 'disponibles', 'cierre', 'perfil']
+const PANTALLAS = ['pedidos', 'disponibles', 'cierre', 'perfil', 'soporte']
+
+/** 'pedidos/7' es el detalle del pedido; 'soporte/7', un reporte sobre él. Devuelve null si es otra ruta. */
+function leerRutaDePedido(ruta) {
+  const [, pantalla, id] = /^(pedidos|soporte)\/([1-9]\d{0,9})$/.exec(ruta) ?? []
+  return id ? { pantalla: pantalla === 'pedidos' ? 'detalle' : 'soporte', pedidoId: Number(id) } : null
+}
 
 /** Función pura: '#/pedidos/7' → { pantalla: 'detalle', pedidoId: 7 }. Lo desconocido lleva a pedidos. */
 export function leerRuta(hash) {
-  const detalle = /^#\/pedidos\/([1-9]\d{0,9})$/.exec(hash)
-  if (detalle) return { pantalla: 'detalle', pedidoId: Number(detalle[1]) }
+  const dePedido = leerRutaDePedido(/^#\/(.*)$/.exec(hash)?.[1])
+  if (dePedido) return dePedido
   const nombre = /^#\/([a-z]+)$/.exec(hash)?.[1]
   return { pantalla: PANTALLAS.includes(nombre) ? nombre : 'pedidos' }
 }
 
-const PANTALLAS_RESTAURANTE = ['pedidos', 'nuevo', 'menu', 'ventas', 'reclamos', 'perfil']
+const PANTALLAS_RESTAURANTE = ['pedidos', 'nuevo', 'menu', 'tienda', 'ventas', 'reclamos', 'perfil', 'soporte']
 
 /** '#/restaurante/pedidos/7' → { pantalla: 'detalle', pedidoId: 7 }. Devuelve null si no es una ruta del restaurante. */
 export function leerRutaRestaurante(hash) {
   const partes = /^#\/restaurante(?:\/(.*))?$/.exec(hash)
   if (!partes) return null
-  const detalle = /^pedidos\/([1-9]\d{0,9})$/.exec(partes[1])
-  if (detalle) return { pantalla: 'detalle', pedidoId: Number(detalle[1]) }
+  const dePedido = leerRutaDePedido(partes[1])
+  if (dePedido) return dePedido
   return { pantalla: PANTALLAS_RESTAURANTE.includes(partes[1]) ? partes[1] : 'pedidos' }
 }
 
-const PANTALLAS_ADMIN = ['pedidos', 'solicitudes', 'restaurantes', 'repartidores', 'tarifas', 'cortes', 'reclamos', 'reportes']
+const PANTALLAS_ADMIN = ['pedidos', 'solicitudes', 'restaurantes', 'repartidores', 'clientes', 'tarifas', 'reglas', 'cortes', 'reclamos', 'soporte', 'reportes']
 
 /** '#/admin/restaurantes/7' → { pantalla: 'restaurantes', id: 7 }. Devuelve null si no es una ruta del administrador. */
 export function leerRutaAdmin(hash) {
@@ -34,9 +40,34 @@ export function leerRutaAdmin(hash) {
   return { pantalla: PANTALLAS_ADMIN.includes(partes[1]) ? partes[1] : 'pedidos' }
 }
 
-/** Pantallas que se abren sin sesión: los enlaces de WhatsApp, la solicitud y el aviso. null si es otra ruta. */
+// --- Cliente ---
+
+export const INICIO_CLIENTE = '#/c/inicio'
+/** Acceso de repartidores, negocios y administrador. */
+export const RUTA_ENTRAR = '#/entrar'
+
+const PANTALLAS_CLIENTE = ['inicio', 'carrito', 'entrar', 'registro', 'confirmar', 'pedidos', 'direcciones', 'perfil']
+
+/**
+ * '#/c/negocio/7' → { pantalla: 'negocio', id: 7 }. Devuelve null si no es una ruta del cliente.
+ * El servidor arma los enlaces '#/c/pedido/ID' y '#/c/pago-simulado/ID' (backend/src/pagos): no cambiarlos.
+ */
+export function leerRutaCliente(hash) {
+  const partes = /^#\/c(?:\/(.*))?$/.exec(hash)
+  if (!partes) return null
+  const [, pantalla, id] = /^(negocio|pedido)\/([1-9]\d{0,9})$/.exec(partes[1]) ?? []
+  if (id) return { pantalla, id: Number(id) }
+  const [, pago] = /^pago-simulado\/([\w-]{1,64})$/.exec(partes[1]) ?? []
+  if (pago) return { pantalla: 'pago-simulado', id: pago }
+  return { pantalla: PANTALLAS_CLIENTE.includes(partes[1]) ? partes[1] : 'inicio' }
+}
+
+/** Sin nada en la ruta: con sesión de trabajo se abre lo suyo; sin ella, el catálogo. */
+export const esRutaVacia = (hash) => ['', '#', '#/'].includes(hash)
+
+/** Pantallas que se abren sin sesión: los enlaces de WhatsApp, el registro y el aviso. null si es otra ruta. */
 export function leerRutaPublica(hash) {
-  if (hash === '#/solicitud') return { pantalla: 'solicitud' }
+  if (hash === '#/registro') return { pantalla: 'registro' }
   if (hash === '#/privacidad') return { pantalla: 'privacidad' }
   const [, pantalla, token] = /^#\/(activar|pedido)\/([\w-]+)$/.exec(hash) ?? []
   return token ? { pantalla, token } : null
@@ -48,10 +79,12 @@ export const INICIO_POR_ROL = {
   administrador: '#/admin/pedidos',
   restaurante: '#/restaurante/pedidos',
   repartidor: '#/pedidos',
+  solicitante: '#/solicitud',
 }
 
 /** Las rutas sin prefijo son del repartidor. */
 export function rolDeRuta(hash) {
+  if (hash === INICIO_POR_ROL.solicitante) return 'solicitante'
   if (leerRutaAdmin(hash)) return 'administrador'
   return leerRutaRestaurante(hash) ? 'restaurante' : 'repartidor'
 }

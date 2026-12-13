@@ -57,21 +57,46 @@ function datosNegocio(v, ubicacion) {
   return { giro, direccion: v.direccion, contacto: v.contacto, ubicacion }
 }
 
+/** Valores para volver a llenar el formulario con una solicitud anterior. Sin ella, vacíos. */
+export function valoresIniciales(anterior) {
+  if (!anterior) return {}
+  const { tipo, nombre, giro, direccion, contacto, fechaNacimiento, tipoVehiculo, placas, licenciaVence, seguroVence } = anterior
+  if (tipo === 'RESTAURANTE') {
+    const enLista = GIROS.includes(giro)
+    return { nombre, direccion, contacto, giro: enLista ? giro : OTRO_GIRO, otroGiro: enLista ? '' : giro }
+  }
+  if (tipoVehiculo !== 'MOTOCICLETA') return { nombre, fechaNacimiento }
+  const vehiculoPropio = anterior.vehiculoPropio ? 'si' : 'no'
+  return { nombre, fechaNacimiento, vehiculoPropio, tieneLicencia: 'si', placas, licenciaVence, seguroVence }
+}
+
+/** [{ id, tipo }] → { [clave]: id }. Las del negocio se numeran como en el formulario. */
+export function clavesDeFotos(fotos = []) {
+  const claves = {}
+  for (const { id, tipo } of fotos) {
+    let clave = tipo
+    for (let n = 2; Object.hasOwn(claves, clave); n++) clave = `${tipo}_${n}`
+    claves[clave] = id
+  }
+  return claves
+}
+
 /**
  * @param v valores del formulario, como texto
  * @param fotos { [clave]: JPEG en base64 }. Las que no correspondan a lo elegido no se mandan.
+ * @param guardadas { [clave]: id } fotos de la solicitud anterior. Se usan donde no hay una nueva.
  * @param hoy AAAA-MM-DD
  */
-export function prepararSolicitud(v, { fotos, ubicacion, hoy }) {
+export function prepararSolicitud(v, { fotos, guardadas = {}, ubicacion, hoy }) {
   const esRepartidor = v.tipo === 'REPARTIDOR'
   exigir(v.nombre.trim(), 'Falta el nombre')
   const propios = esRepartidor ? datosRepartidor(v, hoy) : datosNegocio(v, ubicacion)
-  exigir(v.telefono.replace(/\D/g, '').length >= 10, 'El teléfono debe tener 10 dígitos')
   const campos = [...documentosDe(v.tipo, v.tipoVehiculo), ...(esRepartidor ? [] : FOTOS_NEGOCIO)]
-  for (const [clave, etiqueta] of campos) exigir(fotos[clave] || OPCIONALES.includes(clave), `Falta la foto: ${etiqueta}`)
+  for (const [clave, etiqueta] of campos) exigir(fotos[clave] || guardadas[clave] || OPCIONALES.includes(clave), `Falta la foto: ${etiqueta}`)
   exigir(v.aceptaAviso, 'Para continuar debes aceptar el aviso de privacidad')
   return {
-    tipo: v.tipo, nombre: v.nombre, telefono: v.telefono, ...propios, aceptaAviso: true,
+    tipo: v.tipo, nombre: v.nombre, ...propios, aceptaAviso: true,
     fotos: campos.filter(([clave]) => fotos[clave]).map(([clave]) => ({ tipo: clave.replace(/_\d$/, ''), imagen: fotos[clave] })),
+    fotosGuardadas: campos.filter(([clave]) => !fotos[clave] && guardadas[clave]).map(([clave]) => guardadas[clave]),
   }
 }

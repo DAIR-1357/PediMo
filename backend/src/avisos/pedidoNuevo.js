@@ -1,0 +1,44 @@
+// Aviso de pedido nuevo a los repartidores que pueden tomarlo.
+
+const { aCentavos, aPesos } = require("../calculos/dinero");
+const { CAMPOS_CAPITAL, calcularDisponible, capitalRequerido } = require("../capitalRepartidor");
+const { ESTADOS_ACTIVOS, MAX_PEDIDOS_ACTIVOS } = require("../limites");
+
+/** Teléfonos con sesión vigente en la app, de repartidores que ahora mismo podrían tomar este pedido. */
+async function buscarTelefonos(prisma, pedido, ahora) {
+  const sesiones = await prisma.sesion.findMany({
+    where: {
+      origen: "APP",
+      tokenPush: { not: null },
+      expiraEn: { gt: ahora },
+      credencial: { repartidor: { estado: "ACTIVO", perfilPendiente: false, disponibleHasta: { gt: ahora } } },
+    },
+    select: {
+      tokenPush: true,
+      credencial: { select: { repartidor: { select: { capitalMaximo: true, pedidos: { where: { estado: { in: ESTADOS_ACTIVOS } }, select: CAMPOS_CAPITAL } } } } },
+    },
+  });
+  const puedeTomarlo = ({ capitalMaximo, pedidos }) =>
+    pedidos.length < MAX_PEDIDOS_ACTIVOS && capitalRequerido(pedido) <= calcularDisponible(capitalMaximo, pedidos);
+  return sesiones.filter((s) => puedeTomarlo(s.credencial.repartidor)).map((s) => s.tokenPush);
+}
+
+/**
+ * Nunca lanza: el pedido ya está guardado y se ve en la lista aunque el aviso falle. No se reintenta.
+ * El texto sale en la pantalla bloqueada: no lleva datos del cliente.
+ */
+async function avisarPedidoNuevo(prisma, enviar, { pedido, negocio, ahora, registrarError = console.error }) {
+  try {
+    const telefonos = await buscarTelefonos(prisma, pedido, ahora);
+    const aviso = { titulo: "Pedido nuevo", texto: `${negocio}. Ganas $${aPesos(aCentavos(pedido.pagoRepartidor))}` };
+    const resultados = await Promise.allSettled(telefonos.map((tokenPush) => enviar({ ...aviso, tokenPush })));
+    const fallas = resultados.map((r, i) => ({ error: r.reason, tokenPush: telefonos[i] })).filter((f) => f.error);
+    const inservibles = fallas.filter((f) => f.error.inservible).map((f) => f.tokenPush);
+    if (inservibles.length > 0) await prisma.sesion.updateMany({ where: { tokenPush: { in: inservibles } }, data: { tokenPush: null } });
+    for (const { error } of fallas) if (!error.inservible) registrarError(`Aviso del pedido ${pedido.id}: ${error.message}`);
+  } catch (error) {
+    registrarError(`Aviso del pedido ${pedido.id}: ${error.name}`);
+  }
+}
+
+module.exports = { avisarPedidoNuevo };

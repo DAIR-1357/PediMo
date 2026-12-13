@@ -13,7 +13,9 @@ function montosPedido(p) {
     comisionEnvioCentavos: aCentavos(p.comisionEnvio),
     // Lo que el repartidor cobra al cliente: comida + tarifa del envío.
     // Con pago anticipado el restaurante ya cobró la comida: solo se cobra la tarifa.
-    totalCobrarCentavos: (p.pagadoAnticipado ? 0 : montoComidaCentavos) + tarifaClienteCentavos,
+    // Con tarjeta el cliente ya pagó todo a Pedimo: no se cobra nada.
+    totalCobrarCentavos:
+      p.metodoPago === "TARJETA" ? 0 : (p.pagadoAnticipado ? 0 : montoComidaCentavos) + tarifaClienteCentavos,
   };
 }
 

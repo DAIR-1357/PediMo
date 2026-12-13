@@ -16,7 +16,9 @@ Fuente de verdad: docs/Pedimo_Requerimientos.docx. Consulta solo la sección nec
 - Repartidor paga la comida al restaurante y cobra al cliente el total al entregar.
 - Comisión del negocio, de cualquier giro: 10% del monto de los productos, se paga en corte semanal (domingo, plazo martes).
 - Comisión de envío de la plataforma: 10% de la tarifa. Repartidor recibe 90%, mínimo $15.
-- Máximo 2 pedidos simultáneos por repartidor.
+- Máximo 2 pedidos simultáneos por repartidor, sin rebasar su capital ($500 por defecto). Tarjeta y pago anticipado no usan capital.
+- Cliente nuevo de la app (menos de 2 pedidos entregados): máximo $300 en productos en efectivo y un pedido en efectivo a la vez. Se configura en el panel, en Reglas.
+- Cliente de la app que no paga en efectivo: queda bloqueado hasta que el administrador lo desbloquea.
 - Repartidor: 18 años cumplidos. En motocicleta, licencia y seguro vigentes; en bicicleta no se piden.
 
 ## Reglas técnicas

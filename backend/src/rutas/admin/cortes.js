@@ -1,7 +1,7 @@
 // Corte semanal por restaurante: consultar, generar y registrar el pago.
 
 const { ErrorEntrada, ID_MAXIMO, fechaISO, leerDia, leerId, leerTexto } = require("../../entrada");
-const { consultarCorte } = require("../../cortes");
+const { COBRABLES, consultarCorte } = require("../../cortes");
 const { esLunes, fechaLarga, lunesDe, sumarDias } = require("../../semana");
 const { aPesos } = require("../../calculos/dinero");
 const { auditar, bloquearRestaurante } = require("./comun");
@@ -44,9 +44,9 @@ async function presentarCorte(cliente, restaurante, lunes) {
 }
 
 /** Une los pedidos y reclamos al corte. Si alguno ya tuviera corte, se deshace todo. */
-async function asignarAlCorte(modelo, filas, estado, corteId) {
+async function asignarAlCorte(modelo, filas, condicion, corteId) {
   const { count } = await modelo.updateMany({
-    where: { id: { in: filas.map((f) => f.id) }, estado, corteId: null },
+    where: { id: { in: filas.map((f) => f.id) }, corteId: null, ...condicion },
     data: { corteId },
   });
   if (count !== filas.length) throw new Error(`Corte ${corteId}: se asignaron ${count} de ${filas.length} registros`);
@@ -95,12 +95,13 @@ function registrarCortes(router, prisma, { ahora }) {
           comisionTotal: aPesos(montos.comisionCentavos),
           descuentos: aPesos(montos.descuentosCentavos),
           saldoAnterior: aPesos(montos.saldoAnteriorCentavos),
-          // Sin nada que pagar queda PAGADO, sin fecha de pago.
-          estado: montos.aPagarCentavos === 0 ? "PAGADO" : "PENDIENTE",
+          comidaTarjeta: aPesos(montos.comidaTarjetaCentavos),
+          // Sin nada que pagar en ningún sentido queda PAGADO, sin fecha de pago.
+          estado: montos.aPagarCentavos === 0 && montos.pagoAlNegocioCentavos === 0 ? "PAGADO" : "PENDIENTE",
         },
       });
-      await asignarAlCorte(tx.pedido, pedidos, "ENTREGADO", id);
-      await asignarAlCorte(tx.reclamo, reclamos, "APROBADO", id);
+      await asignarAlCorte(tx.pedido, pedidos, COBRABLES, id);
+      await asignarAlCorte(tx.reclamo, reclamos, { estado: "APROBADO" }, id);
 
       const { datos } = await presentarCorte(tx, restaurante, lunes);
       await auditar(tx, {
@@ -115,6 +116,7 @@ function registrarCortes(router, prisma, { ahora }) {
   });
 
   // Pago completo, con el folio de la transferencia o del recibo firmado. Repetirlo no cambia el primer pago.
+  // Con pagoAlNegocioCentavos el pago va de Pedimo al negocio: el folio es el de esa transferencia.
   router.post("/cortes/:id/pagar", async (req, res) => {
     const id = leerId(req.params.id, "del corte");
     const comprobante = leerTexto(req.body?.comprobante, "el comprobante", 200);
@@ -133,7 +135,13 @@ function registrarCortes(router, prisma, { ahora }) {
         entidadId: id,
         accion: "PAGADO",
         valorAnterior: { estado: anterior.estado },
-        valorNuevo: { estado: "PAGADO", fechaPago: datos.fechaPago, montoCentavos: datos.aPagarCentavos, comprobante },
+        valorNuevo: {
+          estado: "PAGADO",
+          fechaPago: datos.fechaPago,
+          montoCentavos: datos.aPagarCentavos,
+          pagoAlNegocioCentavos: datos.pagoAlNegocioCentavos,
+          comprobante,
+        },
       });
       return { repetido: false, corte: datos };
     });

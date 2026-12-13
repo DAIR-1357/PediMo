@@ -1,0 +1,53 @@
+import { CARRITO_VACIO, cambiarCantidad, cambiarNotas, MAX_CANTIDAD, subtotalCentavos } from '../../cliente/carrito.js'
+import BarraAccion from '../../componentes/BarraAccion.jsx'
+import Campo from '../../componentes/Campo.jsx'
+import Cantidad from '../../componentes/Cantidad.jsx'
+import Icono from '../../componentes/Icono.jsx'
+import Vacio from '../../componentes/Vacio.jsx'
+import { formatoPesos } from '../../formato.js'
+import { INICIO_CLIENTE } from '../../rutas.js'
+import Confirmacion from '../admin/Confirmacion.jsx'
+
+const MAX_NOTAS = 140 // el mismo límite del servidor
+
+export default function Carrito({ carrito, setCarrito }) {
+  const { negocio, productos } = carrito
+  if (negocio === null) {
+    return <Vacio icono="carrito">Tu carrito está vacío. <a href={INICIO_CLIENTE}>Ver negocios</a></Vacio>
+  }
+  return (
+    <>
+      <a className="volver" href={`#/c/negocio/${negocio.id}`}><Icono nombre="volver" />Agregar más de {negocio.nombre}</a>
+      <ul className="lista rejilla">
+        {productos.map((p) => (
+          <li key={p.id} className="tarjeta">
+            <div className="fila">
+              <h2>{p.nombre}</h2>
+              <strong>{formatoPesos(p.precioCentavos * p.cantidad)}</strong>
+            </div>
+            <Cantidad nombre={p.nombre} valor={p.cantidad} maximo={MAX_CANTIDAD} alCambiar={(n) => setCarrito(cambiarCantidad(carrito, p.id, n))} />
+            <Campo
+              id={`notas-${p.id}`}
+              etiqueta="Notas (opcional)"
+              placeholder="Sin cebolla, bien cocido…"
+              maxLength={MAX_NOTAS}
+              autoComplete="off"
+              value={p.notas}
+              onChange={(e) => setCarrito(cambiarNotas(carrito, p.id, e.target.value))}
+            />
+          </li>
+        ))}
+      </ul>
+      <Confirmacion
+        textoAbrir="Vaciar carrito"
+        pregunta="Se quitarán todos los productos."
+        textoConfirmar="Confirmar: vaciar"
+        alConfirmar={() => setCarrito(CARRITO_VACIO)}
+      />
+      <BarraAccion>
+        <p className="fila"><span>Productos, sin envío</span><strong>{formatoPesos(subtotalCentavos(carrito))}</strong></p>
+        <a className="boton" href="#/c/confirmar">Continuar</a>
+      </BarraAccion>
+    </>
+  )
+}

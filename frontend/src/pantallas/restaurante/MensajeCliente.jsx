@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import Aviso from '../../componentes/Aviso.jsx'
+import Estado from '../../componentes/Estado.jsx'
 import { textoMensaje } from '../../restaurante/textos.js'
 import { useAccion } from '../useAccion.js'
 
@@ -43,13 +45,13 @@ export default function MensajeCliente({ estado, telefono, reenviar, corregir, r
     <section className="tarjeta" aria-label="Mensaje al cliente">
       <div className="fila">
         <h2>Mensaje al cliente</h2>
-        <span className="estado">{textoMensaje(estado)}</span>
+        <Estado valor={estado}>{textoMensaje(estado)}</Estado>
       </div>
       <p>Dile al cliente que le llegará un WhatsApp de Pedimo al {telefono} con su pedido y su clave de entrega.</p>
       {estado === 'FALLIDO' && (
-        <p className="aviso aviso-error" role="alert">
+        <Aviso tipo="error" role="alert">
           El mensaje no llegó. Revisa el teléfono con el cliente. Si no tiene WhatsApp, pide al administrador que lo llame.
-        </p>
+        </Aviso>
       )}
       {error && <p className="texto-error" role="alert">{error}</p>}
       {corrigiendo ? (

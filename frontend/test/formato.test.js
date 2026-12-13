@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { formatoPesos } from '../src/formato.js'
+import { formatoHora, formatoPesos } from '../src/formato.js'
 
 test('formatoPesos: centavos enteros a pesos', () => {
   const casos = [
@@ -13,4 +13,8 @@ test('formatoPesos: centavos enteros a pesos', () => {
 
 test('formatoPesos: rechaza lo que no sean centavos enteros', () => {
   for (const malo of [1.5, NaN, '300', null, undefined]) assert.throws(() => formatoPesos(malo), TypeError)
+})
+
+test('formatoHora: hora del teléfono, sin fecha', () => {
+  assert.match(formatoHora(new Date(2026, 11, 7, 23, 5).toISOString()), /^11:05\sp\.\s?m\.$/)
 })

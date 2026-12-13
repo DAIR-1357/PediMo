@@ -4,7 +4,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { leerMensajes } = require("../src/mensajes/configuracion");
 const { armarMensaje, resumirProductos } = require("../src/mensajes/textos");
-const { crearEnvioMeta, crearEnvioSimulado } = require("../src/mensajes/whatsapp");
+const { crearEnvioCodigo, crearEnvioMeta, crearEnvioSimulado } = require("../src/mensajes/whatsapp");
 
 const META = {
   PEDIMO_WHATSAPP: "meta",
@@ -99,4 +99,20 @@ test("crearEnvioSimulado: escribe el enlace del cliente", async () => {
   const lineas = [];
   await crearEnvioSimulado({ urlApp: "http://localhost:5173" }, { escribir: (t) => lineas.push(t) })(ENVIO);
   assert.match(lineas.join("\n"), /http:\/\/localhost:5173\/#\/pedido\/TOKEN$/);
+});
+
+test("crearEnvioCodigo: apagado no hay; simulado lo escribe; Meta recibe el código en el texto y en el botón", async () => {
+  assert.equal(crearEnvioCodigo({ modo: "apagado" }), null);
+  const lineas = [];
+  await crearEnvioCodigo({ modo: "simulado" }, { escribir: (l) => lineas.push(l) })({ telefono: "7471112233", codigo: "012345" });
+  assert.match(lineas[0], /7471112233: 012345/);
+
+  let cuerpo;
+  const fetch = async (url, opciones) => {
+    cuerpo = JSON.parse(opciones.body);
+    return new Response(JSON.stringify({ messages: [{ id: "wamid.1" }] }));
+  };
+  await crearEnvioCodigo({ modo: "meta", token: "t", idNumero: "1" }, { fetch })({ telefono: "7471112233", codigo: "012345" });
+  assert.deepEqual([cuerpo.to, cuerpo.template.name, "biz_opaque_callback_data" in cuerpo], ["527471112233", "codigo_verificacion", false]);
+  assert.deepEqual(cuerpo.template.components.map((c) => c.parameters[0].text), ["012345", "012345"]);
 });

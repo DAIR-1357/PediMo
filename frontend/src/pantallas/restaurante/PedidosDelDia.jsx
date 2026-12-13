@@ -1,14 +1,18 @@
 import { useCallback, useState } from 'react'
 import { diaLocal } from '../../cierre.js'
+import Vacio from '../../componentes/Vacio.jsx'
 import { formatoPesos } from '../../formato.js'
-import { textoEstadoPedido } from '../../restaurante/textos.js'
+import Aviso from '../../componentes/Aviso.jsx'
+import TarjetaPedido from '../../componentes/TarjetaPedido.jsx'
+import { porAceptarPrimero, textoEstadoPedido } from '../../restaurante/textos.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
 import EstadoConsulta from './EstadoConsulta.jsx'
 
 export default function PedidosDelDia({ api }) {
   const [dia, setDia] = useState(() => diaLocal(new Date()))
-  const consulta = useConsulta(useCallback(() => api.obtenerPedidos(dia), [api, dia]))
-  const pedidos = consulta.datos
+  const consulta = useConsulta(useCallback(() => api.obtenerPedidos(dia), [api, dia]), { enVivo: true })
+  const pedidos = consulta.datos && porAceptarPrimero(consulta.datos)
+  const porAceptar = pedidos?.filter((p) => p.estado === 'POR_CONFIRMAR').length ?? 0
 
   return (
     <>
@@ -19,21 +23,27 @@ export default function PedidosDelDia({ api }) {
         <button type="button" className="boton boton-secundario" onClick={consulta.recargar}>Actualizar lista</button>
       )}
       {pedidos?.length === 0 && (
-        <p className="vacio">No hay pedidos de este día. <a href="#/restaurante/nuevo">Registrar un pedido</a></p>
+        <Vacio icono="pedidos">No hay pedidos de este día. <a href="#/restaurante/nuevo">Registrar un pedido</a></Vacio>
       )}
-      {pedidos?.map((p) => (
-        <a key={p.id} className="tarjeta tarjeta-enlace" href={`#/restaurante/pedidos/${p.id}`}>
-          <span className="fila">
-            <strong>Pedido {p.id}</strong>
-            <span className="estado">{textoEstadoPedido(p.estado)}</span>
-          </span>
-          <span>{p.clienteNombre}, {p.clienteDireccion}</span>
-          <span className="fila">
-            <span>Productos</span>
-            <strong>{formatoPesos(p.montoComidaCentavos)}</strong>
-          </span>
-        </a>
-      ))}
+      {porAceptar > 0 && (
+        <Aviso role="status">
+          {porAceptar === 1 ? 'Tienes 1 pedido por aceptar.' : `Tienes ${porAceptar} pedidos por aceptar.`} Responde pronto: si tardas, se rechaza solo.
+        </Aviso>
+      )}
+      <div className="rejilla">
+        {pedidos?.map((p) => (
+          <TarjetaPedido
+            key={p.id}
+            href={`#/restaurante/pedidos/${p.id}`}
+            id={p.id}
+            estado={p.estado}
+            textoEstado={textoEstadoPedido(p.estado)}
+            destino={`${p.clienteNombre}, ${p.clienteDireccion}`}
+            etiquetaMonto="Productos"
+            monto={formatoPesos(p.montoComidaCentavos)}
+          />
+        ))}
+      </div>
     </>
   )
 }

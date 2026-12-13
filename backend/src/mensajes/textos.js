@@ -6,6 +6,7 @@ const { montosPedido } = require("../calculos/montosPedido");
 
 const IDIOMA = "es_MX";
 const PLANTILLAS = { REGISTRO: "pedido_registrado", REPARTIDOR: "pedido_con_repartidor" };
+const PLANTILLA_CODIGO = "codigo_verificacion";
 const MAX_PRODUCTOS = 300;
 const FINAL = " y más";
 
@@ -46,4 +47,4 @@ function armarMensaje(tipo, pedido) {
   return { plantilla: PLANTILLAS[tipo], parametros };
 }
 
-module.exports = { IDIOMA, armarMensaje, resumirProductos };
+module.exports = { IDIOMA, PLANTILLA_CODIGO, armarMensaje, resumirProductos };

@@ -1,12 +1,21 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { crearApiAdmin } from '../../src/admin/api.js'
-import { enlaceRechazo, enlaceWhatsApp } from '../../src/admin/activacion.js'
-import { textoAcceso, camposAcceso, camposRepartidor, prepararProducto, prepararRepartidor, prepararRestaurante, prepararTramos, soloCambios } from '../../src/admin/datos.js'
+import { enlaceAprobada, enlaceRechazo, enlaceWhatsApp } from '../../src/admin/activacion.js'
+import { textoAcceso, camposAcceso, camposRepartidor, prepararParametros, prepararProducto, prepararRepartidor, prepararRestaurante, prepararTramos, soloCambios } from '../../src/admin/datos.js'
 import { centavosAPesos, dosDecimales, pesosACentavos } from '../../src/admin/montos.js'
 import { borrarToken, guardarToken, leerToken } from '../../src/admin/sesion.js'
 
 const json = (cuerpo, status = 200) => async () => new Response(JSON.stringify(cuerpo), { status })
+
+test('prepararParametros: centavos y enteros; rechaza lo que no es un número', () => {
+  assert.deepEqual(prepararParametros({ tope: '250.50', pedidos: ' 3 ', minutos: '15' }), {
+    topeEfectivoNuevoCentavos: 25050, pedidosParaConfianza: 3, minutosRespuestaNegocio: 15,
+  })
+  for (const mal of [{ tope: 'x' }, { pedidos: '1.5' }, { minutos: '' }]) {
+    assert.throws(() => prepararParametros({ tope: '300', pedidos: '2', minutos: '10', ...mal }))
+  }
+})
 
 // --- Sesión ---
 
@@ -66,7 +75,7 @@ test('enlaceWhatsApp: abre el chat de ese número con el enlace completo, y el t
   assert.ok(mensaje.includes('https://pedimo.mx/#/activar/ab-_9\n'))
 })
 
-test('enlaceRechazo: abre el chat de ese número con el motivo y el enlace para enviar otra solicitud', () => {
+test('enlaceRechazo: abre el chat de ese número con el motivo y el enlace para corregir la solicitud', () => {
   const datos = { nombre: 'Ana & Beto', telefono: '7470000001', motivo: ' La INE no se lee & está vencida\nEnvía otra foto #2 ' }
   const url = new URL(enlaceRechazo(datos, { origin: 'https://pedimo.mx', pathname: '/' }))
   assert.deepEqual([url.origin, url.pathname, url.hash, [...url.searchParams.keys()]], ['https://wa.me', '/527470000001', '', ['text']])
@@ -74,6 +83,12 @@ test('enlaceRechazo: abre el chat de ese número con el motivo y el enlace para 
   assert.match(mensaje, /^Hola, Ana & Beto\./)
   assert.ok(mensaje.includes('\n\nMotivo: La INE no se lee & está vencida\nEnvía otra foto #2\n\n'))
   assert.ok(mensaje.endsWith('https://pedimo.mx/#/solicitud'))
+})
+
+test('enlaceAprobada: invita a entrar con la contraseña que ya creó, sin ningún token', () => {
+  const url = new URL(enlaceAprobada({ nombre: 'Ana', telefono: '7470000001' }, { origin: 'https://pedimo.mx', pathname: '/' }))
+  assert.equal(url.pathname, '/527470000001')
+  assert.ok(url.searchParams.get('text').endsWith('la contraseña que creaste: https://pedimo.mx/'))
 })
 
 test('textoAcceso: sin acceso, con contraseña, enlace vigente y enlace vencido', () => {
@@ -152,6 +167,9 @@ test('prepararRestaurante y prepararRepartidor: limpian y omiten lo opcional vac
   assert.deepEqual(prepararRepartidor(p), { nombre: 'Ana', telefono: '555' })
   assert.deepEqual(prepararRepartidor({ ...p, ine: ' ABC ', capital: '800' }), { nombre: 'Ana', telefono: '555', ine: 'ABC', capitalMaximoCentavos: 80000 })
   assert.deepEqual(prepararProducto({ nombre: 'Taco', precio: '15.50' }), { nombre: 'Taco', precioCentavos: 1550 })
+  assert.deepEqual(prepararProducto({ nombre: 'Taco', precio: '15.50', descripcion: ' Con piña ', seccion: ' ' }), {
+    nombre: 'Taco', precioCentavos: 1550, descripcion: 'Con piña', seccion: null,
+  })
 })
 
 test('camposRepartidor: al editar, el campo de la INE empieza vacío', () => {

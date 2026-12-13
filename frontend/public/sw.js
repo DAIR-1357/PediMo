@@ -4,7 +4,7 @@
 // La app se abre siempre desde lo guardado y se actualiza en segundo plano: con mala señal no hay
 // que esperar a la red, y una versión nueva se ve la siguiente vez que se abre.
 
-const CACHE = 'pedimo-app-v2'
+const CACHE = 'pedimo-app-v3'
 const INICIO = '/'
 // Con "Vary: Origin", lo guardado no coincidiría con <script crossorigin>, que sí manda Origin,
 // y la app quedaría en blanco sin señal. Los archivos llevan su versión en el nombre: se puede ignorar.

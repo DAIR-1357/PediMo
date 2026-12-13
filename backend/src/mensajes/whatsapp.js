@@ -1,6 +1,6 @@
 // Envío por WhatsApp Business Cloud API de Meta. Nunca escribe en la consola el teléfono, el token ni la respuesta.
 
-const { IDIOMA } = require("./textos");
+const { IDIOMA, PLANTILLA_CODIGO } = require("./textos");
 
 const URL_META = "https://graph.facebook.com/v27.0";
 const ESPERA_MAXIMA_MS = 15_000;
@@ -23,7 +23,8 @@ function cuerpoDe({ idMensaje, telefono, token, plantilla, parametros }) {
     to: `52${telefono}`,
     type: "template",
     // Vuelve en los avisos de entrega, aunque la respuesta de este envío se pierda.
-    biz_opaque_callback_data: String(idMensaje),
+    // Los códigos no llevan: no están en mensajes_cliente.
+    ...(idMensaje === undefined ? {} : { biz_opaque_callback_data: String(idMensaje) }),
     template: {
       name: plantilla,
       language: { code: IDIOMA },
@@ -71,4 +72,17 @@ function crearEnvioSimulado({ urlApp }, { escribir = console.log } = {}) {
 
 const crearEnvio = (mensajes) => (mensajes.modo === "meta" ? crearEnvioMeta(mensajes) : crearEnvioSimulado(mensajes));
 
-module.exports = { ErrorEnvio, crearEnvio, crearEnvioMeta, crearEnvioSimulado };
+/**
+ * Envío de códigos de verificación. La plantilla de autenticación lleva el código en el texto y en el botón de copiar.
+ * @returns ({ telefono, codigo }) => Promise, que lanza ErrorEnvio; o null si los mensajes están apagados
+ */
+function crearEnvioCodigo(mensajes, { escribir = console.log, ...opciones } = {}) {
+  if (mensajes.modo === "apagado") return null;
+  if (mensajes.modo === "simulado") {
+    return async ({ telefono, codigo }) => escribir(`[WhatsApp simulado] Código para ${telefono}: ${codigo}`);
+  }
+  const enviar = crearEnvioMeta(mensajes, opciones);
+  return ({ telefono, codigo }) => enviar({ telefono, token: codigo, plantilla: PLANTILLA_CODIGO, parametros: [codigo] });
+}
+
+module.exports = { ErrorEnvio, crearEnvio, crearEnvioCodigo, crearEnvioMeta, crearEnvioSimulado };

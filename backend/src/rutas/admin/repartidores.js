@@ -5,6 +5,7 @@ const { INCLUIR_FOTOS, borrarDocumentos } = require("../../fotos");
 const { leerIne } = require("../../ine");
 const { leerFecha, leerPlacas, presentarDatosRepartidor, presentarFecha } = require("../../perfiles");
 const { diaMexico } = require("../../semana");
+const { estaDisponible } = require("../disponibilidadRepartidor");
 const { aCentavos, aPesos } = require("../../calculos/dinero");
 const {
   leerCentavos,
@@ -47,15 +48,16 @@ function datosSinIne(r) {
 }
 
 /** Para la lista y el detalle, con las fotos incluidas en la consulta. */
-function presentarConPerfil(r, hoy) {
+function presentarConPerfil(r, momento) {
   return {
     ...presentarRepartidor(r),
     ...leerAcceso(r),
-    ...presentarDatosRepartidor(r, hoy),
+    ...presentarDatosRepartidor(r, diaMexico(momento)),
     vehiculoMarca: r.vehiculoMarca,
     vehiculoModelo: r.vehiculoModelo,
     vehiculoColor: r.vehiculoColor,
     perfilPendiente: r.perfilPendiente,
+    disponible: r.estado === "ACTIVO" && estaDisponible(r, momento),
     fotos: r.fotos,
   };
 }
@@ -97,8 +99,8 @@ function registrarRepartidores(router, prisma, { ahora }) {
       orderBy: [{ nombre: "asc" }, { id: "asc" }],
       include: { ...INCLUIR_ACCESO, ...INCLUIR_FOTOS },
     });
-    const hoy = diaMexico(ahora());
-    res.json({ ok: true, repartidores: repartidores.map((r) => presentarConPerfil(r, hoy)) });
+    const momento = ahora();
+    res.json({ ok: true, repartidores: repartidores.map((r) => presentarConPerfil(r, momento)) });
   });
 
   router.post("/repartidores", async (req, res) => {
@@ -130,6 +132,7 @@ function registrarRepartidores(router, prisma, { ahora }) {
     res.json({ ok: true, repartidor: presentarRepartidor(repartidor) });
   });
 
+  // Todo cambio de estado lo deja no disponible: al reactivarlo, se activa él mismo.
   // Al darlo de baja se borran sus fotos de INE, licencia y póliza; no se recuperan si se reactiva.
   // Un repartidor suspendido no puede sincronizar: con pedidos activos se quedarían sin enviar sus entregas.
   router.post("/repartidores/:id/estado", async (req, res) => {
@@ -144,7 +147,7 @@ function registrarRepartidores(router, prisma, { ahora }) {
           throw new ErrorEntrada(`Tiene ${activos} pedido(s) sin terminar; espera a que los entregue o cancele`, 409);
         }
       }
-      const actual = await tx.repartidor.update({ where: { id }, data: { estado } });
+      const actual = await tx.repartidor.update({ where: { id }, data: { estado, disponibleHasta: null } });
       const documentosBorrados = estado === "BAJA" ? { documentosBorrados: await borrarDocumentos(tx, { repartidorId: id }) } : {};
       await auditar(tx, {
         entidad: "Repartidor",

@@ -21,10 +21,13 @@ test("solo ENTREGADO suma comisión; los demás se agrupan aparte", () => {
     entregados: { pedidos: 2, montoComidaCentavos: 60000, comisionCentavos: 6000 },
     enCurso: { pedidos: 3, montoComidaCentavos: 90000 },
     cancelados: { pedidos: 2, montoComidaCentavos: 60000 },
+    canceladosCobrados: 0,
     comisionCentavos: 6000,
     descuentosCentavos: 1550,
     aPagarCentavos: 4450,
     saldoAFavorCentavos: 0,
+    comidaTarjetaCentavos: 0,
+    pagoAlNegocioCentavos: 0,
   });
 });
 

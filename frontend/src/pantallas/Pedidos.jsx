@@ -1,23 +1,19 @@
+import Vacio from '../componentes/Vacio.jsx'
 import { formatoFechaHora, formatoPesos, textoEstado } from '../formato.js'
+import TarjetaPedido from '../componentes/TarjetaPedido.jsx'
 import FormularioMotivo from './FormularioMotivo.jsx'
 
 export default function Pedidos({ vista, estado, acciones }) {
-  const pendientes = vista.cola.filter((c) => c.estado === 'PENDIENTE').length
   const conError = vista.cola.filter((c) => c.estado === 'ERROR')
 
   return (
     <>
       <section className="sincronizacion" aria-label="Sincronización">
-        <div>
-          <p>
-            {vista.ultimaSincronizacion
-              ? `Última sincronización: ${formatoFechaHora(vista.ultimaSincronizacion)}`
-              : 'Todavía no se han descargado pedidos'}
-          </p>
-          {pendientes > 0 && (
-            <p><strong>{pendientes === 1 ? '1 cambio por enviar' : `${pendientes} cambios por enviar`}</strong></p>
-          )}
-        </div>
+        <p className="nota">
+          {vista.ultimaSincronizacion
+            ? `Última sincronización: ${formatoFechaHora(vista.ultimaSincronizacion)}`
+            : 'Todavía no se han descargado pedidos'}
+        </p>
         <button type="button" className="boton boton-secundario" disabled={estado.sincronizando} onClick={acciones.sincronizar}>
           Actualizar
         </button>
@@ -47,23 +43,22 @@ export default function Pedidos({ vista, estado, acciones }) {
       ))}
 
       {vista.pedidos.length === 0 && (
-        <p className="vacio">
+        <Vacio icono="pedidos">
           No tienes pedidos asignados. <a href="#/disponibles">Ver disponibles</a>
-        </p>
+        </Vacio>
       )}
       {vista.pedidos.map((p) => (
-        <a key={p.id} className="tarjeta tarjeta-enlace" href={`#/pedidos/${p.id}`}>
-          <span className="fila">
-            <strong>Pedido {p.id}</strong>
-            <span className="estado">{textoEstado(p.estado)}{p.porEnviar && ', por enviar'}</span>
-          </span>
-          <span>{p.restaurante?.nombre}</span>
-          <span>{p.clienteNombre}, {p.clienteDireccion}</span>
-          <span className="fila">
-            <span>Cobrar al cliente</span>
-            <strong>{formatoPesos(p.totalCobrarCentavos)}</strong>
-          </span>
-        </a>
+        <TarjetaPedido
+          key={p.id}
+          href={`#/pedidos/${p.id}`}
+          id={p.id}
+          estado={p.estado}
+          textoEstado={`${textoEstado(p.estado)}${p.porEnviar ? ', por enviar' : ''}`}
+          origen={p.restaurante?.nombre}
+          destino={`${p.clienteNombre}, ${p.clienteDireccion}`}
+          etiquetaMonto="Cobrar al cliente"
+          monto={formatoPesos(p.totalCobrarCentavos)}
+        />
       ))}
     </>
   )

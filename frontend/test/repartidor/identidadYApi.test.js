@@ -47,3 +47,25 @@ test('api: clasifica los fallos', async () => {
   }
   await assert.rejects(crearApi({ fetch: casos[5][0], almacenamiento: almacenamiento() }).obtenerPedidos(2), { message: 'Repartidor suspendido' })
 })
+
+test('api: consulta y cambia la disponibilidad; rechaza una respuesta incompleta', async () => {
+  const llamadas = []
+  const hasta = '2026-12-08T05:00:00.000Z'
+  const api = crearApi({
+    almacenamiento: almacenamiento(),
+    fetch: async (url, { method, body }) => {
+      llamadas.push([method, url, body])
+      return new Response(JSON.stringify({ ok: true, disponibleHasta: body === '{"disponible":false}' ? null : hasta }))
+    },
+  })
+  assert.deepEqual(await api.obtenerDisponibilidad(2), { disponibleHasta: hasta })
+  assert.deepEqual(await api.cambiarDisponibilidad(2, true), { disponibleHasta: hasta })
+  assert.deepEqual(await api.cambiarDisponibilidad(2, false), { disponibleHasta: null })
+  assert.deepEqual(llamadas, [
+    ['GET', '/api/repartidor/disponibilidad', undefined],
+    ['POST', '/api/repartidor/disponibilidad', '{"disponible":true}'],
+    ['POST', '/api/repartidor/disponibilidad', '{"disponible":false}'],
+  ])
+  const incompleta = crearApi({ fetch: json({ ok: true }), almacenamiento: almacenamiento() })
+  await assert.rejects(incompleta.obtenerDisponibilidad(2), { tipo: 'SERVIDOR' })
+})

@@ -1,40 +1,11 @@
-// Cuenta de cada repartidor y entregas de efectivo (comisión de envío) a la plataforma.
+// Cuenta de cada repartidor: el efectivo que entrega (comisión de envío) y lo que Pedimo le paga (envíos con tarjeta).
 
 const { ErrorEntrada, leerId, leerTexto } = require("../../entrada");
-const { calcularCuentaRepartidor } = require("../../calculos/reporte");
+const { corteVigente, leerCuenta, presentarCorte, presentarPago } = require("../../cuentaRepartidor");
 const { aCentavos, aPesos } = require("../../calculos/dinero");
 const { leerCentavos, auditar, bloquearRepartidor } = require("./comun");
 
 const MAX_ENTREGAS = 50; // las más recientes; los totales cuentan todas
-
-async function leerCuenta(cliente, repartidorId) {
-  const pedidos = await cliente.pedido.findMany({
-    where: { repartidorId, estado: { in: ["ASIGNADO", "RECOGIDO", "ENTREGADO"] } },
-    select: {
-      id: true,
-      estado: true,
-      montoComida: true,
-      pagadoAnticipado: true,
-      tarifaCliente: true,
-      pagoRepartidor: true,
-      comisionEnvio: true,
-    },
-  });
-  const entregas = await cliente.entregaEfectivo.findMany({ where: { repartidorId }, orderBy: { id: "desc" } });
-  const cuenta = calcularCuentaRepartidor({
-    pedidos: pedidos.map((p) => ({
-      id: p.id,
-      estado: p.estado,
-      // Con pago anticipado el repartidor no paga ni cobra la comida: no usa su capital.
-      montoComidaCentavos: p.pagadoAnticipado ? 0 : aCentavos(p.montoComida),
-      tarifaClienteCentavos: aCentavos(p.tarifaCliente),
-      pagoRepartidorCentavos: aCentavos(p.pagoRepartidor),
-      comisionEnvioCentavos: aCentavos(p.comisionEnvio),
-    })),
-    entregasCentavos: entregas.map((e) => aCentavos(e.montoEntregado)),
-  });
-  return { cuenta, entregas };
-}
 
 function presentarEntrega(e) {
   return {
@@ -54,13 +25,16 @@ function registrarCuentas(router, prisma, { ahora }) {
       select: { id: true, nombre: true, estado: true, capitalMaximo: true },
     });
     if (!repartidor) throw new ErrorEntrada("Repartidor no encontrado", 404);
-    const { cuenta, entregas } = await leerCuenta(prisma, id);
+    const { cuenta, entregas, pagos, cancelaciones, corte } = await leerCuenta(prisma, id, ahora());
     const { capitalMaximo, ...datos } = repartidor;
     res.json({
       ok: true,
       repartidor: { ...datos, capitalMaximoCentavos: aCentavos(capitalMaximo) },
       ...cuenta,
       entregas: entregas.slice(0, MAX_ENTREGAS).map(presentarEntrega),
+      pagos,
+      cancelaciones,
+      corte,
     });
   });
 
@@ -87,7 +61,7 @@ function registrarCuentas(router, prisma, { ahora }) {
           return { repetido: true, entrega: presentarEntrega(previa) };
         }
 
-        const { pendienteCentavos } = (await leerCuenta(tx, repartidorId)).cuenta;
+        const { pendienteCentavos } = (await leerCuenta(tx, repartidorId, ahora())).cuenta;
         if (monto > pendienteCentavos) {
           const pendiente = Math.max(pendienteCentavos, 0);
           throw new ErrorEntrada(`La entrega supera lo pendiente ($${aPesos(pendiente)})`, 409, { pendienteCentavos });
@@ -118,6 +92,59 @@ function registrarCuentas(router, prisma, { ahora }) {
       resultado = await registrar();
     } catch (error) {
       // Otro repartidor usó el mismo idRegistro a la vez.
+      if (error.code === "P2002") throw new ErrorEntrada("idRegistro no disponible; genera uno nuevo", 409);
+      throw error;
+    }
+    res.status(resultado.repetido ? 200 : 201).json({ ok: true, ...resultado });
+  });
+
+  // A quién le debe Pedimo: cuánto toca pagar del último corte y cuánto se le debe hasta hoy.
+  router.get("/pagos-repartidores", async (req, res) => {
+    const instante = ahora();
+    const repartidores = await prisma.repartidor.findMany({ select: { id: true, nombre: true, estado: true }, orderBy: [{ nombre: "asc" }, { id: "asc" }] });
+    const porPagar = [];
+    for (const repartidor of repartidores) {
+      const { cuenta } = await leerCuenta(prisma, repartidor.id, instante);
+      if (cuenta.pendienteCentavos >= 0) continue;
+      porPagar.push({ ...repartidor, debeCentavos: -cuenta.pendienteCentavos, porPagarCentavos: cuenta.porPagarCentavos });
+    }
+    res.json({ ok: true, corte: presentarCorte(corteVigente(instante)), repartidores: porPagar });
+  });
+
+  // Transferencia de Pedimo al repartidor, cualquier día y sin pasar de lo que se le debe. Mismas reglas de idRegistro que las entregas.
+  router.post("/repartidores/:id/pagos", async (req, res) => {
+    const repartidorId = leerId(req.params.id, "del repartidor");
+    const idRegistro = leerTexto(req.body?.idRegistro, "idRegistro", 100);
+    const monto = leerCentavos(req.body.montoCentavos, "montoCentavos");
+    const comprobante = leerTexto(req.body.comprobante, "el comprobante", 200);
+
+    let resultado;
+    try {
+      resultado = await prisma.$transaction(async (tx) => {
+        await bloquearRepartidor(tx, repartidorId);
+        const previo = await tx.pagoRepartidor.findUnique({ where: { idRegistro } });
+        if (previo) {
+          if (previo.repartidorId !== repartidorId || aCentavos(previo.monto) !== monto || previo.comprobante !== comprobante) {
+            throw new ErrorEntrada("Ese registro ya se guardó con otros datos; genera uno nuevo", 409);
+          }
+          return { repetido: true, pago: presentarPago(previo) };
+        }
+        const { pendienteCentavos } = (await leerCuenta(tx, repartidorId, ahora())).cuenta;
+        const debe = Math.max(-pendienteCentavos, 0);
+        if (monto > debe) throw new ErrorEntrada(`El pago supera lo que se le debe ($${aPesos(debe)})`, 409, { pendienteCentavos });
+        const pago = presentarPago(
+          await tx.pagoRepartidor.create({ data: { repartidorId, idRegistro, fecha: ahora(), monto: aPesos(monto), comprobante } })
+        );
+        await auditar(tx, {
+          entidad: "PagoRepartidor",
+          entidadId: pago.id,
+          accion: "REGISTRO",
+          valorAnterior: { pendienteCentavos },
+          valorNuevo: { ...pago, repartidorId },
+        });
+        return { repetido: false, pago };
+      });
+    } catch (error) {
       if (error.code === "P2002") throw new ErrorEntrada("idRegistro no disponible; genera uno nuevo", 409);
       throw error;
     }

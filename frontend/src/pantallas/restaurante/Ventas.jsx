@@ -1,5 +1,7 @@
 import { useCallback, useState } from 'react'
 import { diaLocal } from '../../cierre.js'
+import Aviso from '../../componentes/Aviso.jsx'
+import Estado from '../../componentes/Estado.jsx'
 import { formatoFechaHora, formatoPesos } from '../../formato.js'
 import { contarPedidos, formatoDia, lunesDe } from '../../restaurante/textos.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
@@ -19,6 +21,11 @@ function Grupos({ resumen: { entregados, enCurso, cancelados } }) {
   )
 }
 
+/** Con tarjeta y cancelados después de que el repartidor los recogió: Pedimo los paga igual. */
+function NotaCancelados({ n }) {
+  return n > 0 && <p className="nota">Las ventas incluyen {contarPedidos(n)} con tarjeta que se canceló después de recogerse: Pedimo te lo paga igual.</p>
+}
+
 function VentasDelDia({ ventas }) {
   return (
     <section className="tarjeta" aria-label="Ventas del día">
@@ -29,6 +36,7 @@ function VentasDelDia({ ventas }) {
         <dt>Comisión del día</dt>
         <dd>{formatoPesos(ventas.entregados.comisionCentavos)}</dd>
       </dl>
+      <NotaCancelados n={ventas.canceladosCobrados} />
     </section>
   )
 }
@@ -38,22 +46,30 @@ function textoPago({ estado, fechaPago, plazoPago }) {
   return fechaPago ? `Pagado el ${formatoFechaHora(fechaPago)}` : 'No hay nada que pagar en este corte.'
 }
 
+function etiquetaPrincipal(pagado, recibe) {
+  if (recibe) return pagado ? 'Pedimo te pagó' : 'Pedimo te paga'
+  return pagado ? 'Comisión pagada' : 'Comisión por pagar'
+}
+
 function Corte({ corte }) {
   const pagado = corte.estado === 'PAGADO'
-  const textoEstado = pagado ? 'Pagado' : 'Por pagar'
+  // Con pedidos pagados con tarjeta, el dinero de los productos lo tiene Pedimo: puede tocarle pagar a Pedimo.
+  const recibe = corte.pagoAlNegocioCentavos > 0
+  const textoEstado = pagado ? 'Pagado' : recibe ? 'Por recibir' : 'Por pagar'
   return (
     <section className="tarjeta" aria-label="Corte semanal">
       <div className="fila">
         <h2>Corte semanal</h2>
-        <span className="estado">{corte.estimado ? 'Estimado' : textoEstado}</span>
+        <Estado valor={corte.estimado ? 'ESTIMADO' : corte.estado}>{corte.estimado ? 'Estimado' : textoEstado}</Estado>
       </div>
       <p>Del {formatoDia(corte.periodoInicio)} al {formatoDia(corte.periodoFin)}</p>
       {corte.estimado && (
-        <p className="aviso aviso-alerta">Es un estimado: puede cambiar hasta que Pedimo haga el corte del domingo.</p>
+        <Aviso>Es un estimado: puede cambiar hasta que Pedimo haga el corte del domingo.</Aviso>
       )}
       <dl className="montos">
         <Grupos resumen={corte} />
       </dl>
+      <NotaCancelados n={corte.canceladosCobrados} />
       <dl className="montos">
         <dt>Comisión de la semana</dt>
         <dd>{formatoPesos(corte.comisionCentavos)}</dd>
@@ -65,10 +81,16 @@ function Corte({ corte }) {
             <dd>{formatoPesos(corte.saldoAnteriorCentavos)}</dd>
           </>
         )}
+        {corte.comidaTarjetaCentavos > 0 && (
+          <>
+            <dt>Productos pagados con tarjeta (los cobró Pedimo)</dt>
+            <dd>{formatoPesos(corte.comidaTarjetaCentavos)}</dd>
+          </>
+        )}
       </dl>
       <dl className="montos montos-cierre">
-        <dt>{pagado ? 'Comisión pagada' : 'Comisión por pagar'}</dt>
-        <dd>{formatoPesos(corte.aPagarCentavos)}</dd>
+        <dt className="monto-principal">{etiquetaPrincipal(pagado, recibe)}</dt>
+        <dd className="monto-principal">{formatoPesos(recibe ? corte.pagoAlNegocioCentavos : corte.aPagarCentavos)}</dd>
         {corte.saldoAFavorCentavos > 0 && (
           <>
             <dt>Saldo a tu favor</dt>
@@ -92,10 +114,16 @@ export default function Ventas({ api }) {
       <label htmlFor="dia-ventas">Día</label>
       <input id="dia-ventas" type="date" value={dia} onChange={(e) => e.target.value && setDia(e.target.value)} />
       <p className="nota">El corte es el de la semana de ese día.</p>
-      <EstadoConsulta consulta={ventas} />
-      {ventas.datos && <VentasDelDia ventas={ventas.datos} />}
-      <EstadoConsulta consulta={corte} />
-      {corte.datos && <Corte corte={corte.datos} />}
+      <div className="rejilla">
+        <div className="contenido">
+          <EstadoConsulta consulta={ventas} />
+          {ventas.datos && <VentasDelDia ventas={ventas.datos} />}
+        </div>
+        <div className="contenido">
+          <EstadoConsulta consulta={corte} />
+          {corte.datos && <Corte corte={corte.datos} />}
+        </div>
+      </div>
     </>
   )
 }

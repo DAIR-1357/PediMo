@@ -5,9 +5,12 @@ const { ErrorEntrada, fechaISO, leerDia, leerId, leerTexto } = require("../../en
 const { ESTADOS_EN_CURSO } = require("../../claveEntrega");
 const { INCLUIR_MENSAJE, leerEstadoMensaje } = require("../../mensajes/reenvio");
 const { aCentavos } = require("../../calculos/dinero");
-const { auditar } = require("./comun");
+const { debeReembolsarse, ESTADOS_SIN_COBRO } = require("../../pagos");
+const { CAUSAS, repartirCancelacion } = require("../../calculos/cancelacion");
+const { montosCancelacion } = require("../../cuentaRepartidor");
+const { auditar, bloquearRepartidor } = require("./comun");
 
-const ESTADOS = ["PENDIENTE", "ASIGNADO", "RECOGIDO", "ENTREGADO", "CANCELADO", "DEVUELTO"];
+const ESTADOS = ["PAGO_PENDIENTE", "POR_CONFIRMAR", "RECHAZADO", "PENDIENTE", "ASIGNADO", "RECOGIDO", "ENTREGADO", "CANCELADO", "DEVUELTO"];
 
 const CAMPOS = {
   id: true,
@@ -23,6 +26,12 @@ const CAMPOS = {
   comisionEnvio: true,
   comisionRestaurante: true,
   pagadoAnticipado: true,
+  metodoPago: true,
+  pago: { select: { estado: true } },
+  porResolver: true,
+  causaCancelacion: true,
+  impago: true,
+  motivoRechazo: true,
   intentosClave: true,
   claveBloqueada: true,
   motivoCancelacion: true,
@@ -52,15 +61,80 @@ function presentarPedido(p) {
     comisionEnvioCentavos: aCentavos(p.comisionEnvio),
     comisionRestauranteCentavos: aCentavos(p.comisionRestaurante),
     pagadoAnticipado: p.pagadoAnticipado,
+    metodoPago: p.metodoPago,
+    estadoPago: p.pago?.estado ?? null, // solo con tarjeta
+    // Ya se cobró y todavía no se puede devolver. El servidor lo reintenta (src/vencimientos.js).
+    reembolsoPendiente: p.pago?.estado === "APROBADO" && debeReembolsarse(p),
+    porResolver: p.porResolver,
+    causaCancelacion: p.causaCancelacion,
+    // Qué pasaría con el dinero según la causa que elija.
+    ...(p.porResolver
+      ? { opciones: CAUSAS.map((causa) => ({ causa, ...repartirCancelacion({ causa, ...montosCancelacion(p) }) })) }
+      : {}),
     intentosClave: p.intentosClave,
     claveBloqueada: p.claveBloqueada,
     mensaje: leerEstadoMensaje(p),
     motivoCancelacion: p.motivoCancelacion,
+    impago: p.impago,
+    motivoRechazo: p.motivoRechazo,
     creadoEn: p.creadoEn.toISOString(),
   };
 }
 
-function registrarPedidos(router, prisma) {
+/** Avisos a la pantalla bloqueada: sin montos. */
+const AVISO_DEVOLUCION = { titulo: "Revisamos tu pedido cancelado", texto: "Abre la app para ver qué pasa con tu pago" };
+const AVISO_CUENTA = { titulo: "Revisamos un pedido que cancelaste", texto: "Abre tu cierre para ver cómo quedó tu cuenta" };
+
+function registrarPedidos(router, prisma, { ahora, tiempoReal, pagos = null, enviarAviso = null, avisarCuenta }) {
+  // De cualquier día: los que esperan una decisión y los pagos que no se han podido devolver.
+  router.get("/pedidos/pendientes", async (req, res) => {
+    const pedidos = await prisma.pedido.findMany({
+      where: { OR: [{ porResolver: true }, { estado: { in: ESTADOS_SIN_COBRO }, pago: { estado: "APROBADO" } }] },
+      select: CAMPOS,
+      orderBy: { id: "asc" },
+    });
+    res.json({ ok: true, pedidos: pedidos.map(presentarPedido).filter((p) => p.porResolver || p.reembolsoPendiente) });
+  });
+
+  // Por qué no se entregó un pedido con tarjeta ya recogido. De la causa depende a quién se le cobra, y no se puede cambiar.
+  router.post("/pedidos/:id/resolver", async (req, res) => {
+    const id = leerId(req.params.id, "del pedido");
+    const causa = req.body?.causa;
+    if (!CAUSAS.includes(causa)) throw new ErrorEntrada(`causa debe ser ${CAUSAS.join(", ")}`);
+    const motivo = leerTexto(req.body?.motivo, "qué pasó", 300);
+
+    const previo = await prisma.pedido.findUnique({ where: { id }, select: { repartidorId: true } });
+    if (!previo) throw new ErrorEntrada("Pedido no encontrado", 404);
+    if (previo.repartidorId === null) throw new ErrorEntrada("Este pedido no está por resolver", 409);
+
+    const { repetido, pedido, clienteId } = await prisma.$transaction(async (tx) => {
+      // Primero el repartidor, como al tomar un pedido: cambia su cuenta y no debe cruzarse con un pago.
+      await bloquearRepartidor(tx, previo.repartidorId);
+      await tx.$queryRaw`SELECT id FROM pedidos WHERE id = ${id} FOR UPDATE`;
+      const anterior = await tx.pedido.findUnique({ where: { id }, select: { ...CAMPOS, clienteId: true } });
+      if (anterior.causaCancelacion === causa) return { repetido: true, pedido: anterior, clienteId: anterior.clienteId };
+      if (anterior.causaCancelacion !== null) throw new ErrorEntrada("Este pedido ya se resolvió con otra causa", 409);
+      if (!anterior.porResolver) throw new ErrorEntrada("Este pedido no está por resolver", 409);
+      const actual = await tx.pedido.update({ where: { id }, data: { porResolver: false, causaCancelacion: causa }, select: CAMPOS });
+      await auditar(tx, {
+        entidad: "Pedido",
+        entidadId: id,
+        accion: "CANCELACION_RESUELTA",
+        valorAnterior: { porResolver: true },
+        valorNuevo: { causa, motivo, ...repartirCancelacion({ causa, ...montosCancelacion(actual) }) },
+      });
+      return { repetido: false, pedido: actual, clienteId: anterior.clienteId };
+    });
+    // No hace nada si no toca devolver. Si falla, se reintenta y queda a la vista como pendiente.
+    if (pagos) await pagos.reembolsarPedido(id);
+    const final = await prisma.pedido.findUnique({ where: { id }, select: CAMPOS });
+    res.json({ ok: true, repetido, pedido: presentarPedido(final) });
+    if (repetido) return;
+    tiempoReal.avisarPedido({ id, restauranteId: pedido.restaurante.id, repartidorId: pedido.repartidor?.id });
+    avisarCuenta(prisma, enviarAviso, { clienteId }, AVISO_DEVOLUCION, { ahora: ahora() });
+    avisarCuenta(prisma, enviarAviso, { repartidorId: previo.repartidorId }, AVISO_CUENTA, { ahora: ahora() });
+  });
+
   router.get("/pedidos", async (req, res) => {
     const dia = leerDia(req.query.dia);
     const pedidos = await prisma.pedido.findMany({ where: { dia }, select: CAMPOS, orderBy: { id: "asc" } });
@@ -91,6 +165,7 @@ function registrarPedidos(router, prisma) {
       return actual;
     });
     res.json({ ok: true, pedido: presentarPedido(pedido) });
+    tiempoReal.avisarPedido({ id, restauranteId: pedido.restaurante.id, repartidorId: pedido.repartidor?.id });
   });
 
   // Último recurso si al cliente no le llega el mensaje: el administrador lo llama y se la dicta.

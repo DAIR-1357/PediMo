@@ -1,10 +1,17 @@
 import { useEffect, useState } from 'react'
 import './App.css'
+import Aviso from './componentes/Aviso.jsx'
+import ContactoSoporte from './componentes/ContactoSoporte.jsx'
+import Disponibilidad from './componentes/Disponibilidad.jsx'
 import Encabezado from './componentes/Encabezado.jsx'
+import EstadoConexion from './componentes/EstadoConexion.jsx'
 import { LogoHorizontal } from './componentes/Marca.jsx'
 import MenuCuenta from './componentes/MenuCuenta.jsx'
+import Navegacion from './componentes/Navegacion.jsx'
+import Vacio from './componentes/Vacio.jsx'
 import { AccesoUnico, RenovarAcceso } from './pantallas/Acceso.jsx'
 import Activar from './pantallas/Activar.jsx'
+import AppSolicitante from './pantallas/AppSolicitante.jsx'
 import Cierre from './pantallas/Cierre.jsx'
 import Detalle from './pantallas/Detalle.jsx'
 import Disponibles from './pantallas/Disponibles.jsx'
@@ -12,16 +19,23 @@ import PedidoCliente from './pantallas/PedidoCliente.jsx'
 import Pedidos from './pantallas/Pedidos.jsx'
 import Perfil, { CompletarPerfil } from './pantallas/Perfil.jsx'
 import Privacidad from './pantallas/Privacidad.jsx'
-import Solicitud from './pantallas/Solicitud.jsx'
+import Registro from './pantallas/Registro.jsx'
+import Soporte from './pantallas/Soporte.jsx'
 import AppAdmin from './pantallas/admin/AppAdmin.jsx'
+import AppCliente from './pantallas/cliente/AppCliente.jsx'
 import AppRestaurante from './pantallas/restaurante/AppRestaurante.jsx'
+import { apagarAvisos } from './avisos.js'
+import { consultarPlataforma, ENLACE_APP, esApp } from './plataforma.js'
 import { useSesiones } from './pantallas/useSesiones.js'
 import { useConsulta } from './restaurante/useConsulta.js'
 import {
-  elegirRol, INICIO_POR_ROL, irA, leerRuta, leerRutaAdmin, leerRutaPublica, leerRutaRestaurante, reemplazarRuta, rolDeRuta,
-  useHash,
+  elegirRol, esRutaVacia, INICIO_CLIENTE, INICIO_POR_ROL, irA, leerRuta, leerRutaAdmin, leerRutaCliente, leerRutaPublica,
+  leerRutaRestaurante, reemplazarRuta, rolDeRuta, RUTA_ENTRAR, useHash,
 } from './rutas.js'
 import { textoVehiculo } from './solicitud.js'
+import { EVENTO_PEDIDOS, useTiempoReal } from './tiempoReal.js'
+import { useAvisos } from './useAvisos.js'
+import { useCompartirUbicacion } from './useCompartirUbicacion.js'
 import { useRepartidor } from './useRepartidor.js'
 
 const TITULOS = {
@@ -30,15 +44,30 @@ const TITULOS = {
   disponibles: 'Disponibles',
   cierre: 'Cierre del día',
   perfil: 'Mi perfil',
+  soporte: 'Ayuda y soporte',
 }
-const PESTANAS = [
+const SECCIONES = [
   ['pedidos', 'Pedidos'],
   ['disponibles', 'Disponibles'],
   ['cierre', 'Cierre'],
+  ['perfil', 'Cuenta'],
 ]
 
-function Pantalla({ ruta, vista, estado, acciones, sinSesion }) {
-  if (ruta.pantalla === 'disponibles') return <Disponibles estado={estado} acciones={acciones} sinSesion={sinSesion} />
+/** La web del repartidor cuando los pedidos nuevos son solo de la app. */
+function SoloEnApp() {
+  return (
+    <Vacio icono="disponibles">
+      Los pedidos nuevos se ven y se toman desde la app de Pedimo. Aquí puedes terminar los que ya tomaste.{' '}
+      {ENLACE_APP && <a href={ENLACE_APP} target="_blank" rel="noreferrer">Descargar la app</a>}
+    </Vacio>
+  )
+}
+
+function Pantalla({ ruta, vista, estado, acciones, sinSesion, disponible, soloApp }) {
+  if (ruta.pantalla === 'disponibles') {
+    if (soloApp) return <SoloEnApp />
+    return <Disponibles estado={estado} acciones={acciones} sinSesion={sinSesion} disponible={disponible} />
+  }
   if (vista === null) return <p className="nota">Cargando…</p>
   if (ruta.pantalla === 'cierre') return <Cierre vista={vista} estado={estado} acciones={acciones} />
   if (ruta.pantalla === 'detalle') {
@@ -47,14 +76,13 @@ function Pantalla({ ruta, vista, estado, acciones, sinSesion }) {
   return <Pedidos vista={vista} estado={estado} acciones={acciones} />
 }
 
-function AvisoPorEnviar({ vista }) {
-  const pendientes = vista?.cola.filter((c) => c.estado === 'PENDIENTE').length ?? 0
+function AvisoPorEnviar({ pendientes }) {
   if (pendientes === 0) return null
   return (
-    <p className="aviso aviso-alerta">
+    <Aviso>
       Tienes {pendientes === 1 ? '1 cambio por enviar' : `${pendientes} cambios por enviar`}. Si cierras la sesión, se quedan en
       este teléfono hasta que vuelvas a entrar.
-    </p>
+    </Aviso>
   )
 }
 
@@ -62,17 +90,33 @@ function AppRepartidor({ sesion, ruta, releer, cerrar }) {
   const repartidorId = sesion.id
   const sinSesion = sesion.token === null
   const { vista, estado, errorLocal, acciones } = useRepartidor(repartidorId, releer)
+  useTiempoReal(sinSesion ? null : '/api/repartidor/eventos', sesion.token)
   // Sin señal no se conoce el perfil y la app abre normal: el servidor no da pedidos nuevos a quien no lo ha completado.
   const { datos: perfil, recargar: recargarPerfil } = useConsulta(acciones.obtenerPerfil)
+  const disponibilidad = useConsulta(acciones.obtenerDisponibilidad)
+  // Mientras no se sabe se muestra todo: el límite lo aplica el servidor.
+  const soloApp = useConsulta(consultarPlataforma).datos?.soloApp === true
+  const disponible = disponibilidad.datos && disponibilidad.datos.disponibleHasta !== null
+  const avisosBloqueados = useAvisos(disponibilidad.datos, sesion.token, acciones.guardarTokenPush)
   const nombre = perfil?.nombre ?? 'Mi cuenta'
   const resumen = perfil && [perfil.tipoVehiculo && textoVehiculo(perfil.tipoVehiculo), perfil.telefono].filter(Boolean).join(' · ')
   const incompleto = perfil?.pendiente === true
-  const pestanaActiva = ruta.pantalla === 'detalle' ? 'pedidos' : ruta.pantalla
+  const pendientes = vista?.cola.filter((c) => c.estado === 'PENDIENTE').length ?? 0
+  const porResolver = vista?.cola.some((c) => c.estado === 'ERROR') || vista?.rechazos.length > 0
+  const llevando = vista?.pedidos.some((p) => p.estado === 'RECOGIDO') === true
+  const ubicacion = useCompartirUbicacion(llevando && !sinSesion, acciones.enviarUbicacion)
+
+  useEffect(() => {
+    const alCambiar = () => acciones.sincronizar()
+    window.addEventListener(EVENTO_PEDIDOS, alCambiar)
+    return () => window.removeEventListener(EVENTO_PEDIDOS, alCambiar)
+  }, [acciones])
 
   function alVolverAEntrar() {
     releer()
     acciones.sincronizar()
     recargarPerfil()
+    disponibilidad.recargar()
   }
 
   async function guardarPerfil(datos) {
@@ -83,20 +127,29 @@ function AppRepartidor({ sesion, ruta, releer, cerrar }) {
   function alSalir() {
     irA('#/pedidos')
     cerrar()
+    if (esApp()) apagarAvisos().catch(() => {})
     // Después de cerrar: desde ahí ninguna descarga en camino vuelve a guardar pedidos.
     acciones.limpiarAlSalir().catch(() => {}) // si falla, los datos siguen ocultos y se intenta en la próxima salida
   }
 
   return (
     <div className="app">
-      <Encabezado titulo={TITULOS[ruta.pantalla]}>
-        <MenuCuenta nombre={nombre} resumen={resumen} rutaPerfil="#/perfil" alSalir={alSalir}>
-          <AvisoPorEnviar vista={vista} />
+      <Encabezado
+        titulo={TITULOS[ruta.pantalla]}
+        conexion={
+          <EstadoConexion
+            sinConexion={estado.sinConexion}
+            sincronizando={estado.sincronizando}
+            pendientes={pendientes}
+            alCorriente={!estado.error && !sinSesion && !porResolver}
+            textoListo="Todo al corriente"
+          />
+        }
+      >
+        <MenuCuenta nombre={nombre} resumen={resumen} rutaPerfil="#/perfil" rutaSoporte="#/soporte" alSalir={alSalir}>
+          <AvisoPorEnviar pendientes={pendientes} />
         </MenuCuenta>
       </Encabezado>
-      {estado.sinConexion && (
-        <p className="aviso-conexion" role="status">Sin conexión. Tus cambios se guardan y se envían al recuperar señal.</p>
-      )}
       <main>
         {/* Los pedidos siguen a la vista y se pueden registrar cambios: la cola se envía al escribir la contraseña. */}
         {sinSesion && (
@@ -107,9 +160,17 @@ function AppRepartidor({ sesion, ruta, releer, cerrar }) {
             alEntrar={alVolverAEntrar}
           />
         )}
-        {errorLocal && <p className="aviso aviso-error" role="alert">{errorLocal}</p>}
-        {estado.error && !estado.sinConexion && !sinSesion && <p className="aviso aviso-error" role="alert">{estado.error}</p>}
-        {incompleto ? (
+        {errorLocal && <Aviso tipo="error" role="alert">{errorLocal}</Aviso>}
+        {llevando && !sinSesion && (ubicacion.negado ? (
+          <Aviso>Permite la ubicación de Pedimo en los ajustes para que el cliente vea que vas en camino. El pedido funciona igual.</Aviso>
+        ) : (
+          <p className="nota">Compartes tu ubicación con el cliente solo mientras llevas su pedido.</p>
+        ))}
+        {estado.error && !estado.sinConexion && !sinSesion && <Aviso tipo="error" role="alert">{estado.error}</Aviso>}
+        {/* Antes que el perfil incompleto: quien no puede completarlo también necesita ayuda. */}
+        {ruta.pantalla === 'soporte' ? (
+          <Soporte key={ruta.pedidoId} obtener={acciones.obtenerReportes} enviar={acciones.enviarReporte} pedidoId={ruta.pedidoId} />
+        ) : incompleto ? (
           <CompletarPerfil perfil={perfil} guardar={guardarPerfil} />
         ) : ruta.pantalla === 'perfil' ? (
           perfil ? (
@@ -118,28 +179,39 @@ function AppRepartidor({ sesion, ruta, releer, cerrar }) {
             <p className="nota">Tu perfil se muestra cuando hay señal.</p>
           )
         ) : (
-          <Pantalla ruta={ruta} vista={vista} estado={estado} acciones={acciones} sinSesion={sinSesion} />
+          <>
+            {!soloApp && ['pedidos', 'disponibles'].includes(ruta.pantalla) && (
+              <Disponibilidad
+                consulta={disponibilidad}
+                cambiar={acciones.cambiarDisponibilidad}
+                bloqueado={estado.sinConexion || sinSesion}
+              />
+            )}
+            {avisosBloqueados && disponible && ruta.pantalla === 'disponibles' && (
+              <Aviso>No te avisaremos de pedidos nuevos: permite las notificaciones de Pedimo en los ajustes del teléfono.</Aviso>
+            )}
+            <Pantalla ruta={ruta} vista={vista} estado={estado} acciones={acciones} sinSesion={sinSesion} disponible={disponible} soloApp={soloApp} />
+          </>
         )}
       </main>
-      <nav className="pestanas" aria-label="Principal">
-        {PESTANAS.map(([pantalla, texto]) => (
-          <a key={pantalla} href={`#/${pantalla}`} aria-current={pantalla === pestanaActiva ? 'page' : undefined}>
-            {texto}
-          </a>
-        ))}
-      </nav>
+      <Navegacion secciones={soloApp ? SECCIONES.filter(([s]) => s !== 'disponibles') : SECCIONES} base="#/" activa={ruta.pantalla === 'detalle' ? 'pedidos' : ruta.pantalla} />
     </div>
   )
 }
 
-/** Un solo acceso para todos: según el rol de quien entró se abren sus pantallas. Los permisos los aplica el servidor. */
+/**
+ * Sin sesión se abre el catálogo. Repartidores, negocios y administrador entran por '#/entrar', y según el rol se abren
+ * sus pantallas. El cliente tiene las suyas en '#/c/…', aunque el equipo tenga otra sesión. Los permisos los aplica el servidor.
+ */
 export default function App() {
   const hash = useHash()
   const { sesiones, releer, cerrar } = useSesiones()
   const [aviso, setAviso] = useState(null)
-  const rol = elegirRol(hash, Object.keys(sesiones).filter((r) => sesiones[r] !== null))
+  const rol = elegirRol(hash, Object.keys(sesiones).filter((r) => r !== 'cliente' && sesiones[r] !== null))
   const publica = leerRutaPublica(hash)
-  const rutaAjena = publica === null && rol !== null && rolDeRuta(hash) !== rol
+  const deCliente = leerRutaCliente(hash) ?? (rol === null && esRutaVacia(hash) ? leerRutaCliente(INICIO_CLIENTE) : null)
+  const rutaAjena =
+    publica === null && deCliente === null && rol !== null && (rolDeRuta(hash) !== rol || hash === RUTA_ENTRAR)
 
   useEffect(() => {
     if (rutaAjena) reemplazarRuta(INICIO_POR_ROL[rol])
@@ -148,12 +220,19 @@ export default function App() {
   function salirDe(rolQueSale, mensaje = null) {
     cerrar(rolQueSale)
     setAviso(mensaje)
+    if (esRutaVacia(hash)) reemplazarRuta(RUTA_ENTRAR) // si no, se abriría el catálogo
   }
 
   /** Reemplaza la ruta para que el token del enlace no quede en el historial. */
   function alCrearContrasena() {
     setAviso('Tu contraseña quedó guardada. Ya puedes entrar.')
-    reemplazarRuta('#/')
+    reemplazarRuta(RUTA_ENTRAR)
+  }
+
+  function alCrearCuenta() {
+    setAviso(null)
+    releer()
+    reemplazarRuta(INICIO_POR_ROL.solicitante)
   }
 
   if (publica !== null) {
@@ -163,11 +242,15 @@ export default function App() {
         <main>
           {publica.pantalla === 'activar' && <Activar key={publica.token} token={publica.token} alTerminar={alCrearContrasena} />}
           {publica.pantalla === 'pedido' && <PedidoCliente key={publica.token} token={publica.token} />}
-          {publica.pantalla === 'solicitud' && <Solicitud />}
+          {publica.pantalla === 'registro' && <Registro alTerminar={alCrearCuenta} />}
           {publica.pantalla === 'privacidad' && <Privacidad />}
+          {['activar', 'registro'].includes(publica.pantalla) && <ContactoSoporte className="tarjeta acceso" />}
         </main>
       </div>
     )
+  }
+  if (deCliente !== null) {
+    return <AppCliente key={sesiones.cliente?.id} ruta={deCliente} sesion={sesiones.cliente} releer={releer} cerrar={() => cerrar('cliente')} />
   }
   if (rol === null) {
     return (
@@ -179,8 +262,12 @@ export default function App() {
               <LogoHorizontal />
             </header>
             <AccesoUnico aviso={aviso} alEntrar={releer} />
+            <div className="entrada-unirse">
+              <a className="boton boton-secundario" href="#/registro">Quiero unirme como repartidor o negocio</a>
+              <a className="volver" href={INICIO_CLIENTE}>Quiero hacer un pedido</a>
+            </div>
+            <ContactoSoporte />
           </div>
-          <a className="boton boton-secundario" href="#/solicitud">Quiero unirme como repartidor o negocio</a>
         </main>
       </div>
     )
@@ -189,6 +276,9 @@ export default function App() {
   const sesion = sesiones[rol]
   if (rol === 'administrador') {
     return <AppAdmin ruta={leerRutaAdmin(hash)} token={sesion} cerrar={(mensaje) => salirDe(rol, mensaje)} />
+  }
+  if (rol === 'solicitante') {
+    return <AppSolicitante key={sesion.token} sesion={sesion} cerrar={(mensaje) => salirDe(rol, mensaje)} />
   }
   const comunes = { sesion, releer, cerrar: () => salirDe(rol) }
   return rol === 'restaurante' ? (

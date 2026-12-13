@@ -1,15 +1,19 @@
-// Estados de pedidos, reclamos, cortes y cuentas. El texto siempre dice el estado: el color solo ayuda a ubicarlo.
+// Estados de pedidos, reclamos, reportes a soporte, cortes y cuentas. El texto siempre dice el estado: el color solo ayuda a ubicarlo.
 const TONOS = {
   PENDIENTE: 'alerta',
+  PAGO_PENDIENTE: 'alerta',
+  POR_CONFIRMAR: 'alerta',
   ABIERTO: 'alerta',
   SUSPENDIDO: 'alerta',
   ENTREGADO: 'exito',
   APROBADO: 'exito',
+  RESUELTO: 'exito',
   PAGADO: 'exito',
   ACTIVO: 'exito',
   CANCELADO: 'error',
   DEVUELTO: 'error',
   RECHAZADO: 'error',
+  FALLIDO: 'error',
   BAJA: 'error',
 }
 

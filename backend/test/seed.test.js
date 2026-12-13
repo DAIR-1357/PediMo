@@ -4,6 +4,7 @@ const { Prisma } = require("@prisma/client");
 const {
   TARIFAS,
   PARAMETROS,
+  CATEGORIAS,
   decidirTarifa,
   decidirParametros,
   decidirCierreTarifas,
@@ -65,7 +66,23 @@ function clienteEnMemoria() {
     },
   });
 
-  const cliente = { tablas, tarifa: modelo("tarifa"), parametros: modelo("parametros") };
+  const categorias = [];
+  const categoria = {
+    createMany: async ({ data, skipDuplicates }) => {
+      let count = 0;
+      for (const c of data) {
+        if (categorias.some((e) => e.nombre === c.nombre)) {
+          if (!skipDuplicates) throw new Error(`Categoría repetida: ${c.nombre}`);
+          continue;
+        }
+        categorias.push({ ...c });
+        count += 1;
+      }
+      return { count };
+    },
+  };
+  tablas.categoria = categorias;
+  const cliente = { tablas, tarifa: modelo("tarifa"), parametros: modelo("parametros"), categoria };
   cliente.$transaction = async (fn) => {
     transacciones += 1;
     return fn(cliente);
@@ -85,6 +102,7 @@ test("sembrar dos veces no duplica tarifas ni parámetros vigentes", async () =>
     sobrantes: [],
     sobrantesCerradas: 0,
     parametros: "crear",
+    categorias: CATEGORIAS.length,
   });
 
   const segunda = await sembrar(db, { ahora: new Date("2026-11-02T12:00:00Z") });
@@ -93,6 +111,7 @@ test("sembrar dos veces no duplica tarifas ni parámetros vigentes", async () =>
     sobrantes: [],
     sobrantesCerradas: 0,
     parametros: "sin_cambios",
+    categorias: 0,
   });
 
   assert.equal(db.tablas.tarifa.length, 8);

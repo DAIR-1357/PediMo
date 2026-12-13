@@ -3,7 +3,7 @@ import { useBloqueo } from './bloqueo.js'
 import { useAccion } from './useAccion.js'
 
 /** Botón que pide un motivo escrito y una confirmación antes de actuar. */
-export default function FormularioMotivo({ textoAbrir, pregunta, textoConfirmar, alConfirmar }) {
+export default function FormularioMotivo({ textoAbrir, pregunta, nota = null, textoConfirmar, alConfirmar }) {
   const [abierto, setAbierto] = useState(false)
   const { ocupado, error, ejecutar } = useAccion()
   const bloqueado = useBloqueo()
@@ -26,6 +26,7 @@ export default function FormularioMotivo({ textoAbrir, pregunta, textoConfirmar,
 
   return (
     <form className="formulario" onSubmit={confirmar}>
+      {nota && <p>{nota}</p>}
       <label htmlFor={id}>{pregunta}</label>
       <textarea id={id} ref={campo} rows={2} autoFocus aria-invalid={error !== null} />
       {error && <p className="texto-error" role="alert">{error}</p>}

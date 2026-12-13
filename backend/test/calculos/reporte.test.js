@@ -21,6 +21,8 @@ test("cuenta del ejemplo de $300 a 2 km: gana $27 y debe entregar $3", () => {
     gananciaCentavos: 2700,
     comisionGeneradaCentavos: 300,
     comisionEntregadaCentavos: 0,
+    descuentosCentavos: 0,
+    pagosRecibidosCentavos: 0,
     pendienteCentavos: 300,
     capitalUsadoCentavos: 0,
   });
@@ -44,11 +46,14 @@ test("cuenta: una comisión de envío negativa deja saldo a favor del repartidor
 test("reporte del ejemplo de $300 a 2 km: utilidad de $33", () => {
   assert.deepEqual(calcularReporte({ pedidos: [ejemplo()], reclamosCentavos: [] }), {
     pedidosEntregados: 1,
+    canceladosCobrados: 0,
     ventasCentavos: 30000,
     comisionesRestauranteCentavos: 3000,
     comisionesEnvioCentavos: 300,
     reclamosAprobados: 0,
     reclamosAprobadosCentavos: 0,
+    comisionesProcesadorCentavos: 0,
+    perdidasCancelacionCentavos: 0,
     utilidadCentavos: 3300,
   });
 });

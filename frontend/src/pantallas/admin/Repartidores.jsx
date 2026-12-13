@@ -1,5 +1,7 @@
 import { useCallback, useState } from 'react'
 import { camposRepartidor, prepararRepartidor, textoEstadoAlta } from '../../admin/datos.js'
+import Estado from '../../componentes/Estado.jsx'
+import Vacio from '../../componentes/Vacio.jsx'
 import { useConsulta } from '../../restaurante/useConsulta.js'
 import { irA } from '../../rutas.js'
 import ConConsulta from './ConConsulta.jsx'
@@ -33,15 +35,16 @@ export default function Repartidores({ api }) {
       <ConConsulta consulta={consulta}>
         {(repartidores) => (
           <>
-            {repartidores.length === 0 && <p className="vacio">Todavía no hay repartidores.</p>}
+            {repartidores.length === 0 && <Vacio icono="repartidores">Todavía no hay repartidores.</Vacio>}
             <div className="rejilla">
               {repartidores.map((r) => (
                 <a key={r.id} className="tarjeta tarjeta-enlace" href={`#/admin/repartidores/${r.id}`}>
                   <span className="fila">
                     <strong>{r.nombre}</strong>
-                    <span className={r.estado === 'ACTIVO' ? 'estado' : 'estado estado-inactivo'}>{textoEstadoAlta(r.estado)}</span>
+                    <Estado valor={r.estado}>{textoEstadoAlta(r.estado)}</Estado>
                   </span>
                   <span>{r.telefono}</span>
+                  {r.estado === 'ACTIVO' && <span>{r.disponible ? 'Disponible' : 'No disponible'}</span>}
                   <span className="nota">Número {r.id}</span>
                 </a>
               ))}
