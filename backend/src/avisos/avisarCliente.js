@@ -5,6 +5,7 @@ const { avisarCuenta: avisarCuentaReal } = require("./avisarCuenta");
 
 // Salen en la pantalla bloqueada: sin datos personales ni montos.
 const TEXTOS = Object.freeze({
+  SIN_REPARTIDOR: "Seguimos buscando repartidor. Abre la app para ver cómo va",
   ASIGNADO: "Un repartidor va por tu pedido",
   RECOGIDO: "Tu pedido va en camino",
   POR_LLEGAR: "Tu pedido ya casi llega. Ten lista tu clave de entrega",
@@ -14,7 +15,7 @@ const TEXTOS = Object.freeze({
 
 /**
  * Nunca lanza, como avisarCuenta. No hace nada si el pedido no es de la app o el momento no tiene aviso.
- * @param momento un estado de TEXTOS o "POR_LLEGAR"
+ * @param momento un estado de TEXTOS, "SIN_REPARTIDOR" o "POR_LLEGAR"
  */
 async function avisarCliente(prisma, enviar, pedido, momento, { ahora, avisarCuenta = avisarCuentaReal, registrarError = console.error } = {}) {
   const texto = TEXTOS[momento];

@@ -50,6 +50,7 @@ async function cargarParametros(prisma, fecha = new Date()) {
     // Solo para los pedidos de la app.
     factorRuta: parametros.factorRuta,
     minutosRespuestaNegocio: parametros.minutosRespuestaNegocio,
+    minutosSinRepartidor: parametros.minutosSinRepartidor,
     pedidosParaConfianza: parametros.pedidosParaConfianza,
     topeEfectivoNuevo: parametros.topeEfectivoNuevo,
     cuotaServicio: parametros.cuotaServicio,

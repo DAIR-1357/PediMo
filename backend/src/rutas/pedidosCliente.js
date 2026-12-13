@@ -10,6 +10,7 @@ const { calcularMontoComida } = require("../calculos/montoComida");
 const { montosPedido, totalCliente } = require("../calculos/montosPedido");
 const { precioVigente, sumarDescuento } = require("../calculos/promocion");
 const { descuentoDelPedido, preciosGuardados, promocionesVigentes } = require("../promociones");
+const { sinRepartidor } = require("../limites");
 const { metrosAKm } = require("../calculos/distancia");
 const { estadoLlegada } = require("../calculos/llegada");
 const { ErrorFueraDeCobertura } = require("../calculos/tarifas");
@@ -101,6 +102,7 @@ function presentarPedidoCliente(p, porLlegar = null) {
     listoEstimado: p.listoEstimado?.toISOString() ?? null,
     motivo: p.motivoRechazo ?? p.motivoCancelacion ?? null,
     devolucion: estadoDevolucion(p),
+    sinRepartidor: sinRepartidor(p),
     negocio: {
       id: p.restaurante.id,
       nombre: p.restaurante.nombre,

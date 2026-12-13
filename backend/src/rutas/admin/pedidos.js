@@ -9,6 +9,7 @@ const { montosPedido } = require("../../calculos/montosPedido");
 const { debeReembolsarse, ESTADOS_SIN_COBRO } = require("../../pagos");
 const { CAUSAS, repartirCancelacion } = require("../../calculos/cancelacion");
 const { montosCancelacion } = require("../../cuentaRepartidor");
+const { sinRepartidor } = require("../../limites");
 const { auditar, bloquearRepartidor } = require("./comun");
 
 const ESTADOS = ["PAGO_PENDIENTE", "POR_CONFIRMAR", "RECHAZADO", "PENDIENTE", "ASIGNADO", "RECOGIDO", "ENTREGADO", "CANCELADO", "DEVUELTO"];
@@ -35,6 +36,7 @@ const CAMPOS = {
   causaCancelacion: true,
   impago: true,
   motivoRechazo: true,
+  avisoRepartidorEn: true,
   intentosClave: true,
   claveBloqueada: true,
   motivoCancelacion: true,
@@ -81,6 +83,7 @@ function presentarPedido(p) {
     motivoCancelacion: p.motivoCancelacion,
     impago: p.impago,
     motivoRechazo: p.motivoRechazo,
+    sinRepartidor: sinRepartidor(p),
     creadoEn: p.creadoEn.toISOString(),
   };
 }
@@ -90,14 +93,14 @@ const AVISO_DEVOLUCION = { titulo: "Revisamos tu pedido cancelado", texto: "Abre
 const AVISO_CUENTA = { titulo: "Revisamos un pedido que cancelaste", texto: "Abre tu cierre para ver cómo quedó tu cuenta" };
 
 function registrarPedidos(router, prisma, { ahora, tiempoReal, pagos = null, enviarAviso = null, avisarCuenta }) {
-  // De cualquier día: los que esperan una decisión y los pagos que no se han podido devolver.
+  // De cualquier día: los que esperan una decisión, los que nadie toma y los pagos que no se han podido devolver.
   router.get("/pedidos/pendientes", async (req, res) => {
     const pedidos = await prisma.pedido.findMany({
-      where: { OR: [{ porResolver: true }, { estado: { in: ESTADOS_SIN_COBRO }, pago: { estado: "APROBADO" } }] },
+      where: { OR: [{ porResolver: true }, { estado: "PENDIENTE", avisoRepartidorEn: { not: null } }, { estado: { in: ESTADOS_SIN_COBRO }, pago: { estado: "APROBADO" } }] },
       select: CAMPOS,
       orderBy: { id: "asc" },
     });
-    res.json({ ok: true, pedidos: pedidos.map(presentarPedido).filter((p) => p.porResolver || p.reembolsoPendiente) });
+    res.json({ ok: true, pedidos: pedidos.map(presentarPedido).filter((p) => p.porResolver || p.sinRepartidor || p.reembolsoPendiente) });
   });
 
   // Por qué no se entregó un pedido con tarjeta ya recogido. De la causa depende a quién se le cobra, y no se puede cambiar.

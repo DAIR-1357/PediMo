@@ -1,37 +1,74 @@
-// Pedidos de la app que se quedaron esperando. Corre cada minuto (index.js).
+// Pedidos que se quedaron esperando. Corre cada minuto (index.js).
 //   POR_CONFIRMAR sin respuesta del negocio en Parametros.minutosRespuestaNegocio: RECHAZADO (y reembolso si pagó con tarjeta).
+//     Con SIN_RESPUESTA_PARA_CERRAR seguidos, además se cierra su tienda en la app hasta que la vuelva a abrir.
 //   PAGO_PENDIENTE por más de MINUTOS_PAGO: CANCELADO. No hubo cobro: no hay nada que reembolsar.
+//   PENDIENTE que ningún repartidor toma:
+//     A los MINUTOS_AVISO_REPARTIDOR se avisa, una sola vez, a repartidores, negocio y cliente.
+//     Si es de la app, a los Parametros.minutosSinRepartidor: CANCELADO (y reembolso). Nadie cobra nada.
+//     El que registró el negocio no se cancela solo: el negocio trata directo con su cliente y puede cancelarlo.
 
 const { cargarParametros } = require("./configuracion");
 const { rechazarPedidoApp } = require("./rutas/pedidosAppRestaurante");
+const { avisarPedidoNuevo } = require("./avisos/pedidoNuevo");
+const { avisarCliente } = require("./avisos/avisarCliente");
+const { avisarCuenta } = require("./avisos/avisarCuenta");
+const { bloquearRestaurante, auditar } = require("./rutas/admin/comun");
 
+const MINUTO_MS = 60_000;
 const MINUTOS_PAGO = 30;
+const MINUTOS_AVISO_REPARTIDOR = 5;
+const SIN_RESPUESTA_PARA_CERRAR = 2;
+const UN_DIA_MS = 24 * 60 * MINUTO_MS;
 const CADA_MS = 60_000;
 const REEMBOLSOS_CADA_MS = 10 * 60_000;
 const MOTIVO_SIN_RESPUESTA = "El negocio no respondió a tiempo";
 const MOTIVO_SIN_PAGO = "No se completó el pago";
+const MOTIVO_SIN_REPARTIDOR = "Ningún repartidor pudo tomar el pedido";
 
-/** @returns { rechazados: pedido[], cancelados: pedido[] } para avisar a las pantallas */
-async function vencerPedidos(prisma, ahora, { pagos = null } = {}) {
-  const { minutosRespuestaNegocio } = await cargarParametros(prisma, ahora);
+const hace = (ahora, minutos) => new Date(ahora.getTime() - minutos * MINUTO_MS);
+const INCLUIR_NOMBRE = { restaurante: { select: { id: true, nombre: true } } };
+
+/** Cierra la tienda si sus últimos pedidos de la app vencieron sin respuesta. @returns true si la cerró */
+async function cerrarSiNoResponde(tx, restauranteId, ahora) {
+  const ultimos = await tx.pedido.findMany({
+    // Los que el cliente canceló antes de que respondiera no dicen nada del negocio.
+    where: { restauranteId, origen: "APP", OR: [{ estado: "RECHAZADO" }, { aceptadoEn: { not: null } }] },
+    select: { motivoRechazo: true },
+    orderBy: { id: "desc" },
+    take: SIN_RESPUESTA_PARA_CERRAR,
+  });
+  if (ultimos.length < SIN_RESPUESTA_PARA_CERRAR || ultimos.some((p) => p.motivoRechazo !== MOTIVO_SIN_RESPUESTA)) return false;
+  const { count } = await tx.restaurante.updateMany({ where: { id: restauranteId, abierto: true }, data: { abierto: false, cerradoSinRespuestaEn: ahora } });
+  if (count === 0) return false;
+  await auditar(tx, { entidad: "Restaurante", entidadId: restauranteId, accion: "CERRADO_SIN_RESPUESTA", valorNuevo: { abierto: false }, usuario: "sistema" });
+  return true;
+}
+
+async function vencerSinRespuesta(prisma, ahora, { minutosRespuestaNegocio }, pagos) {
   // actualizadoEn: cuando pasó a POR_CONFIRMAR (al crearlo, o al aprobarse el pago con tarjeta).
-  const limiteNegocio = new Date(ahora.getTime() - minutosRespuestaNegocio * 60_000);
   const sinRespuesta = await prisma.pedido.findMany({
-    where: { estado: "POR_CONFIRMAR", actualizadoEn: { lte: limiteNegocio } },
-    select: { id: true },
+    where: { estado: "POR_CONFIRMAR", actualizadoEn: { lte: hace(ahora, minutosRespuestaNegocio) } },
+    select: { id: true, restauranteId: true },
+    orderBy: { id: "asc" },
   });
   const rechazados = [];
-  for (const { id } of sinRespuesta) {
-    const pedido = await prisma.$transaction((tx) =>
-      rechazarPedidoApp(tx, { pedidoId: id, motivo: MOTIVO_SIN_RESPUESTA, usuario: "sistema" })
-    );
+  const cerrados = [];
+  for (const { id, restauranteId } of sinRespuesta) {
+    const { pedido, cerrado } = await prisma.$transaction(async (tx) => {
+      await bloquearRestaurante(tx, restauranteId); // como al abrir o cerrar la tienda
+      const rechazado = await rechazarPedidoApp(tx, { pedidoId: id, motivo: MOTIVO_SIN_RESPUESTA, usuario: "sistema" });
+      return { pedido: rechazado, cerrado: rechazado !== null && (await cerrarSiNoResponde(tx, restauranteId, ahora)) };
+    });
     if (!pedido) continue; // El negocio respondió mientras tanto
     if (pagos && pedido.metodoPago === "TARJETA") await pagos.reembolsarPedido(pedido.id);
     rechazados.push(pedido);
+    if (cerrado) cerrados.push(restauranteId);
   }
+  return { rechazados, cerrados };
+}
 
-  const limitePago = new Date(ahora.getTime() - MINUTOS_PAGO * 60_000);
-  const sinPago = await prisma.pedido.findMany({ where: { estado: "PAGO_PENDIENTE", creadoEn: { lte: limitePago } }, select: { id: true } });
+async function vencerSinPago(prisma, ahora) {
+  const sinPago = await prisma.pedido.findMany({ where: { estado: "PAGO_PENDIENTE", creadoEn: { lte: hace(ahora, MINUTOS_PAGO) } }, select: { id: true } });
   const cancelados = [];
   for (const { id } of sinPago) {
     const { count } = await prisma.pedido.updateMany({
@@ -40,15 +77,95 @@ async function vencerPedidos(prisma, ahora, { pagos = null } = {}) {
     });
     if (count > 0) cancelados.push(await prisma.pedido.findUnique({ where: { id } }));
   }
-  return { rechazados, cancelados };
+  return cancelados;
 }
 
-function iniciarVencimientos(prisma, { pagos = null, tiempoReal = null, alRechazar = () => {} } = {}) {
+/** La condición va en cada escritura: un repartidor puede tomarlo entre la consulta y el cambio. */
+const SIN_TOMAR = { estado: "PENDIENTE", repartidorId: null };
+
+async function cancelarSinRepartidor(prisma, ahora, { minutosSinRepartidor }, pagos) {
+  const vencidos = await prisma.pedido.findMany({
+    where: { ...SIN_TOMAR, origen: "APP", aceptadoEn: { lte: hace(ahora, minutosSinRepartidor) } },
+    select: { id: true },
+    orderBy: { id: "asc" },
+  });
+  const sinTomar = [];
+  for (const { id } of vencidos) {
+    const pedido = await prisma.$transaction(async (tx) => {
+      const { count } = await tx.pedido.updateMany({ where: { id, ...SIN_TOMAR }, data: { estado: "CANCELADO", motivoCancelacion: MOTIVO_SIN_REPARTIDOR } });
+      if (count === 0) return null;
+      await auditar(tx, { entidad: "Pedido", entidadId: id, accion: "CANCELADO", valorNuevo: { motivo: MOTIVO_SIN_REPARTIDOR }, usuario: "sistema" });
+      return tx.pedido.findUnique({ where: { id }, include: INCLUIR_NOMBRE });
+    });
+    if (!pedido) continue;
+    if (pagos && pedido.metodoPago === "TARJETA") await pagos.reembolsarPedido(id);
+    sinTomar.push(pedido);
+  }
+  return sinTomar;
+}
+
+async function marcarSinRepartidor(prisma, ahora) {
+  const limite = hace(ahora, MINUTOS_AVISO_REPARTIDOR);
+  const esperando = await prisma.pedido.findMany({
+    where: {
+      ...SIN_TOMAR,
+      avisoRepartidorEn: null,
+      creadoEn: { gt: new Date(ahora.getTime() - UN_DIA_MS) }, // los que se quedaron olvidados otro día ya no se anuncian
+      OR: [{ aceptadoEn: { lte: limite } }, { aceptadoEn: null, creadoEn: { lte: limite } }],
+    },
+    select: { id: true },
+    orderBy: { id: "asc" },
+  });
+  const porAvisar = [];
+  for (const { id } of esperando) {
+    const { count } = await prisma.pedido.updateMany({ where: { id, ...SIN_TOMAR, avisoRepartidorEn: null }, data: { avisoRepartidorEn: ahora } });
+    if (count > 0) porAvisar.push(await prisma.pedido.findUnique({ where: { id }, include: INCLUIR_NOMBRE }));
+  }
+  return porAvisar;
+}
+
+/**
+ * @returns {{ rechazados: pedido[], cerrados: number[], cancelados: pedido[], sinTomar: pedido[], porAvisar: pedido[] }}
+ *   cerrados: ids de negocios. sinTomar: cancelados porque nadie los tomó. porAvisar: siguen esperando repartidor
+ */
+async function vencerPedidos(prisma, ahora, { pagos = null } = {}) {
+  const parametros = await cargarParametros(prisma, ahora);
+  const { rechazados, cerrados } = await vencerSinRespuesta(prisma, ahora, parametros, pagos);
+  const cancelados = await vencerSinPago(prisma, ahora);
+  const sinTomar = await cancelarSinRepartidor(prisma, ahora, parametros, pagos);
+  const porAvisar = await marcarSinRepartidor(prisma, ahora);
+  return { rechazados, cerrados, cancelados, sinTomar, porAvisar };
+}
+
+/** Avisos de lo que hizo vencerPedidos. Los textos salen en la pantalla bloqueada: sin datos personales. */
+async function avisarVencidos(prisma, { rechazados, cerrados, cancelados, sinTomar, porAvisar }, { ahora, tiempoReal = null, enviarAviso = null }) {
+  for (const p of [...rechazados, ...cancelados, ...porAvisar]) tiempoReal?.avisarPedido(p);
+  for (const p of sinTomar) tiempoReal?.avisarPedido(p, { disponibles: true });
+  if (!enviarAviso) return;
+
+  const cuenta = (dueno, titulo, texto) => avisarCuenta(prisma, enviarAviso, dueno, { titulo, texto }, { ahora });
+  await Promise.all([
+    ...rechazados.map((p) => cuenta({ clienteId: p.clienteId }, "Tu pedido no se confirmó", MOTIVO_SIN_RESPUESTA)),
+    ...cerrados.map((restauranteId) =>
+      cuenta({ restauranteId }, "Cerramos tu negocio en la app", "No respondiste tus últimos pedidos. Ábrelo en Tienda cuando puedas atender")
+    ),
+    ...sinTomar.flatMap((p) => [
+      avisarCliente(prisma, enviarAviso, p, "CANCELADO", { ahora }),
+      cuenta({ restauranteId: p.restauranteId }, `Se canceló el pedido ${p.id}`, `${MOTIVO_SIN_REPARTIDOR}. Ya no lo prepares`),
+    ]),
+    ...porAvisar.flatMap((p) => [
+      avisarPedidoNuevo(prisma, enviarAviso, { pedido: p, negocio: p.restaurante.nombre, ahora, titulo: "Pedido sin repartidor" }),
+      avisarCliente(prisma, enviarAviso, p, "SIN_REPARTIDOR", { ahora }),
+      cuenta({ restauranteId: p.restauranteId }, `El pedido ${p.id} no tiene repartidor`, "Seguimos buscando. Si puedes, espera para prepararlo"),
+    ]),
+  ]);
+}
+
+function iniciarVencimientos(prisma, { pagos = null, tiempoReal = null, enviarAviso = null } = {}) {
   const ciclo = async () => {
     try {
-      const { rechazados, cancelados } = await vencerPedidos(prisma, new Date(), { pagos });
-      for (const p of [...rechazados, ...cancelados]) tiempoReal?.avisarPedido(p);
-      for (const p of rechazados) alRechazar(p);
+      const ahora = new Date();
+      await avisarVencidos(prisma, await vencerPedidos(prisma, ahora, { pagos }), { ahora, tiempoReal, enviarAviso });
     } catch (e) {
       console.error(`Vencimientos: ${e.name}${e.code ? ` ${e.code}` : ""}`);
     }
@@ -62,4 +179,7 @@ function iniciarVencimientos(prisma, { pagos = null, tiempoReal = null, alRechaz
   setInterval(reembolsos, REEMBOLSOS_CADA_MS).unref();
 }
 
-module.exports = { vencerPedidos, iniciarVencimientos, MINUTOS_PAGO, MOTIVO_SIN_RESPUESTA, MOTIVO_SIN_PAGO };
+module.exports = {
+  vencerPedidos, avisarVencidos, iniciarVencimientos,
+  MINUTOS_PAGO, MOTIVO_SIN_RESPUESTA, MOTIVO_SIN_PAGO, MOTIVO_SIN_REPARTIDOR,
+};

@@ -31,6 +31,7 @@ function Situacion({ tienda: t, guardar }) {
         </Estado>
       </div>
       <p>{textoSituacion(t)}</p>
+      {t.cerradoSinRespuesta && <Aviso role="status">Cerramos tu negocio porque no respondiste tus últimos pedidos. Ábrelo cuando puedas atender.</Aviso>}
       {!t.tieneUbicacion && <Aviso>Falta tu ubicación en el mapa. Pídele al administrador que la marque.</Aviso>}
       {error && <Aviso tipo="error" role="alert">{error}</Aviso>}
       {t.recibePedidosApp && (

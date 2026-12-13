@@ -17,7 +17,8 @@ const booleano = (campo) => (v) => {
 };
 
 const LECTORES = {
-  abierto: booleano("abierto"),
+  // Lo decidió el negocio: deja de contar como cerrado por no responder.
+  abierto: (v) => ({ ...booleano("abierto")(v), cerradoSinRespuestaEn: null }),
   recibePedidosApp: booleano("recibePedidosApp"),
   horario: (v) => ({ horario: leerHorario(v) }),
   tiempoPreparacionMin: (v) => {
@@ -37,6 +38,7 @@ const LECTORES = {
 function presentarTienda(r, instante) {
   return {
     abierto: r.abierto,
+    cerradoSinRespuesta: !r.abierto && r.cerradoSinRespuestaEn !== null,
     abiertoAhora: estaAbierto(r, instante),
     abre: proximaApertura(r.horario, instante),
     horario: r.horario,
@@ -76,7 +78,7 @@ function registrarTienda(router, prisma, { ahora }) {
       }
       const editado = await tx.restaurante.update({ where: { id: restauranteId }, data: cambios });
       // Abrir y cerrar se hace varias veces al día: solo se audita lo demás.
-      const { abierto, ...auditables } = cambios;
+      const { abierto, cerradoSinRespuestaEn, ...auditables } = cambios;
       if (Object.keys(auditables).length > 0) {
         await auditar(tx, {
           entidad: "Restaurante",

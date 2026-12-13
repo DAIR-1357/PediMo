@@ -117,6 +117,12 @@ export default function PedidoDetalle({ api, pedidoId, token }) {
           <SeguimientoPedido pedido={p} obtenerUbicacion={obtenerUbicacion} />
           {p.estado === 'PAGO_PENDIENTE' && <Pago api={api} pedidoId={p.id} recargar={consulta.recargar} />}
           {p.estado === 'POR_CONFIRMAR' && <Aviso>Si el negocio no responde pronto, el pedido se rechaza solo.</Aviso>}
+          {p.sinRepartidor && (
+            <Aviso role="status">
+              Todavía no hay repartidor para tu pedido. Seguimos buscando: si nadie lo toma pronto, se cancela solo
+              y {p.metodoPago === 'TARJETA' ? 'te devolvemos tu pago' : 'no pagas nada'}.
+            </Aviso>
+          )}
           {p.claveEntrega && <Clave clave={p.claveEntrega} />}
           <Resumen pedido={p} />
           {CANCELABLES.includes(p.estado) && (

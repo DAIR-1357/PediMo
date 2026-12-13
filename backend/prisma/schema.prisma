@@ -133,40 +133,42 @@ enum EstadoReporte {
 
 // Cualquier negocio que haga envíos, no solo de comida. En las pantallas se llama "negocio".
 model Restaurante {
-  id                   Int              @id @default(autoincrement())
-  nombre               String
-  direccion            String
-  contacto             String
-  giro                 String?
+  id                    Int              @id @default(autoincrement())
+  nombre                String
+  direccion             String
+  contacto              String
+  giro                  String?
   // Punto exacto en el mapa. Null en altas manuales y en las anteriores al mapa.
-  latitud              Decimal?         @db.Decimal(9, 6)
-  longitud             Decimal?         @db.Decimal(9, 6)
-  comisionPorcentaje   Decimal          @default(10) @db.Decimal(5, 2)
-  estado               EstadoAlta       @default(ACTIVO)
-  fechaAlta            DateTime         @default(now())
+  latitud               Decimal?         @db.Decimal(9, 6)
+  longitud              Decimal?         @db.Decimal(9, 6)
+  comisionPorcentaje    Decimal          @default(10) @db.Decimal(5, 2)
+  estado                EstadoAlta       @default(ACTIVO)
+  fechaAlta             DateTime         @default(now())
   // App del cliente. Sin recibePedidosApp el negocio no aparece en el catálogo.
-  categoriaId          Int?
-  categoria            Categoria?       @relation(fields: [categoriaId], references: [id], onDelete: SetNull)
-  portadaId            String?          @db.Uuid
-  portada              Imagen?          @relation("PortadaNegocio", fields: [portadaId], references: [id], onDelete: SetNull)
-  logoId               String?          @db.Uuid
-  logo                 Imagen?          @relation("LogoNegocio", fields: [logoId], references: [id], onDelete: SetNull)
+  categoriaId           Int?
+  categoria             Categoria?       @relation(fields: [categoriaId], references: [id], onDelete: SetNull)
+  portadaId             String?          @db.Uuid
+  portada               Imagen?          @relation("PortadaNegocio", fields: [portadaId], references: [id], onDelete: SetNull)
+  logoId                String?          @db.Uuid
+  logo                  Imagen?          @relation("LogoNegocio", fields: [logoId], references: [id], onDelete: SetNull)
   // Interruptor manual. Abierto de verdad = abierto y dentro del horario (src/horario.js).
-  abierto              Boolean          @default(false)
+  abierto               Boolean          @default(false)
+  // Pedimo lo cerró por no responder pedidos seguidos. Null al volver a abrir.
+  cerradoSinRespuestaEn DateTime?
   // {"0":[["08:00","16:00"]], ...} con 0 = domingo, en hora de México. Null: sin horario, manda el interruptor.
-  horario              Json?
-  recibePedidosApp     Boolean          @default(false)
-  tiempoPreparacionMin Int              @default(20)
+  horario               Json?
+  recibePedidosApp      Boolean          @default(false)
+  tiempoPreparacionMin  Int              @default(20)
   // Mínimo en productos para pedir en la app. Con 0 no hay mínimo.
-  pedidoMinimo         Decimal          @default(0) @db.Decimal(10, 2)
-  productos            ProductoMenu[]
-  promociones          Promocion[]
-  pedidos              Pedido[]
-  cortes               Corte[]
-  credencial           Credencial?
-  solicitud            Solicitud?
-  fotos                Foto[]
-  reportes             ReporteSoporte[]
+  pedidoMinimo          Decimal          @default(0) @db.Decimal(10, 2)
+  productos             ProductoMenu[]
+  promociones           Promocion[]
+  pedidos               Pedido[]
+  cortes                Corte[]
+  credencial            Credencial?
+  solicitud             Solicitud?
+  fotos                 Foto[]
+  reportes              ReporteSoporte[]
 
   @@map("restaurantes")
 }
@@ -322,6 +324,8 @@ model Pedido {
   notas               String? // Del cliente para el negocio y el repartidor
   aceptadoEn          DateTime?
   listoEstimado       DateTime? // Cuándo dijo el negocio que estará listo
+  // Cuándo se avisó que ningún repartidor lo había tomado (src/vencimientos.js). Null: no hizo falta.
+  avisoRepartidorEn   DateTime?
   motivoRechazo       String?
   creadoEn            DateTime             @default(now())
   actualizadoEn       DateTime             @updatedAt
@@ -433,6 +437,8 @@ model Parametros {
   factorRuta                 Decimal   @default(1.30) @db.Decimal(3, 2)
   // Minutos que tiene el negocio para aceptar un pedido de la app antes de que se rechace solo.
   minutosRespuestaNegocio    Int       @default(10)
+  // Minutos desde que el negocio acepta un pedido de la app para que alguien lo tome antes de que se cancele solo.
+  minutosSinRepartidor       Int       @default(20)
   // Cliente nuevo de la app: hasta tener estos pedidos entregados, sus productos en efectivo no pasan del tope.
   pedidosParaConfianza       Int       @default(2)
   topeEfectivoNuevo          Decimal   @default(300) @db.Decimal(10, 2)

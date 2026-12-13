@@ -28,10 +28,10 @@ async function buscarTelefonos(prisma, pedido, ahora) {
  * Nunca lanza: el pedido ya está guardado y se ve en la lista aunque el aviso falle. No se reintenta.
  * El texto sale en la pantalla bloqueada: no lleva datos del cliente.
  */
-async function avisarPedidoNuevo(prisma, enviar, { pedido, negocio, ahora, registrarError = console.error }) {
+async function avisarPedidoNuevo(prisma, enviar, { pedido, negocio, ahora, titulo = "Pedido nuevo", registrarError = console.error }) {
   try {
     const telefonos = await buscarTelefonos(prisma, pedido, ahora);
-    const aviso = { titulo: "Pedido nuevo", texto: `${negocio}. Ganas $${aPesos(montosPedido(pedido).gananciaRepartidorCentavos)}` };
+    const aviso = { titulo, texto: `${negocio}. Ganas $${aPesos(montosPedido(pedido).gananciaRepartidorCentavos)}` };
     const resultados = await Promise.allSettled(telefonos.map((tokenPush) => enviar({ ...aviso, tokenPush })));
     const fallas = resultados.map((r, i) => ({ error: r.reason, tokenPush: telefonos[i] })).filter((f) => f.error);
     const inservibles = fallas.filter((f) => f.error.inservible).map((f) => f.tokenPush);

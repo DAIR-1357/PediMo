@@ -82,6 +82,12 @@ function Pedido({ pedido, alCancelar, mensaje, responder }) {
         </Aviso>
       )}
       {pedido.canceladoCobrado && <Aviso tipo="exito" role="status">El repartidor ya lo había recogido: Pedimo te lo paga en tu corte, menos tu comisión.</Aviso>}
+      {pedido.sinRepartidor && (
+        <Aviso role="status">
+          Ningún repartidor lo ha tomado. Seguimos buscando: si puedes, espera para prepararlo.
+          {deApp ? ' Si nadie lo toma, se cancela solo.' : ' Si ya no quieres esperar, cancélalo y avísale a tu cliente.'}
+        </Aviso>
+      )}
       {pedido.estado === 'POR_CONFIRMAR' && <ResponderPedido {...responder} />}
       {conTarjeta && cancelable && <Aviso role="status">Si cancelas, se devuelve el pago al cliente.</Aviso>}
       <a className="volver" href={`#/restaurante/soporte/${pedido.id}`}><Icono nombre="soporte" />Reportar un problema</a>

@@ -24,6 +24,7 @@ const { calcularPedido } = require("../calculos/pedido");
 const { calcularMontoComida } = require("../calculos/montoComida");
 const { descuentoDelPedido, preciosGuardados } = require("../promociones");
 const { montosPedido } = require("../calculos/montosPedido");
+const { sinRepartidor } = require("../limites");
 const { negocioCobra } = require("../calculos/cancelacion");
 const { resumirPedidos } = require("../calculos/corte");
 const { ErrorFueraDeCobertura } = require("../calculos/tarifas");
@@ -114,6 +115,7 @@ function presentarPedido(p) {
     notas: p.notas,
     listoEstimado: p.listoEstimado?.toISOString() ?? null,
     motivoRechazo: p.motivoRechazo,
+    sinRepartidor: sinRepartidor(p),
     creadoEn: p.creadoEn.toISOString(),
     montoComidaCentavos: montos.montoComidaCentavos, // ya con descuento
     descuentoCentavos: descuentoDelPedido(p),

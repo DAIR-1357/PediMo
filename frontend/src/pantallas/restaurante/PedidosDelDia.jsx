@@ -27,7 +27,7 @@ export default function PedidosDelDia({ api }) {
       )}
       {porAceptar > 0 && (
         <Aviso role="status">
-          {porAceptar === 1 ? 'Tienes 1 pedido por aceptar.' : `Tienes ${porAceptar} pedidos por aceptar.`} Responde pronto: si tardas, se rechaza solo.
+          {porAceptar === 1 ? 'Tienes 1 pedido por aceptar.' : `Tienes ${porAceptar} pedidos por aceptar.`} Responde pronto: si tardas, se rechaza solo, y con 2 seguidos se cierra tu negocio en la app.
         </Aviso>
       )}
       <div className="rejilla">

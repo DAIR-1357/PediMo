@@ -462,6 +462,18 @@ Aprobado por David el 12 de diciembre de 2026. La comparación con Uber Eats, Di
 - Los pedidos que registra el negocio no llevan promoción.
 - Fuera de esta versión: 2x1, envío gratis y cupones pagados por Pedimo.
 
+## Pedidos que nadie acepta
+
+Pedido por David el 12 de diciembre de 2026, después de comparar con Rappi, Uber Eats y DiDi Food (docs/modelo-negocio.md).
+
+- Migración `pedidos_sin_tomar`: `pedidos.avisoRepartidorEn`, `parametros.minutosSinRepartidor` (20) y `restaurantes.cerradoSinRespuestaEn`.
+- El negocio no responde: se rechaza a los 10 minutos, como antes. Con 2 seguidos, su tienda se cierra en la app hasta que la abra en Tienda. Un pedido que sí respondió reinicia la cuenta; los que canceló el cliente no cuentan.
+- Ningún repartidor lo toma: a los 5 minutos se avisa una sola vez a los repartidores disponibles, al negocio (que espere para prepararlo) y al cliente. El administrador lo ve en "Necesitan tu atención".
+- A los 20 minutos desde que el negocio aceptó, el de la app se cancela. Nadie cobra nada y, con tarjeta, se devuelve todo. Si el negocio ya lo preparó, él absorbe los productos.
+- El que registra el negocio se avisa igual, pero no se cancela solo: el negocio trata con su cliente y puede cancelarlo.
+- Se descartó asignarlo a la fuerza al repartidor con menos pedidos, como pedía el documento. En DiDi Food el repartidor puede rechazar, y en Pedimo, si un repartidor cancela, el pedido se pierde: no regresa a la lista.
+- Todo corre cada minuto en backend/src/vencimientos.js.
+
 ## Pendientes antes del piloto
 
 - **Antes de encender Mercado Pago:** que los repartidores acepten por escrito el descuento de productos por una falla suya, y que un abogado revise ese texto y el aviso de no devolución que ve el cliente al pagar con tarjeta. Mientras no esté, usar "Accidente o causa sin aclarar" en lugar de "Falla del repartidor".

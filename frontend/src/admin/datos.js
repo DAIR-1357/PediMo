@@ -73,6 +73,7 @@ export function prepararParametros(v) {
     pedidosParaConfianza: entero(v.pedidos, 'Escribe cuántos pedidos, por ejemplo 2'),
     cuotaServicioCentavos: pesosACentavos(v.cuota, 'la cuota de servicio'),
     minutosRespuestaNegocio: entero(v.minutos, 'Escribe los minutos, por ejemplo 10'),
+    minutosSinRepartidor: entero(v.repartidor, 'Escribe los minutos para encontrar repartidor, por ejemplo 20'),
   }
 }
 
@@ -91,7 +92,11 @@ export const camposParametros = (p) => [
   },
   {
     nombre: 'minutos', etiqueta: 'Minutos del negocio para aceptar', inicial: String(p.minutosRespuestaNegocio), modo: 'numeric',
-    ayuda: 'De 3 a 60. Si no responde, el pedido se rechaza solo',
+    ayuda: 'De 3 a 60. Si no responde, el pedido se rechaza solo. Con 2 seguidos se cierra su tienda en la app',
+  },
+  {
+    nombre: 'repartidor', etiqueta: 'Minutos para encontrar repartidor', inicial: String(p.minutosSinRepartidor), modo: 'numeric',
+    ayuda: 'De 10 a 60, desde que el negocio acepta. Si nadie lo toma, el pedido se cancela solo y no se cobra',
   },
 ]
 

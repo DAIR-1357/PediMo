@@ -9,11 +9,11 @@ import { borrarToken, guardarToken, leerToken } from '../../src/admin/sesion.js'
 const json = (cuerpo, status = 200) => async () => new Response(JSON.stringify(cuerpo), { status })
 
 test('prepararParametros: centavos y enteros; rechaza lo que no es un número', () => {
-  assert.deepEqual(prepararParametros({ cuota: '5', tope: '250.50', pedidos: ' 3 ', minutos: '15' }), {
-    cuotaServicioCentavos: 500, topeEfectivoNuevoCentavos: 25050, pedidosParaConfianza: 3, minutosRespuestaNegocio: 15,
+  assert.deepEqual(prepararParametros({ cuota: '5', tope: '250.50', pedidos: ' 3 ', minutos: '15', repartidor: '25' }), {
+    cuotaServicioCentavos: 500, topeEfectivoNuevoCentavos: 25050, pedidosParaConfianza: 3, minutosRespuestaNegocio: 15, minutosSinRepartidor: 25,
   })
-  for (const mal of [{ cuota: '' }, { tope: 'x' }, { pedidos: '1.5' }, { minutos: '' }]) {
-    assert.throws(() => prepararParametros({ cuota: '5', tope: '300', pedidos: '2', minutos: '10', ...mal }))
+  for (const mal of [{ cuota: '' }, { tope: 'x' }, { pedidos: '1.5' }, { minutos: '' }, { repartidor: 'x' }]) {
+    assert.throws(() => prepararParametros({ cuota: '5', tope: '300', pedidos: '2', minutos: '10', repartidor: '20', ...mal }))
   }
 })
 

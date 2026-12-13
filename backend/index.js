@@ -11,8 +11,7 @@ const { leerMensajes } = require("./src/mensajes/configuracion");
 const { crearEnvio, crearEnvioCodigo } = require("./src/mensajes/whatsapp");
 const { leerRutas, crearRutas } = require("./src/rutasMapa");
 const { crearTiempoReal } = require("./src/tiempoReal");
-const { iniciarVencimientos, MOTIVO_SIN_RESPUESTA } = require("./src/vencimientos");
-const { avisarCuenta } = require("./src/avisos/avisarCuenta");
+const { iniciarVencimientos } = require("./src/vencimientos");
 const { leerPagos } = require("./src/pagos/configuracion");
 const { crearPagos } = require("./src/pagos");
 
@@ -55,12 +54,7 @@ if (require.main === module) {
         `Rutas: ${configRutas.modo}. Pagos con tarjeta: ${configPagos.modo}`
     );
     iniciarLimpieza(prisma);
-    iniciarVencimientos(prisma, {
-      pagos,
-      tiempoReal,
-      alRechazar: (p) =>
-        avisarCuenta(prisma, enviarAviso, { clienteId: p.clienteId }, { titulo: "Tu pedido no se confirmó", texto: MOTIVO_SIN_RESPUESTA }, { ahora: new Date() }),
-    });
+    iniciarVencimientos(prisma, { pagos, tiempoReal, enviarAviso });
     if (mensajes.modo !== "apagado") iniciarCola(prisma, { enviar: crearEnvio(mensajes) });
   });
 }

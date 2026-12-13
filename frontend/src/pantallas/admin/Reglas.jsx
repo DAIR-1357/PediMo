@@ -38,6 +38,8 @@ export default function Reglas({ api }) {
                 <dd>{p.pedidosParaConfianza}</dd>
                 <dt>Minutos del negocio para aceptar</dt>
                 <dd>{p.minutosRespuestaNegocio}</dd>
+                <dt>Minutos para encontrar repartidor</dt>
+                <dd>{p.minutosSinRepartidor}</dd>
               </dl>
               <Boton onClick={() => setEditando(true)}>Editar reglas</Boton>
             </>

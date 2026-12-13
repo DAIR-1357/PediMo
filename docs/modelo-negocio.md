@@ -12,6 +12,8 @@ Investigado el 12 de diciembre de 2026. Las cifras de las plataformas cambian: c
 | Cliente que no paga | Uber: el repartidor lo reporta en la app [3] | Igual, y el cliente queda bloqueado | Fase 1, hecha |
 | Capital del repartidor | Sin dato | No puede tomar más de lo que puede pagar | Fase 1, hecha |
 | Cliente nuevo en efectivo | Sin dato | Tope de $300 hasta recibir 2 pedidos | Fase 1, hecha |
+| El negocio no acepta | Rappi: a los 7 minutos cancela y desconecta la tienda [10]. Uber pausa la tienda tras varios seguidos sin aceptar [11] | A los 10 minutos se rechaza; con 2 seguidos se cierra la tienda | Hecho |
+| Ningún repartidor lo toma | DiDi: si el repartidor tarda más de 10 minutos, lo reasigna a otro [12]. Sin dato del plazo para cancelar | Aviso a los 5 minutos; a los 20 se cancela sin costo | Hecho |
 | Cancelar | Uber: gratis hasta que el negocio acepta; después, reembolso parcial [4] | Gratis hasta que acepta; después ya no se puede desde la app | Dejar |
 | Cuota de servicio | De $12 a $16 en un platillo de $175 [5] | Fija, $5 | Fase 2, hecha |
 | Propina | Aparte del total [5] | 100% del repartidor | Fase 2, hecha |
@@ -39,3 +41,6 @@ No se encontró en fuentes confiables la comisión vigente de Rappi en México n
 7. DiDi Entrega: https://h5.didiglobal.com/silver-bullet-online/dyE9Gg8gUexEQpvgjnNTH
 8. Transportamex, RappiFavor: https://transportamex.com/aplicacion/rappi/favor/
 9. Uber, regulación laboral: https://www.uber.com/mx/es/drive/regulacion-laboral
+10. Rappi, órdenes sin responder: https://merchants.rappi.com/es-mx/por-que-se-generan-las-ordenes-canceladas-y-cuales-son-los-tipos-de-rechazo-en-rappi
+11. Uber Eats, pausa automática (página de Australia; no da el número): https://www.uber.com/au/en/blog/automatic-pausing-for-merchants
+12. DiDi Food, preguntas de restaurantes: https://web.didiglobal.com/mx/food/restaurantes/preguntas-frecuentes

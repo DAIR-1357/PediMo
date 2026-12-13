@@ -16,6 +16,7 @@ const entero = (campo, minimo, maximo, mensaje) => (v) => {
 
 const LECTORES = {
   minutosRespuestaNegocio: entero("minutosRespuestaNegocio", 3, 60, "Los minutos para aceptar deben ser de 3 a 60"),
+  minutosSinRepartidor: entero("minutosSinRepartidor", 10, 60, "Los minutos para encontrar repartidor deben ser de 10 a 60"),
   pedidosParaConfianza: entero("pedidosParaConfianza", 0, 20, "Los pedidos de un cliente nuevo deben ser de 0 a 20"),
   topeEfectivoNuevoCentavos: (v) => {
     if (!Number.isInteger(v) || v < 0 || v > MAX_TOPE_CENTAVOS) throw new ErrorEntrada("El tope en efectivo debe ser de $0 a $10,000");
@@ -29,6 +30,7 @@ const LECTORES = {
 
 const presentar = (p) => ({
   minutosRespuestaNegocio: p.minutosRespuestaNegocio,
+  minutosSinRepartidor: p.minutosSinRepartidor,
   pedidosParaConfianza: p.pedidosParaConfianza,
   topeEfectivoNuevoCentavos: aCentavos(p.topeEfectivoNuevo),
   cuotaServicioCentavos: aCentavos(p.cuotaServicio),

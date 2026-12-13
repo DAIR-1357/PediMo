@@ -20,6 +20,7 @@ Fuente de verdad: docs/Pedimo_Requerimientos.docx. Consulta solo la sección nec
 - Pedido mínimo: lo fija cada negocio en Tienda. Solo cuenta productos, a su precio sin descuento, y solo aplica en la app.
 - Promociones: las crea y las paga el negocio, de 5 a 70%, solo en la app. No se acumulan: gana la mayor. La comisión se calcula sobre el precio con descuento.
 - Máximo 2 pedidos simultáneos por repartidor, sin rebasar su capital ($500 por defecto). Tarjeta y pago anticipado no usan capital.
+- Pedido que nadie acepta: si el negocio no responde en 10 minutos se rechaza, y con 2 seguidos se cierra su tienda en la app. Si ningún repartidor lo toma, se avisa a los 5 minutos y, si es de la app, se cancela sin costo a los 20. No se asigna a la fuerza. Los 10 y los 20 se cambian en Reglas.
 - Cliente nuevo de la app (menos de 2 pedidos entregados): máximo $300 en productos en efectivo y un pedido en efectivo a la vez. Se configura en el panel, en Reglas.
 - Cliente de la app que no paga en efectivo: queda bloqueado hasta que el administrador lo desbloquea.
 - Repartidor: 18 años cumplidos. En motocicleta, licencia y seguro vigentes; en bicicleta no se piden.

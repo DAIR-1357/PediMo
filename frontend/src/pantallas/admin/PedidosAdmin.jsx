@@ -35,6 +35,7 @@ function Pedido({ api, pedido: p, desbloquear, resolver }) {
       {p.metodoPago === 'TARJETA' && <p>Tarjeta: {textoEstadoPago(p.estadoPago)}</p>}
       {p.causaCancelacion && <p>No se entregó: {textoCausa(p.causaCancelacion).toLowerCase()}</p>}
       {p.porResolver && <ResolverCancelacion pedido={p} resolver={(causa, motivo) => resolver(p.id, causa, motivo)} />}
+      {p.sinRepartidor && <Aviso>Nadie lo ha tomado. Llama a un repartidor para que se active y lo tome.</Aviso>}
       {p.reembolsoPendiente && (
         <Aviso tipo="error">
           Falta devolverle el pago al cliente. Pedimo lo reintenta cada 10 minutos. Si sigue igual, devuélvelo desde tu cuenta de Mercado Pago.
@@ -131,7 +132,7 @@ export default function PedidosAdmin({ api }) {
                 </section>
                 <ul className="lista rejilla">
                   {/* Los que necesitan atención ya están arriba, completos. */}
-                  {datos.pedidos.filter((p) => !p.porResolver && !p.reembolsoPendiente).map((p) => (
+                  {datos.pedidos.filter((p) => !p.porResolver && !p.sinRepartidor && !p.reembolsoPendiente).map((p) => (
                     <Pedido key={p.id} api={api} pedido={p} desbloquear={desbloquear} resolver={resolver} />
                   ))}
                 </ul>
