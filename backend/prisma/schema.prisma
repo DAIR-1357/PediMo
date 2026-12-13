@@ -160,6 +160,7 @@ model Restaurante {
   // Mínimo en productos para pedir en la app. Con 0 no hay mínimo.
   pedidoMinimo         Decimal          @default(0) @db.Decimal(10, 2)
   productos            ProductoMenu[]
+  promociones          Promocion[]
   pedidos              Pedido[]
   cortes               Corte[]
   credencial           Credencial?
@@ -209,9 +210,30 @@ model ProductoMenu {
   imagenId        String?          @db.Uuid
   imagen          Imagen?          @relation(fields: [imagenId], references: [id], onDelete: SetNull)
   pedidoProductos PedidoProducto[]
+  promociones     Promocion[]
 
   @@index([restauranteId])
   @@map("productos_menu")
+}
+
+// Descuento que crea y paga el negocio. Solo vale en la app. No se acumulan: gana la mayor (src/calculos/promocion.js).
+model Promocion {
+  id            Int            @id @default(autoincrement())
+  restauranteId Int
+  restaurante   Restaurante    @relation(fields: [restauranteId], references: [id])
+  nombre        String
+  porcentaje    Int // De 5 a 70 (CHECK en la migración)
+  // Días completos en México, ambos incluidos.
+  inicio        DateTime       @db.Date
+  fin           DateTime       @db.Date
+  activa        Boolean        @default(true)
+  // true: vale en todos los productos y la lista va vacía.
+  todoElMenu    Boolean        @default(false)
+  productos     ProductoMenu[]
+  creadaEn      DateTime       @default(now())
+
+  @@index([restauranteId])
+  @@map("promociones")
 }
 
 model Repartidor {
@@ -384,7 +406,8 @@ model PedidoProducto {
   productoId     Int
   producto       ProductoMenu @relation(fields: [productoId], references: [id])
   cantidad       Int
-  precioUnitario Decimal      @db.Decimal(10, 2) // Precio al momento del pedido
+  precioUnitario Decimal      @db.Decimal(10, 2) // Precio al momento del pedido, ya con descuento
+  precioLista    Decimal?     @db.Decimal(10, 2) // Precio sin descuento. Null: no tenía promoción
   notas          String? // "Sin cebolla"; solo en pedidos de la app
 
   @@index([pedidoId])

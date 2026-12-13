@@ -1,6 +1,8 @@
 import { useCallback } from 'react'
 import Aviso from '../../componentes/Aviso.jsx'
 import CargosApp from '../../componentes/CargosApp.jsx'
+import MontoProductos from '../../componentes/MontoProductos.jsx'
+import Precio from '../../componentes/Precio.jsx'
 import Estado from '../../componentes/Estado.jsx'
 import Icono from '../../componentes/Icono.jsx'
 import { formatoHora, formatoPesos } from '../../formato.js'
@@ -47,7 +49,7 @@ function Pedido({ pedido, alCancelar, mensaje, responder }) {
                 {p.cantidad} × {p.nombre}
                 {p.notas && <span className="nota nota-producto">{p.notas}</span>}
               </span>
-              <span>{formatoPesos(p.precioUnitarioCentavos)} c/u</span>
+              <span><Precio precioCentavos={p.precioUnitarioCentavos} precioListaCentavos={p.precioListaCentavos} /> c/u</span>
             </li>
           ))}
         </ul>
@@ -59,8 +61,7 @@ function Pedido({ pedido, alCancelar, mensaje, responder }) {
           <p><a href={`tel:${pedido.clienteTelefono}`}>{pedido.clienteTelefono}</a></p>
         </div>
         <dl className="montos">
-          <dt>Productos</dt>
-          <dd>{formatoPesos(pedido.montoComidaCentavos)}</dd>
+          <MontoProductos {...pedido} />
           <dt>Envío</dt>
           <dd>{formatoPesos(pedido.tarifaClienteCentavos)}</dd>
           <CargosApp {...pedido} />

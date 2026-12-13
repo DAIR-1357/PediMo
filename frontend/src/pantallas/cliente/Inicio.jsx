@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { catalogo } from '../../cliente/api.js'
 import FotoCatalogo from '../../componentes/FotoCatalogo.jsx'
 import Icono from '../../componentes/Icono.jsx'
+import Precio from '../../componentes/Precio.jsx'
 import Vacio from '../../componentes/Vacio.jsx'
-import { formatoPesos } from '../../formato.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
 import { RUTA_ENTRAR } from '../../rutas.js'
 import EstadoConsulta from '../restaurante/EstadoConsulta.jsx'
@@ -18,7 +18,7 @@ function ProductoEncontrado({ producto: p }) {
       <span className="producto-datos">
         <strong>{p.nombre}</strong>
         <span className="nota">{p.negocio.nombre}{!p.negocio.abierto && ' · Cerrado'}</span>
-        <span>{formatoPesos(p.precioCentavos)}</span>
+        <Precio {...p} />
       </span>
       {p.imagen && <FotoCatalogo ruta={p.imagen} className="miniatura" />}
     </a>

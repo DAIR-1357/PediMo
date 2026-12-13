@@ -16,8 +16,8 @@ Investigado el 12 de diciembre de 2026. Las cifras de las plataformas cambian: c
 | Cuota de servicio | De $12 a $16 en un platillo de $175 [5] | Fija, $5 | Fase 2, hecha |
 | Propina | Aparte del total [5] | 100% del repartidor | Fase 2, hecha |
 | Pedido pequeño | Cargo extra [5] | Mínimo por negocio, sin cargo | Fase 2, hecha |
-| Promociones | DiDi cobra comisión sobre el precio rebajado [2]; Uber, sobre el original [6] | Las paga el negocio; comisión sobre lo rebajado | Fase 3 |
-| Mandados | DiDi Entrega: hasta 10 kg y $2,000 de valor [7]. RappiFavor: unos $45 hasta 4 km, fuente no oficial [8] | Comprar o llevar, en efectivo | Fase 4 |
+| Promociones | DiDi cobra comisión sobre el precio rebajado [2]; Uber, sobre el original [6] | Las paga el negocio; comisión sobre lo rebajado | Fase 3, hecha |
+| Mandados | DiDi Entrega: hasta 10 kg y $2,000 de valor [7]. RappiFavor: unos $45 hasta 4 km, fuente no oficial [8] | No | No agregar |
 | Membresías, planes y tarifa por demanda | Sí | No | No agregar |
 
 No se encontró en fuentes confiables la comisión vigente de Rappi en México ni sus reglas de efectivo.
@@ -25,7 +25,7 @@ No se encontró en fuentes confiables la comisión vigente de Rappi en México n
 ## Por resolver fuera del código
 
 - **Contador, antes de encender la tarjeta.** DiDi retiene ISR e IVA a tiendas de persona física en pedidos con tarjeta, y cobra IVA sobre su comisión [2]. Pedimo no calcula nada de eso. Confirmar tasas de 2026 y si RESICO aplica.
-- **Abogado.** Confirmar qué obliga a Pedimo la reforma laboral de plataformas [9], y revisar el texto de mandados.
+- **Abogado.** Confirmar qué obliga a Pedimo la reforma laboral de plataformas [9].
 - **Mercado Pago.** Su comisión la absorbe Pedimo. Confirmar la tarifa real en la cuenta.
 
 ## Fuentes

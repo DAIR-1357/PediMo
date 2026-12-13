@@ -7,6 +7,7 @@ import BarraAccion from '../../componentes/BarraAccion.jsx'
 import Campo from '../../componentes/Campo.jsx'
 import CargosApp from '../../componentes/CargosApp.jsx'
 import Icono from '../../componentes/Icono.jsx'
+import MontoProductos from '../../componentes/MontoProductos.jsx'
 import Vacio from '../../componentes/Vacio.jsx'
 import { formatoPesos } from '../../formato.js'
 import { nuevoIdRegistro } from '../../restaurante/registro.js'
@@ -34,8 +35,7 @@ function Montos({ cotizacion: c, carrito, propinaCentavos }) {
         <Aviso role="status">Cambió el precio de un producto. Este es el total actualizado.</Aviso>
       )}
       <dl className="montos">
-        <dt>Productos</dt>
-        <dd>{formatoPesos(c.montoComidaCentavos)}</dd>
+        <MontoProductos {...c} />
         <dt>Envío</dt>
         <dd>{formatoPesos(c.tarifaClienteCentavos)}</dd>
         <CargosApp cuotaServicioCentavos={c.cuotaServicioCentavos} propinaCentavos={propinaCentavos} />

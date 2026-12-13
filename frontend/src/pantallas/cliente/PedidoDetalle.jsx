@@ -3,6 +3,8 @@ import { irAPagar } from '../../cliente/pago.js'
 import Aviso from '../../componentes/Aviso.jsx'
 import CargosApp from '../../componentes/CargosApp.jsx'
 import Icono from '../../componentes/Icono.jsx'
+import MontoProductos from '../../componentes/MontoProductos.jsx'
+import Precio from '../../componentes/Precio.jsx'
 import { formatoFechaHora, formatoPesos } from '../../formato.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
 import { useTiempoReal } from '../../tiempoReal.js'
@@ -69,15 +71,14 @@ function Resumen({ pedido: p }) {
               {x.cantidad} × {x.nombre}
               {x.notas && <span className="nota nota-producto">{x.notas}</span>}
             </span>
-            <span>{formatoPesos(x.precioUnitarioCentavos)} c/u</span>
+            <span><Precio precioCentavos={x.precioUnitarioCentavos} precioListaCentavos={x.precioListaCentavos} /> c/u</span>
           </li>
         ))}
       </ul>
       {p.notas && <p className="texto-libre"><strong>Notas:</strong> {p.notas}</p>}
       <p><strong>Entregar en:</strong> {p.destino.direccion}</p>
       <dl className="montos">
-        <dt>Productos</dt>
-        <dd>{formatoPesos(p.montoComidaCentavos)}</dd>
+        <MontoProductos {...p} />
         <dt>Envío</dt>
         <dd>{formatoPesos(p.tarifaClienteCentavos)}</dd>
         <CargosApp {...p} />

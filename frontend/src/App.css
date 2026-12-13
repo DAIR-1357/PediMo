@@ -1273,3 +1273,26 @@ figure {
   border: 0;
   cursor: pointer;
 }
+
+/* Promociones */
+.precio {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--e2);
+}
+
+.precio del {
+  color: var(--texto-suave);
+  font-size: var(--letra-nota);
+}
+
+.etiqueta-promocion {
+  display: inline-block;
+  padding: 2px 10px;
+  background: var(--exito-fondo);
+  color: var(--exito);
+  font-size: var(--letra-chica);
+  font-weight: 700;
+  border-radius: var(--radio-pastilla);
+}

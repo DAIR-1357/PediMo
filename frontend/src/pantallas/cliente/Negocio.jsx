@@ -1,18 +1,19 @@
 import { useCallback, useState } from 'react'
 import { catalogo } from '../../cliente/api.js'
-import { agregar, cambiarCantidad, cantidadDe, contarProductos, esDeOtroNegocio, MAX_CANTIDAD, subtotalCentavos } from '../../cliente/carrito.js'
+import { agregar, ahorroCentavos, cambiarCantidad, cantidadDe, contarProductos, esDeOtroNegocio, MAX_CANTIDAD, subtotalCentavos } from '../../cliente/carrito.js'
 import Aviso from '../../componentes/Aviso.jsx'
 import BarraAccion from '../../componentes/BarraAccion.jsx'
 import Cantidad from '../../componentes/Cantidad.jsx'
 import FotoCatalogo from '../../componentes/FotoCatalogo.jsx'
 import Icono from '../../componentes/Icono.jsx'
+import Precio from '../../componentes/Precio.jsx'
 import Vacio from '../../componentes/Vacio.jsx'
 import { formatoPesos } from '../../formato.js'
 import { textoApertura } from '../../restaurante/horario.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
 import { INICIO_CLIENTE } from '../../rutas.js'
 import EstadoConsulta from '../restaurante/EstadoConsulta.jsx'
-import { Apertura, Condiciones } from './TarjetaNegocio.jsx'
+import { Anuncio, Apertura, Condiciones } from './TarjetaNegocio.jsx'
 
 /** @param carrito si es de otro negocio, agregar pide confirmar antes de vaciarlo */
 function Producto({ producto: p, negocio, carrito, setCarrito }) {
@@ -27,7 +28,7 @@ function Producto({ producto: p, negocio, carrito, setCarrito }) {
         <div className="producto-datos">
           <h3>{p.nombre}</h3>
           {p.descripcion && <p className="nota">{p.descripcion}</p>}
-          <strong>{formatoPesos(p.precioCentavos)}</strong>
+          <Precio {...p} />
         </div>
         {p.imagen && <FotoCatalogo ruta={p.imagen} className="miniatura" />}
       </div>
@@ -62,7 +63,7 @@ export default function Negocio({ negocioId, carrito, setCarrito }) {
   const consulta = useConsulta(useCallback(() => catalogo.obtenerNegocio(negocioId), [negocioId]))
   const n = consulta.datos
   const conProductos = carrito.negocio?.id === negocioId
-  const faltaMinimo = conProductos && n ? n.pedidoMinimoCentavos - subtotalCentavos(carrito) : 0
+  const faltaMinimo = conProductos && n ? n.pedidoMinimoCentavos - subtotalCentavos(carrito) - ahorroCentavos(carrito) : 0
 
   return (
     <>
@@ -77,6 +78,7 @@ export default function Negocio({ negocioId, carrito, setCarrito }) {
               <h2 className="crece">{n.nombre}</h2>
               <Apertura negocio={n} />
             </div>
+            <Anuncio negocio={n} />
             <Condiciones negocio={n} />
             <p className="nota">{n.direccion}</p>
             {!n.abierto && <Aviso>Ahora no recibe pedidos. {textoApertura(n.abre)}</Aviso>}

@@ -5,6 +5,8 @@
 const express = require("express");
 const { ErrorEntrada, leerId, leerUuid } = require("../entrada");
 const { aCentavos } = require("../calculos/dinero");
+const { precioVigente, resumirPromociones } = require("../calculos/promocion");
+const { promocionesVigentes } = require("../promociones");
 const { cargarParametros } = require("../configuracion");
 const { estaAbierto, proximaApertura } = require("../horario");
 const { urlImagen } = require("../imagenes");
@@ -23,7 +25,8 @@ function leerBusqueda(valor) {
   return texto === "" ? null : texto;
 }
 
-function presentarNegocio(r, instante, envioDesdeCentavos) {
+/** @param promociones Map de promocionesVigentes() */
+function presentarNegocio(r, instante, envioDesdeCentavos, promociones) {
   const abierto = estaAbierto(r, instante);
   return {
     id: r.id,
@@ -37,27 +40,29 @@ function presentarNegocio(r, instante, envioDesdeCentavos) {
     tiempoMax: r.tiempoPreparacionMin + MINUTOS_TRASLADO + 10,
     envioDesdeCentavos,
     pedidoMinimoCentavos: aCentavos(r.pedidoMinimo), // solo productos; 0: sin mínimo
+    promocion: resumirPromociones(promociones.get(r.id) ?? []),
     calificacion: null, // Se llena con las calificaciones de los clientes
   };
 }
 
-function presentarProducto(p) {
+/** precioCentavos es lo que paga: con promoción, precioListaCentavos trae el precio sin descuento. */
+function presentarProducto(p, promociones) {
   return {
     id: p.id,
     nombre: p.nombre,
     descripcion: p.descripcion,
-    precioCentavos: aCentavos(p.precio),
+    ...precioVigente({ productoId: p.id, precioCentavos: aCentavos(p.precio) }, promociones),
     imagen: urlImagen(p.imagenId),
   };
 }
 
 /** Agrupa por sección respetando el orden del negocio; las secciones salen en el orden de su primer producto. */
-function agruparMenu(productos) {
+function agruparMenu(productos, promociones = []) {
   const secciones = new Map();
   for (const p of productos) {
     const nombre = p.seccion ?? SECCION_SIN_NOMBRE;
     if (!secciones.has(nombre)) secciones.set(nombre, []);
-    secciones.get(nombre).push(presentarProducto(p));
+    secciones.get(nombre).push(presentarProducto(p, promociones));
   }
   return [...secciones].map(([nombre, lista]) => ({ nombre, productos: lista }));
 }
@@ -103,8 +108,8 @@ function crearRutasCatalogo(prisma, { ahora }) {
       },
       include: { categoria: true },
     });
-    const envio = await envioDesde(instante);
-    res.json({ ok: true, negocios: ordenar(negocios.map((r) => presentarNegocio(r, instante, envio))) });
+    const [envio, promociones] = await Promise.all([envioDesde(instante), promocionesVigentes(prisma, negocios.map((r) => r.id), instante)]);
+    res.json({ ok: true, negocios: ordenar(negocios.map((r) => presentarNegocio(r, instante, envio, promociones))) });
   });
 
   router.get("/negocios/:id", async (req, res) => {
@@ -115,13 +120,14 @@ function crearRutasCatalogo(prisma, { ahora }) {
       include: { categoria: true, productos: { where: { activo: true }, orderBy: ORDEN_PRODUCTOS } },
     });
     if (!r) throw new ErrorEntrada("Este negocio no está disponible", 404);
+    const promociones = await promocionesVigentes(prisma, [r.id], instante);
     res.json({
       ok: true,
       negocio: {
-        ...presentarNegocio(r, instante, await envioDesde(instante)),
+        ...presentarNegocio(r, instante, await envioDesde(instante), promociones),
         direccion: r.direccion,
         horario: r.horario,
-        secciones: agruparMenu(r.productos),
+        secciones: agruparMenu(r.productos, promociones.get(r.id)),
       },
     });
   });
@@ -141,11 +147,13 @@ function crearRutasCatalogo(prisma, { ahora }) {
       }),
       envioDesde(instante),
     ]);
+    const ids = new Set([...negocios.map((r) => r.id), ...productos.map((p) => p.restauranteId)]);
+    const promociones = await promocionesVigentes(prisma, [...ids], instante);
     res.json({
       ok: true,
-      negocios: ordenar(negocios.map((r) => presentarNegocio(r, instante, envio))),
+      negocios: ordenar(negocios.map((r) => presentarNegocio(r, instante, envio, promociones))),
       productos: productos.map((p) => ({
-        ...presentarProducto(p),
+        ...presentarProducto(p, promociones.get(p.restauranteId) ?? []),
         negocio: { id: p.restaurante.id, nombre: p.restaurante.nombre, abierto: estaAbierto(p.restaurante, instante) },
       })),
     });

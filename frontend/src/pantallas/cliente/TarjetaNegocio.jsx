@@ -2,6 +2,7 @@ import Estado from '../../componentes/Estado.jsx'
 import FotoCatalogo from '../../componentes/FotoCatalogo.jsx'
 import { formatoPesos } from '../../formato.js'
 import { textoApertura } from '../../restaurante/horario.js'
+import { textoAnuncio } from '../../restaurante/promociones.js'
 
 /** "25–35 min · Envío desde $20.00 · Mínimo $100.00" */
 export function Condiciones({ negocio: n }) {
@@ -11,6 +12,11 @@ export function Condiciones({ negocio: n }) {
       {n.pedidoMinimoCentavos > 0 && ` · Mínimo ${formatoPesos(n.pedidoMinimoCentavos)}`}
     </p>
   )
+}
+
+export function Anuncio({ negocio: n }) {
+  const texto = textoAnuncio(n.promocion)
+  return texto && <p><span className="etiqueta-promocion">{texto}</span></p>
 }
 
 export function Apertura({ negocio: n }) {
@@ -25,6 +31,7 @@ export default function TarjetaNegocio({ negocio: n }) {
         <strong>{n.nombre}</strong>
         <Apertura negocio={n} />
       </div>
+      <Anuncio negocio={n} />
       {n.categoria && <p className="nota">{n.categoria.nombre}</p>}
       <Condiciones negocio={n} />
       {!n.abierto && textoApertura(n.abre) && <p>{textoApertura(n.abre)}</p>}

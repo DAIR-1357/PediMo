@@ -18,7 +18,7 @@ export function leerRuta(hash) {
   return { pantalla: PANTALLAS.includes(nombre) ? nombre : 'pedidos' }
 }
 
-const PANTALLAS_RESTAURANTE = ['pedidos', 'nuevo', 'menu', 'tienda', 'ventas', 'reclamos', 'perfil', 'soporte']
+const PANTALLAS_RESTAURANTE = ['pedidos', 'nuevo', 'menu', 'promociones', 'tienda', 'ventas', 'reclamos', 'perfil', 'soporte']
 
 /** '#/restaurante/pedidos/7' → { pantalla: 'detalle', pedidoId: 7 }. Devuelve null si no es una ruta del restaurante. */
 export function leerRutaRestaurante(hash) {

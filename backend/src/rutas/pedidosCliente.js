@@ -8,6 +8,8 @@ const { cargarParametros } = require("../configuracion");
 const { calcularPedido } = require("../calculos/pedido");
 const { calcularMontoComida } = require("../calculos/montoComida");
 const { montosPedido, totalCliente } = require("../calculos/montosPedido");
+const { precioVigente, sumarDescuento } = require("../calculos/promocion");
+const { descuentoDelPedido, preciosGuardados, promocionesVigentes } = require("../promociones");
 const { metrosAKm } = require("../calculos/distancia");
 const { estadoLlegada } = require("../calculos/llegada");
 const { ErrorFueraDeCobertura } = require("../calculos/tarifas");
@@ -119,9 +121,11 @@ function presentarPedidoCliente(p, porLlegar = null) {
       nombre: x.producto.nombre,
       cantidad: x.cantidad,
       precioUnitarioCentavos: aCentavos(x.precioUnitario),
+      precioListaCentavos: preciosGuardados(x).precioListaCentavos,
       notas: x.notas,
     })),
-    montoComidaCentavos: montos.montoComidaCentavos,
+    montoComidaCentavos: montos.montoComidaCentavos, // ya con descuento
+    descuentoCentavos: descuentoDelPedido(p),
     tarifaClienteCentavos: montos.tarifaClienteCentavos,
     cuotaServicioCentavos: montos.cuotaServicioCentavos,
     propinaCentavos: montos.propinaCentavos,
@@ -161,15 +165,17 @@ function registrarPedidosCliente(router, prisma, { ahora, rutas, pagos = null, t
       where: { id: { in: solicitud.productos.map((p) => p.productoId) }, restauranteId: restaurante.id, activo: true },
       select: { id: true, precio: true, nombre: true },
     });
-    const precios = new Map(menu.map((p) => [p.id, p.precio]));
+    const promociones = (await promocionesVigentes(prisma, [restaurante.id], instante)).get(restaurante.id) ?? [];
+    const precios = new Map(menu.map((p) => [p.id, precioVigente({ productoId: p.id, precioCentavos: aCentavos(p.precio) }, promociones)]));
     const productos = solicitud.productos.map((p) => {
-      const precioUnitario = precios.get(p.productoId);
-      if (precioUnitario === undefined) {
+      const precio = precios.get(p.productoId);
+      if (precio === undefined) {
         throw new ErrorEntrada("Uno de tus productos ya no está disponible. Revisa tu carrito", 409, { productoId: p.productoId });
       }
-      return { ...p, precioUnitario };
+      return { ...p, ...precio };
     });
-    const montoCentavos = calcularMontoComida(productos.map((p) => ({ precioCentavos: aCentavos(p.precioUnitario), cantidad: p.cantidad })));
+    const montoCentavos = calcularMontoComida(productos); // ya con descuento: de aquí salen la comisión del negocio y el corte
+    const descuentoCentavos = sumarDescuento(productos);
     if (montoCentavos > MONTO_MAXIMO_CENTAVOS) throw new ErrorEntrada("El pedido es demasiado grande");
 
     const parametros = await cargarParametros(prisma, instante);
@@ -192,8 +198,9 @@ function registrarPedidosCliente(router, prisma, { ahora, rutas, pagos = null, t
       throw error;
     }
     const cuotaServicioCentavos = aCentavos(parametros.cuotaServicio);
-    const faltaMinimoCentavos = Math.max(0, aCentavos(restaurante.pedidoMinimo) - montoCentavos);
-    return { restaurante, direccion, productos, montos, cuotaServicioCentavos, faltaMinimoCentavos, distanciaKm, parametros, abierto: estaAbierto(restaurante, instante) };
+    // El mínimo cuenta los precios sin descuento: una promoción no obliga a pedir más.
+    const faltaMinimoCentavos = Math.max(0, aCentavos(restaurante.pedidoMinimo) - montoCentavos - descuentoCentavos);
+    return { restaurante, direccion, productos, montos, descuentoCentavos, cuotaServicioCentavos, faltaMinimoCentavos, distanciaKm, parametros, abierto: estaAbierto(restaurante, instante) };
   }
 
   const totalDe = ({ montos, cuotaServicioCentavos }, propinaCentavos) =>
@@ -205,11 +212,12 @@ function registrarPedidosCliente(router, prisma, { ahora, rutas, pagos = null, t
 
   /** Sin propina: la elige el cliente y la app la suma. Al pedir se revisa el total que vio. */
   const presentarCotizacion = (cotizacion, motivo) => {
-    const { montos, distanciaKm, abierto, cuotaServicioCentavos, faltaMinimoCentavos } = cotizacion;
+    const { montos, descuentoCentavos, distanciaKm, abierto, cuotaServicioCentavos, faltaMinimoCentavos } = cotizacion;
     return {
       abierto,
       distanciaKm,
       montoComidaCentavos: montos.montoComida,
+      descuentoCentavos, // ya restado de montoComidaCentavos
       tarifaClienteCentavos: montos.tarifaCliente,
       cuotaServicioCentavos,
       totalCentavos: totalDe(cotizacion, 0),
@@ -292,7 +300,15 @@ function registrarPedidosCliente(router, prisma, { ahora, rutas, pagos = null, t
             comisionRestaurante: aPesos(montos.comisionRestaurante),
             cuotaServicio: aPesos(cuotaServicioCentavos),
             propina: aPesos(propinaCentavos),
-            productos: { create: productos },
+            productos: {
+              create: productos.map(({ productoId, cantidad, notas: notasProducto, precioCentavos, precioListaCentavos }) => ({
+                productoId,
+                cantidad,
+                notas: notasProducto,
+                precioUnitario: aPesos(precioCentavos),
+                precioLista: precioListaCentavos === null ? null : aPesos(precioListaCentavos),
+              })),
+            },
           },
           include: INCLUIR_DETALLE,
         });

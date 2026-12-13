@@ -68,6 +68,9 @@ export function crearApiRestaurante(
     editarProducto: (id, cambios) => pedir(`/productos/${id}`, cambios, 'PATCH'),
     /** imagen: JPEG en base64; null la quita. */
     cambiarFotoProducto: async (id, imagen) => (await pedir(`/productos/${id}/imagen`, { imagen }, 'PUT', ESPERA_FOTO_MS)).producto,
+    obtenerPromociones: async () => (await pedir('/promociones')).promociones,
+    crearPromocion: (datos) => pedir('/promociones', datos),
+    editarPromocion: (id, cambios) => pedir(`/promociones/${id}`, cambios, 'PATCH'),
     /** @returns { tienda, categorias } */
     obtenerTienda: async () => {
       const { tienda, categorias } = await pedir('/tienda')

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { camposProducto, prepararProducto, soloCambios } from '../../admin/datos.js'
 import BarraAccion from '../../componentes/BarraAccion.jsx'
 import Estado from '../../componentes/Estado.jsx'
+import Icono from '../../componentes/Icono.jsx'
 import Vacio from '../../componentes/Vacio.jsx'
 import { formatoPesos } from '../../formato.js'
 import { urlCatalogo } from '../../imagenes.js'
@@ -77,6 +78,7 @@ export default function MenuNegocio({ api }) {
     <ConConsulta consulta={consulta}>
       {(productos) => (
         <>
+          {productos.length > 0 && <a className="volver" href="#/restaurante/promociones"><Icono nombre="tarifas" />Promociones en la app</a>}
           {alta && (
             <section className="tarjeta" aria-labelledby="titulo-alta">
               <h2 id="titulo-alta">Nuevo producto</h2>

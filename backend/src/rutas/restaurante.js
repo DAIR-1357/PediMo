@@ -10,6 +10,7 @@ const { ID_MAXIMO, ErrorEntrada, fechaISO, leerDia, leerId, leerTelefono, leerTe
 const { cargarParametros } = require("../configuracion");
 const { INCLUIR_FOTOS, abrirFoto } = require("../fotos");
 const { presentarNegocio } = require("../perfiles");
+const { registrarPromociones } = require("./promocionesRestaurante");
 const { registrarTienda } = require("./tiendaRestaurante");
 const { registrarPedidosApp } = require("./pedidosAppRestaurante");
 const { generarClaveEntrega, generarTokenCliente, sinSecretos } = require("../claveEntrega");
@@ -21,6 +22,7 @@ const { CAMPOS_PEDIDO, paraResumen, consultarCorte } = require("../cortes");
 const { esLunes, lunesDelDia, razonDiaRechazado, fechaLarga } = require("../semana");
 const { calcularPedido } = require("../calculos/pedido");
 const { calcularMontoComida } = require("../calculos/montoComida");
+const { descuentoDelPedido, preciosGuardados } = require("../promociones");
 const { montosPedido } = require("../calculos/montosPedido");
 const { negocioCobra } = require("../calculos/cancelacion");
 const { resumirPedidos } = require("../calculos/corte");
@@ -113,7 +115,8 @@ function presentarPedido(p) {
     listoEstimado: p.listoEstimado?.toISOString() ?? null,
     motivoRechazo: p.motivoRechazo,
     creadoEn: p.creadoEn.toISOString(),
-    montoComidaCentavos: montos.montoComidaCentavos,
+    montoComidaCentavos: montos.montoComidaCentavos, // ya con descuento
+    descuentoCentavos: descuentoDelPedido(p),
     tarifaClienteCentavos: montos.tarifaClienteCentavos,
     cuotaServicioCentavos: montos.cuotaServicioCentavos,
     propinaCentavos: montos.propinaCentavos,
@@ -124,6 +127,7 @@ function presentarPedido(p) {
       nombre: x.producto.nombre,
       cantidad: x.cantidad,
       precioUnitarioCentavos: aCentavos(x.precioUnitario),
+      precioListaCentavos: preciosGuardados(x).precioListaCentavos,
       notas: x.notas,
     })),
   };
@@ -231,6 +235,7 @@ function crearRutasRestaurante(prisma, { ahora, mensajes, enviarAviso, tiempoRea
 
   registrarMenu(router, prisma);
   registrarTienda(router, prisma, { ahora });
+  registrarPromociones(router, prisma, { ahora });
   registrarPedidosApp(router, prisma, { ahora, tiempoReal, enviarAviso, pagos, avisarCuenta, presentar: presentarPedido, incluir: INCLUIR_PRODUCTOS });
   registrarAvisos(router, prisma);
   registrarSoporte(router, prisma, { ahora, leerDueno: (req) => ({ restauranteId: req.restaurante.id }) });

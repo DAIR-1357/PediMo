@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { crearApiCatalogo, crearApiCliente } from '../../src/cliente/api.js'
 import {
-  agregar, cambiarCantidad, cambiarNotas, cantidadDe, CARRITO_VACIO, contarProductos, esDeOtroNegocio, guardarCarrito, leerCarrito,
+  agregar, ahorroCentavos, cambiarCantidad, cambiarNotas, cantidadDe, CARRITO_VACIO, contarProductos, esDeOtroNegocio, guardarCarrito, leerCarrito,
   MAX_CANTIDAD, paraServidor, subtotalCentavos,
 } from '../../src/cliente/carrito.js'
 import { guardarPago, leerPago } from '../../src/cliente/pago.js'
@@ -110,4 +110,17 @@ test('propina: nada por defecto, centavos exactos y tope', () => {
   assert.deepEqual(leerPropina({ opcion: OTRA, texto: '15.50' }, 20000), { centavos: 1550 })
   assert.match(leerPropina({ opcion: OTRA, texto: '200.01' }, 20000).error, /hasta \$200\.00/)
   for (const texto of ['', 'x', '-5']) assert.ok(leerPropina({ opcion: OTRA, texto }, 20000).error)
+})
+
+test('carrito: con promoción suma lo rebajado y dice cuánto se ahorra; uno guardado antes sigue sirviendo', () => {
+  const c = cambiarCantidad(agregar(agregar(CARRITO_VACIO, FONDA, { ...TACO, precioCentavos: 10040, precioListaCentavos: 12550 }), FONDA, AGUA), 10, 2)
+  assert.equal(subtotalCentavos(c), 24980)
+  assert.equal(ahorroCentavos(c), 5020)
+  const a = almacenamiento()
+  guardarCarrito(c, a)
+  assert.deepEqual(leerCarrito(a), c)
+  const anterior = { negocio: FONDA, productos: [{ id: 10, nombre: 'Taco', precioCentavos: 12550, cantidad: 1, notas: '' }] }
+  guardarCarrito(anterior, a)
+  assert.equal(ahorroCentavos(leerCarrito(a)), 0)
+  assert.equal(contarProductos(leerCarrito(a)), 1)
 })

@@ -17,7 +17,7 @@ test('leerRuta: lo vacío, desconocido o mal formado lleva a pedidos', () => {
 })
 
 test('leerRutaRestaurante: pantallas, detalle y rutas que no son del restaurante', () => {
-  for (const pantalla of ['pedidos', 'nuevo', 'menu', 'tienda', 'ventas', 'reclamos', 'perfil', 'soporte']) {
+  for (const pantalla of ['pedidos', 'nuevo', 'menu', 'promociones', 'tienda', 'ventas', 'reclamos', 'perfil', 'soporte']) {
     assert.deepEqual(leerRutaRestaurante(`#/restaurante/${pantalla}`), { pantalla })
   }
   assert.deepEqual(leerRutaRestaurante('#/restaurante/pedidos/7'), { pantalla: 'detalle', pedidoId: 7 })

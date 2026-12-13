@@ -438,7 +438,7 @@ Aprobado por David el 12 de diciembre de 2026. La comparación con Uber Eats, Di
 - Si ningún repartidor activo tiene capital para un pedido, la app no lo acepta en efectivo. Los que registra el negocio sí se guardan y pueden quedarse sin repartidor.
 - Cliente nuevo: `/cotizar` responde `motivoSinEfectivo`, y al pedir se revisa otra vez con la fila del cliente bloqueada.
 - Reglas editables en `#/admin/reglas`, con historial. Volver a correr la semilla ya no borra lo que cambió el administrador.
-- Fases siguientes: promociones (3) y mandados (4).
+- Mandados (fase 4): David los descartó el 12 de diciembre de 2026. No se programan.
 
 ## Cuota de servicio, propina y pedido mínimo (modelo de negocio, fase 2)
 
@@ -450,6 +450,17 @@ Aprobado por David el 12 de diciembre de 2026. La comparación con Uber Eats, Di
 - La app manda el total que vio el cliente. Si cambió, el servidor responde 409 con el nuevo y no crea el pedido. Las versiones anteriores no lo mandan y siguen funcionando.
 - La propina no viene premarcada y va de $0 a $200. El repartidor la ve antes de tomar el pedido.
 - El descuento máximo de un reclamo sigue siendo productos más envío: la cuota y la propina no son del negocio.
+
+## Promociones del negocio (modelo de negocio, fase 3)
+
+- Migración `promociones`: tabla `promociones` con sus productos y `pedido_productos.precioLista`. Los pedidos anteriores no cambian.
+- El negocio las administra en `#/restaurante/promociones`, desde Menú: porcentaje de 5 a 70, fechas y todo el menú o productos elegidos. Duran días completos, con horario de México. Máximo 20 activas. No se borran: se pausan.
+- El descuento se calcula por pieza en backend/src/calculos/promocion.js, y lo usan el catálogo y el pedido. Si un producto tiene varias, se aplica la mayor.
+- El pedido guarda el precio rebajado en `precioUnitario` y el original en `precioLista`, que queda vacío si no hubo promoción. Por eso cortes, cierres y reportes no cambiaron: $300 con 20% son $240 y $24 de comisión.
+- Si la promoción termina o se pausa mientras el cliente confirma, el servidor responde 409 con el total nuevo.
+- El pedido mínimo cuenta los productos sin descuento. El capital del repartidor y el tope de cliente nuevo usan el precio rebajado, que es lo que se paga.
+- Los pedidos que registra el negocio no llevan promoción.
+- Fuera de esta versión: 2x1, envío gratis y cupones pagados por Pedimo.
 
 ## Pendientes antes del piloto
 

@@ -115,7 +115,7 @@ describe("catálogo de la app del cliente en pedimo_test", () => {
       [["Tacos", ["Taco"]], ["Bebidas", ["Agua"]], ["Menú", ["Pan"]]]
     );
     const taco = datos.negocio.secciones[0].productos[0];
-    assert.deepEqual(taco, { id: taco.id, nombre: "Taco", descripcion: "De pastor", precioCentavos: 1550, imagen: null });
+    assert.deepEqual(taco, { id: taco.id, nombre: "Taco", descripcion: "De pastor", precioCentavos: 1550, precioListaCentavos: null, descuentoPorcentaje: null, imagen: null });
 
     assert.equal((await pedir(`/catalogo/negocios/${r.id + 1000}`)).status, 404);
     await prisma.restaurante.update({ where: { id: r.id }, data: { recibePedidosApp: false } });

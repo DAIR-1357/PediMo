@@ -15,6 +15,7 @@ import MenuNegocio from './MenuNegocio.jsx'
 import NuevoPedido from './NuevoPedido.jsx'
 import PedidosDelDia from './PedidosDelDia.jsx'
 import PerfilNegocio from './PerfilNegocio.jsx'
+import Promociones from './Promociones.jsx'
 import Reclamos from './Reclamos.jsx'
 import Tienda from './Tienda.jsx'
 import Ventas from './Ventas.jsx'
@@ -24,6 +25,7 @@ const TITULOS = {
   detalle: 'Pedido',
   nuevo: 'Nuevo pedido',
   menu: 'Menú',
+  promociones: 'Promociones',
   tienda: 'Mi tienda',
   ventas: 'Ventas y corte',
   reclamos: 'Reclamos',
@@ -42,6 +44,7 @@ const SECCIONES = [
 function Pantalla({ ruta, api }) {
   if (ruta.pantalla === 'nuevo') return <NuevoPedido api={api} />
   if (ruta.pantalla === 'menu') return <MenuNegocio api={api} />
+  if (ruta.pantalla === 'promociones') return <Promociones api={api} />
   if (ruta.pantalla === 'tienda') return <Tienda api={api} />
   if (ruta.pantalla === 'ventas') return <Ventas api={api} />
   if (ruta.pantalla === 'reclamos') return <Reclamos api={api} />
@@ -51,6 +54,9 @@ function Pantalla({ ruta, api }) {
   if (ruta.pantalla === 'detalle') return <DetallePedido key={ruta.pedidoId} api={api} pedidoId={ruta.pedidoId} />
   return <PedidosDelDia api={api} />
 }
+
+/** Pantallas que se abren desde otra sección. */
+const SECCION_DE = { detalle: 'pedidos', promociones: 'menu' }
 
 /** Pantallas del restaurante (#/restaurante/...), con su sesión: { id, token }. Usar con key={sesion.id}. */
 export default function AppRestaurante({ ruta: { pantalla, ...resto }, sesion, releer, cerrar }) {
@@ -91,7 +97,7 @@ export default function AppRestaurante({ ruta: { pantalla, ...resto }, sesion, r
           <Pantalla ruta={{ pantalla, ...resto }} api={api} />
         )}
       </main>
-      <Navegacion secciones={SECCIONES} base="#/restaurante/" activa={pantalla === 'detalle' ? 'pedidos' : pantalla} />
+      <Navegacion secciones={SECCIONES} base="#/restaurante/" activa={SECCION_DE[pantalla] ?? pantalla} />
     </div>
   )
 }

@@ -7,7 +7,7 @@ export const CARRITO_VACIO = Object.freeze({ negocio: null, productos: [] })
 
 const esProducto = (p) =>
   Number.isInteger(p?.id) && typeof p.nombre === 'string' && Number.isSafeInteger(p.precioCentavos) &&
-  Number.isInteger(p.cantidad) && p.cantidad > 0 && typeof p.notas === 'string'
+  (p.precioListaCentavos == null || Number.isSafeInteger(p.precioListaCentavos)) && Number.isInteger(p.cantidad) && p.cantidad > 0 && typeof p.notas === 'string'
 
 export function leerCarrito(almacenamiento = globalThis.localStorage) {
   try {
@@ -27,6 +27,10 @@ export const cantidadDe = (carrito, productoId) => carrito.productos.find((p) =>
 export const contarProductos = (carrito) => carrito.productos.reduce((total, p) => total + p.cantidad, 0)
 export const subtotalCentavos = (carrito) => carrito.productos.reduce((total, p) => total + p.precioCentavos * p.cantidad, 0)
 
+/** Lo que bajan las promociones. Uno guardado antes de ellas no trae precioListaCentavos. */
+export const ahorroCentavos = (carrito) =>
+  carrito.productos.reduce((total, p) => total + (p.precioListaCentavos ? p.precioListaCentavos - p.precioCentavos : 0) * p.cantidad, 0)
+
 /** El carrito ya tiene productos de otro negocio: agregar este lo vaciaría. */
 export const esDeOtroNegocio = (carrito, negocioId) => carrito.negocio !== null && carrito.negocio.id !== negocioId
 
@@ -42,7 +46,8 @@ export function agregar(carrito, { id, nombre }, producto) {
   const base = esDeOtroNegocio(carrito, id) ? CARRITO_VACIO : carrito
   const actual = cantidadDe(base, producto.id)
   if (actual > 0) return cambiarCantidad(base, producto.id, actual + 1)
-  const nuevo = { id: producto.id, nombre: producto.nombre, precioCentavos: producto.precioCentavos, cantidad: 1, notas: '' }
+  const { id: productoId, nombre: nombreProducto, precioCentavos, precioListaCentavos = null } = producto
+  const nuevo = { id: productoId, nombre: nombreProducto, precioCentavos, precioListaCentavos, cantidad: 1, notas: '' }
   return { negocio: { id, nombre }, productos: [...base.productos, nuevo] }
 }
 
