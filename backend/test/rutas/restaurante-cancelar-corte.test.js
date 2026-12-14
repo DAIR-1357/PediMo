@@ -219,6 +219,12 @@ describe("cancelación, ventas, corte y reclamos del restaurante en pedimo_test"
       saldoAFavorCentavos: 0,
       comidaTarjetaCentavos: 0,
       pagoAlNegocioCentavos: 0,
+      compensacionesCentavos: 0,
+      cargosCentavos: 0,
+      ivaCentavos: 0,
+      retencionIsrCentavos: 0,
+      retencionIvaCentavos: 0,
+      cargos: [],
     });
     assert.equal(await prisma.corte.count(), 0); // consultar no crea el corte
   });

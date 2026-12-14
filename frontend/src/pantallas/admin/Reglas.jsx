@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { camposParametros, prepararParametros, soloCambios } from '../../admin/datos.js'
+import { camposImpuestos, camposParametros, prepararImpuestos, prepararParametros, soloCambios, textoRetencion } from '../../admin/datos.js'
 import { formatoPesos } from '../../formato.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
 import Boton from './Boton.jsx'
@@ -8,29 +8,46 @@ import DatosDeposito from './DatosDeposito.jsx'
 import SeguroAdmin from './SeguroAdmin.jsx'
 import FormularioDatos from './FormularioDatos.jsx'
 
-/** Aplican a los pedidos nuevos. */
+/** Reglas que se ven y se editan juntas. @param children cómo se muestran. @param preparar lo escrito a lo que espera el servidor */
+function Seccion({ titulo, campos, preparar, guardar, children }) {
+  const [editando, setEditando] = useState(false)
+  return (
+    <section className="tarjeta" aria-label={titulo}>
+      <h2>{titulo}</h2>
+      {editando ? (
+        <FormularioDatos
+          campos={campos}
+          textoGuardar="Guardar reglas"
+          alCancelar={() => setEditando(false)}
+          alGuardar={async (valores) => {
+            await guardar(preparar(valores))
+            setEditando(false)
+          }}
+        />
+      ) : (
+        <>
+          {children}
+          <Boton onClick={() => setEditando(true)}>Editar {titulo === 'Impuestos' ? 'impuestos' : 'reglas'}</Boton>
+        </>
+      )}
+    </section>
+  )
+}
+
+/** Las de los pedidos aplican a los nuevos. */
 function ReglasPedidos({ api }) {
   const consulta = useConsulta(api.obtenerParametros)
-  const [editando, setEditando] = useState(false)
 
   return (
     <ConConsulta consulta={consulta}>
-      {(p) => (
-        <section className="tarjeta" aria-label="Pedidos de la app">
-          <h2>Pedidos de la app</h2>
-          {editando ? (
-            <FormularioDatos
-              campos={camposParametros(p)}
-              textoGuardar="Guardar reglas"
-              alCancelar={() => setEditando(false)}
-              alGuardar={async (valores) => {
-                await api.guardarParametros(soloCambios(p, prepararParametros(valores)))
-                setEditando(false)
-                consulta.recargar()
-              }}
-            />
-          ) : (
-            <>
+      {(p) => {
+        const guardar = async (nuevas) => {
+          await api.guardarParametros(soloCambios(p, nuevas))
+          consulta.recargar()
+        }
+        return (
+          <>
+            <Seccion titulo="Pedidos de la app" campos={camposParametros(p)} preparar={prepararParametros} guardar={guardar}>
               <dl className="montos">
                 <dt>Cuota de servicio</dt>
                 <dd>{formatoPesos(p.cuotaServicioCentavos)}</dd>
@@ -46,6 +63,8 @@ function ReglasPedidos({ api }) {
                 <dd>{p.minutosRespuestaNegocio}</dd>
                 <dt>Minutos para encontrar repartidor</dt>
                 <dd>{p.minutosSinRepartidor}</dd>
+                <dt>Lo que se cubre al negocio si nadie toma su pedido</dt>
+                <dd>{p.compensacionPorcentaje > 0 ? `${p.compensacionPorcentaje}% de los productos` : 'Nada'}</dd>
                 <dt>Minutos para esperar a un cliente que no sale</dt>
                 <dd>{p.minutosEsperaCliente}</dd>
                 <dt>Límite de deuda del repartidor</dt>
@@ -55,11 +74,21 @@ function ReglasPedidos({ api }) {
                 <dt>Bono por invitar a un repartidor</dt>
                 <dd>{p.bonoReferidoCentavos > 0 ? `${formatoPesos(p.bonoReferidoCentavos)} por ${p.referidoEntregas} entregas en ${p.referidoDias} días` : 'Apagado'}</dd>
               </dl>
-              <Boton onClick={() => setEditando(true)}>Editar reglas</Boton>
-            </>
-          )}
-        </section>
-      )}
+            </Seccion>
+            <Seccion titulo="Impuestos" campos={camposImpuestos(p)} preparar={prepararImpuestos} guardar={guardar}>
+              <dl className="montos">
+                <dt>IVA de la comisión del negocio</dt>
+                <dd>{p.cobrarIvaComision ? `Se suma ${p.ivaPorcentaje}%` : 'No se cobra'}</dd>
+                <dt>Se retiene con RFC</dt>
+                <dd>{textoRetencion(p, 'ConRfc')}</dd>
+                <dt>Se retiene sin RFC</dt>
+                <dd>{textoRetencion(p, 'SinRfc')}</dd>
+              </dl>
+              <p className="nota">Los cambios aplican a los cortes desde el siguiente lunes. Confirma las tasas con tu contador antes de encenderlos.</p>
+            </Seccion>
+          </>
+        )
+      }}
     </ConConsulta>
   )
 }

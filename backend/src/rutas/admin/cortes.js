@@ -24,8 +24,8 @@ function razonNoGenerable({ lunes, ahora, calculo }) {
     const semana = calculo.anteriorPendiente;
     return { error: `Primero genera el corte de la semana del ${fechaLarga(semana)}`, semana: fechaISO(semana) };
   }
-  if (calculo.pedidos.length === 0 && calculo.reclamos.length === 0) {
-    return { error: "No hay pedidos entregados ni reclamos aprobados por cortar en esa semana" };
+  if (calculo.pedidos.length + calculo.reclamos.length + calculo.cargos.length === 0) {
+    return { error: "No hay pedidos entregados, reclamos aprobados ni reembolsos por cortar en esa semana" };
   }
   return null;
 }
@@ -43,7 +43,7 @@ async function presentarCorte(cliente, restaurante, lunes) {
   };
 }
 
-/** Une los pedidos y reclamos al corte. Si alguno ya tuviera corte, se deshace todo. */
+/** Une los pedidos, reclamos y reembolsos al corte. Si alguno ya tuviera corte, se deshace todo. */
 async function asignarAlCorte(modelo, filas, condicion, corteId) {
   const { count } = await modelo.updateMany({
     where: { id: { in: filas.map((f) => f.id) }, corteId: null, ...condicion },
@@ -61,7 +61,7 @@ function registrarCortes(router, prisma, { ahora }) {
     const cortes = [];
     for (const restaurante of restaurantes) {
       const { corte, calculo, datos } = await presentarCorte(prisma, restaurante, lunes);
-      if (!corte && calculo.pedidos.length + calculo.reclamos.length + datos.enCurso.pedidos === 0) continue;
+      if (!corte && calculo.pedidos.length + calculo.reclamos.length + calculo.cargos.length + datos.enCurso.pedidos === 0) continue;
       const razon = corte ? null : razonNoGenerable({ lunes, ahora: hoy, calculo });
       cortes.push({ ...datos, generable: !corte && razon === null, razonNoGenerable: razon?.error ?? null });
     }
@@ -86,7 +86,7 @@ function registrarCortes(router, prisma, { ahora }) {
       const razon = razonNoGenerable({ lunes, ahora: ahora(), calculo });
       if (razon) throw new ErrorEntrada(razon.error, 409, razon.semana ? { semana: razon.semana } : {});
 
-      const { montos, pedidos, reclamos } = calculo;
+      const { montos, pedidos, reclamos, cargos } = calculo;
       const { id } = await tx.corte.create({
         data: {
           restauranteId,
@@ -96,12 +96,18 @@ function registrarCortes(router, prisma, { ahora }) {
           descuentos: aPesos(montos.descuentosCentavos),
           saldoAnterior: aPesos(montos.saldoAnteriorCentavos),
           comidaTarjeta: aPesos(montos.comidaTarjetaCentavos),
+          compensaciones: aPesos(montos.compensacionesCentavos),
+          cargos: aPesos(montos.cargosCentavos),
+          iva: aPesos(montos.ivaCentavos),
+          retencionIsr: aPesos(montos.retencionIsrCentavos),
+          retencionIva: aPesos(montos.retencionIvaCentavos),
           // Sin nada que pagar en ningún sentido queda PAGADO, sin fecha de pago.
           estado: montos.aPagarCentavos === 0 && montos.pagoAlNegocioCentavos === 0 ? "PAGADO" : "PENDIENTE",
         },
       });
       await asignarAlCorte(tx.pedido, pedidos, COBRABLES, id);
       await asignarAlCorte(tx.reclamo, reclamos, { estado: "APROBADO" }, id);
+      await asignarAlCorte(tx.reembolso, cargos, { responsable: "NEGOCIO" }, id);
 
       const { datos } = await presentarCorte(tx, restaurante, lunes);
       await auditar(tx, {

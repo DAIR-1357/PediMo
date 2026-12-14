@@ -3,7 +3,7 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { aplicarDescuentos, sumarComidaTarjeta, calcularCorte } = require("../src/calculos/corte");
+const { calcularNeto, sumarComidaTarjeta, calcularCorte } = require("../src/calculos/corte");
 const { calcularCierreDia } = require("../src/calculos/cierre");
 const { calcularCuentaRepartidor, calcularReporte } = require("../src/calculos/reporte");
 const { montosPedido } = require("../src/calculos/montosPedido");
@@ -18,34 +18,37 @@ const EJEMPLO = {
 };
 
 test("montosPedido: con tarjeta el repartidor no cobra nada", () => {
-  const p = { montoComida: "300", tarifaCliente: "30", pagoRepartidor: "27", comisionEnvio: "3", cuotaServicio: "0", propina: "0", cargoPrioridad: "0", descuentoCupon: "0", pagadoAnticipado: false };
+  const p = { montoComida: "300", tarifaCliente: "30", pagoRepartidor: "27", comisionEnvio: "3", cuotaServicio: "0", propina: "0", cargoPrioridad: "0", descuentoCupon: "0", saldoUsado: "0", pagadoAnticipado: false };
   assert.equal(montosPedido({ ...p, metodoPago: "EFECTIVO" }).totalCobrarCentavos, 33000);
   assert.equal(montosPedido({ ...p, metodoPago: "TARJETA" }).totalCobrarCentavos, 0);
   assert.equal(montosPedido(p).totalCobrarCentavos, 33000, "pedidos anteriores, sin metodoPago");
 });
 
-test("aplicarDescuentos: comisión $30 y comida con tarjeta $300 → Pedimo paga $270 al negocio", () => {
-  assert.deepEqual(aplicarDescuentos(3000, 0, 30000), {
-    comisionCentavos: 3000, descuentosCentavos: 0, aPagarCentavos: 0, saldoAFavorCentavos: 0, comidaTarjetaCentavos: 30000, pagoAlNegocioCentavos: 27000,
+/** Saldo anterior, compensaciones, cargos e impuestos: en 0 el corte es el de siempre. */
+const SIN_EXTRAS = { saldoAnteriorCentavos: 0, compensacionesCentavos: 0, cargosCentavos: 0, ivaCentavos: 0, retencionIsrCentavos: 0, retencionIvaCentavos: 0 };
+
+test("calcularNeto: comisión $30 y comida con tarjeta $300 → Pedimo paga $270 al negocio", () => {
+  assert.deepEqual(calcularNeto({ comisionCentavos: 3000, comidaTarjetaCentavos: 30000 }), {
+    ...SIN_EXTRAS, comisionCentavos: 3000, descuentosCentavos: 0, aPagarCentavos: 0, saldoAFavorCentavos: 0, comidaTarjetaCentavos: 30000, pagoAlNegocioCentavos: 27000,
   });
 });
 
-test("aplicarDescuentos: sin tarjeta queda igual que antes", () => {
-  assert.deepEqual(aplicarDescuentos(3000, 0), {
-    comisionCentavos: 3000, descuentosCentavos: 0, aPagarCentavos: 3000, saldoAFavorCentavos: 0, comidaTarjetaCentavos: 0, pagoAlNegocioCentavos: 0,
+test("calcularNeto: sin tarjeta queda igual que antes", () => {
+  assert.deepEqual(calcularNeto({ comisionCentavos: 3000 }), {
+    ...SIN_EXTRAS, comisionCentavos: 3000, descuentosCentavos: 0, aPagarCentavos: 3000, saldoAFavorCentavos: 0, comidaTarjetaCentavos: 0, pagoAlNegocioCentavos: 0,
   });
-  const conReclamo = aplicarDescuentos(3000, 5000);
+  const conReclamo = calcularNeto({ comisionCentavos: 3000, descuentosCentavos: 5000 });
   assert.deepEqual([conReclamo.aPagarCentavos, conReclamo.saldoAFavorCentavos, conReclamo.pagoAlNegocioCentavos], [0, 2000, 0]);
 });
 
-test("aplicarDescuentos: Pedimo paga como máximo la comida con tarjeta; el crédito de reclamos pasa al siguiente corte", () => {
+test("calcularNeto: Pedimo paga como máximo la comida con tarjeta; el crédito de reclamos pasa al siguiente corte", () => {
   // Comisión 30, reclamo 50, tarjeta 100: neto −120 → paga 100, saldo 20.
-  const r = aplicarDescuentos(3000, 5000, 10000);
+  const r = calcularNeto({ comisionCentavos: 3000, descuentosCentavos: 5000, comidaTarjetaCentavos: 10000 });
   assert.deepEqual([r.aPagarCentavos, r.pagoAlNegocioCentavos, r.saldoAFavorCentavos], [0, 10000, 2000]);
   // Mucha comisión en efectivo y poca comida con tarjeta: el negocio sigue pagando, menos.
-  const s = aplicarDescuentos(9000, 0, 3000);
+  const s = calcularNeto({ comisionCentavos: 9000, comidaTarjetaCentavos: 3000 });
   assert.deepEqual([s.aPagarCentavos, s.pagoAlNegocioCentavos, s.saldoAFavorCentavos], [6000, 0, 0]);
-  assert.throws(() => aplicarDescuentos(3000, 0, -1), TypeError);
+  assert.throws(() => calcularNeto({ comisionCentavos: 3000, comidaTarjetaCentavos: -1 }), TypeError);
 });
 
 test("calcularCorte: un pedido en efectivo y uno con tarjeta del ejemplo", () => {

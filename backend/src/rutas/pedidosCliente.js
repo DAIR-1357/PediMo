@@ -17,6 +17,7 @@ const { descuentoDelPedido, preciosGuardados, promocionesVigentes } = require(".
 const { sinRepartidor } = require("../limites");
 const { metrosAKm } = require("../calculos/distancia");
 const { estadoLlegada } = require("../calculos/llegada");
+const { MINIMO_TARJETA_CENTAVOS, saldoAplicable } = require("../calculos/saldo");
 const { ErrorFueraDeCobertura } = require("../calculos/tarifas");
 const { aCentavos, aPesos, escalarEntero } = require("../calculos/dinero");
 const { ESTADOS_EN_CURSO, generarClaveEntrega, sinSecretos } = require("../claveEntrega");
@@ -26,6 +27,7 @@ const { motivoSinEfectivo } = require("../efectivoCliente");
 const { estaAbierto, horasParaProgramar } = require("../horario");
 const { APARTADO, estaApartado } = require("../programados");
 const { DIRECCION_RECOGER, esRecoger, limiteRecoger } = require("../recoger");
+const { leerSaldo } = require("../saldoCliente");
 const { diaMexico } = require("../semana");
 const { urlImagen } = require("../imagenes");
 const { ESTADOS_SIN_COBRO } = require("../pagos");
@@ -67,8 +69,8 @@ function estadoDevolucion(p) {
 /** Lo que pagó por cancelarlo ya aceptado. null si no fue así. */
 function cargoPagado(p) {
   if (!desistio(p)) return null;
-  const { cargoCentavos, devolucionCentavos } = cargoDe(p);
-  return { cargoCentavos, devolucionCentavos };
+  const { cargoCentavos, devolucionCentavos, aSaldoCentavos } = cargoDe(p);
+  return { cargoCentavos, devolucionCentavos, aSaldoCentavos }; // aSaldo: la parte de la devolución que regresó a su saldo
 }
 
 function leerOpcional(valor, nombre, maximo) {
@@ -117,8 +119,8 @@ function leerCupon(valor) {
   return leerOpcional(valor, "el cupón", 40)?.toUpperCase() ?? null;
 }
 
-function leerPrioridad(valor = false) {
-  if (typeof valor !== "boolean") throw new ErrorEntrada("prioridad debe ser verdadero o falso");
+function leerInterruptor(valor = false, nombre) {
+  if (typeof valor !== "boolean") throw new ErrorEntrada(`${nombre} debe ser verdadero o falso`);
   return valor;
 }
 
@@ -211,6 +213,8 @@ function presentarPedidoCliente(p, porLlegar = null) {
     descuentoCuponCentavos: montos.descuentoCuponCentavos,
     cupon: p.cupon?.codigo ?? null,
     totalCentavos: montos.totalClienteCentavos,
+    saldoUsadoCentavos: montos.saldoUsadoCentavos,
+    porPagarCentavos: montos.porPagarCentavos, // el total menos su saldo
     porLlegar,
     ...(ESTADOS_EN_CURSO.includes(p.estado) ? { claveEntrega: p.claveEntrega } : {}),
   };
@@ -318,7 +322,7 @@ function registrarPedidosCliente(router, prisma, { ahora, rutas, pagos = null, t
     recoge ? RECOGER_SIN_EFECTIVO : motivoSinEfectivo(cliente, { clienteId, montoComidaCentavos: montos.montoComida, parametros });
 
   /** Sin propina ni prioridad: las elige el cliente y la app las suma. El cupón ya está restado. Al pedir se revisa el total que vio. */
-  const presentarCotizacion = (cotizacion, motivo) => {
+  const presentarCotizacion = (cotizacion, motivo, saldoCentavos) => {
     const { montos, descuentoCentavos, distanciaKm, abierto, cuotaServicioCentavos, faltaMinimoCentavos, parametros, cupon } = cotizacion;
     return {
       abierto,
@@ -334,6 +338,8 @@ function registrarPedidosCliente(router, prisma, { ahora, rutas, pagos = null, t
       cargoPrioridadCentavos: cotizacion.recoge ? 0 : aCentavos(parametros.cargoPrioridad), // 0: no se ofrece
       maxPropinaCentavos: MAX_PROPINA_CENTAVOS,
       faltaMinimoCentavos,
+      saldoCentavos, // el que tiene. La app calcula cuánto se usa, según el total y cómo paga (calculos/saldo.js)
+      minimoTarjetaCentavos: MINIMO_TARJETA_CENTAVOS,
       tarjetaDisponible: pagos !== null,
       cargoCancelacionPorcentaje: parametros.cargoCancelacionPorcentaje, // de los productos; solo con tarjeta
       motivoSinEfectivo: motivo,
@@ -345,7 +351,8 @@ function registrarPedidosCliente(router, prisma, { ahora, rutas, pagos = null, t
   router.post("/cotizar", async (req, res) => {
     const solicitud = leerSolicitud(req.body ?? {});
     const cotizacion = await cotizar(req.cliente.id, solicitud, ahora());
-    res.json({ ok: true, cotizacion: presentarCotizacion(cotizacion, await sinEfectivo(prisma, req.cliente.id, cotizacion)) });
+    const motivo = await sinEfectivo(prisma, req.cliente.id, cotizacion);
+    res.json({ ok: true, cotizacion: presentarCotizacion(cotizacion, motivo, Math.max(0, await leerSaldo(prisma, req.cliente.id))) });
   });
 
   router.post("/pedidos", async (req, res) => {
@@ -355,7 +362,8 @@ function registrarPedidosCliente(router, prisma, { ahora, rutas, pagos = null, t
     const idRegistro = leerTexto(c.idRegistro, "idRegistro", 100);
     const notas = leerOpcional(c.notas, "las notas", 300);
     const propinaCentavos = leerPropina(c.propinaCentavos);
-    const conPrioridad = leerPrioridad(c.prioridad);
+    const conPrioridad = leerInterruptor(c.prioridad, "prioridad");
+    const usarSaldo = leerInterruptor(c.usarSaldo, "usarSaldo"); // las versiones anteriores de la app no lo mandan
     const programadoPara = leerProgramado(c.programadoPara);
     const receptor = leerReceptor(c.receptor);
     if (esRecoger(solicitud) && (propinaCentavos > 0 || conPrioridad || programadoPara !== null || receptor !== null)) {
@@ -390,8 +398,11 @@ function registrarPedidosCliente(router, prisma, { ahora, rutas, pagos = null, t
     // Cambió un precio, el envío o la cuota después de que lo vio: se le muestra el nuevo antes de cobrarle.
     // Las versiones anteriores de la app no mandan el total.
     const total = totalDe(cotizacion, { propinaCentavos, cargoPrioridadCentavos });
-    if (c.totalCentavos !== undefined && c.totalCentavos !== total) {
-      throw new ErrorEntrada(`El total cambió: ahora es de $${aPesos(total)}. Revísalo y vuelve a pedir`, 409);
+    const saldoPara = async (tx) => (usarSaldo ? saldoAplicable({ saldoCentavos: Math.max(0, await leerSaldo(tx, cliente.id)), totalCentavos: total, metodoPago }) : 0);
+    const saldoUsadoCentavos = await saldoPara(prisma);
+    const porPagar = total - saldoUsadoCentavos;
+    if (c.totalCentavos !== undefined && c.totalCentavos !== porPagar) {
+      throw new ErrorEntrada(`El total cambió: ahora es de $${aPesos(porPagar)}. Revísalo y vuelve a pedir`, 409);
     }
 
     if (metodoPago === "TARJETA" && total === 0) throw new ErrorEntrada("Con tu cupón no queda nada que cobrar. Elige efectivo", 409);
@@ -408,6 +419,7 @@ function registrarPedidosCliente(router, prisma, { ahora, rutas, pagos = null, t
         if (esperando >= MAX_ESPERANDO) throw new ErrorEntrada(`Tienes ${esperando} pedidos esperando. Espera a que los confirmen`, 409);
         const motivo = metodoPago === "EFECTIVO" ? await sinEfectivo(tx, cliente.id, cotizacion) : null;
         if (motivo) throw new ErrorEntrada(motivo, 409);
+        if ((await saldoPara(tx)) !== saldoUsadoCentavos) throw new ErrorEntrada("Tu saldo cambió. Revisa el total y vuelve a pedir", 409);
         if (datosCupon) {
           const actualizado = await aplicarCupon(tx, datosCupon, { bloquear: true });
           if (actualizado.id !== cupon.id || actualizado.descuentoCentavos !== cupon.descuentoCentavos) {
@@ -442,6 +454,7 @@ function registrarPedidosCliente(router, prisma, { ahora, rutas, pagos = null, t
             cuotaServicio: aPesos(cuotaServicioCentavos),
             propina: aPesos(propinaCentavos),
             cargoPrioridad: aPesos(cargoPrioridadCentavos),
+            saldoUsado: aPesos(saldoUsadoCentavos),
             porcentajeCancelacion: metodoPago === "TARJETA" ? parametros.cargoCancelacionPorcentaje : null,
             cuponId: cupon?.id ?? null,
             descuentoCupon: aPesos(cupon?.descuentoCentavos ?? 0),

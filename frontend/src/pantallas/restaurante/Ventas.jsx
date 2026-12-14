@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react'
 import { diaLocal } from '../../cierre.js'
 import Aviso from '../../componentes/Aviso.jsx'
+import CargosCorte, { NotaReembolsos } from '../../componentes/CargosCorte.jsx'
 import Estado from '../../componentes/Estado.jsx'
 import Icono from '../../componentes/Icono.jsx'
 import { formatoFechaHora, formatoPesos } from '../../formato.js'
@@ -48,9 +49,11 @@ function textoPago({ estado, fechaPago, plazoPago }) {
   return fechaPago ? `Pagado el ${formatoFechaHora(fechaPago)}` : 'No hay nada que pagar en este corte.'
 }
 
-function etiquetaPrincipal(pagado, recibe) {
+function etiquetaPrincipal({ ivaCentavos = 0, cargosCentavos = 0, retencionIsrCentavos = 0, retencionIvaCentavos = 0 }, pagado, recibe) {
   if (recibe) return pagado ? 'Pedimo te pagó' : 'Pedimo te paga'
-  return pagado ? 'Comisión pagada' : 'Comisión por pagar'
+  const soloComision = ivaCentavos + cargosCentavos + retencionIsrCentavos + retencionIvaCentavos === 0
+  if (soloComision) return pagado ? 'Comisión pagada' : 'Comisión por pagar'
+  return pagado ? 'Total pagado' : 'Total por pagar'
 }
 
 function Corte({ corte, descargar }) {
@@ -73,25 +76,14 @@ function Corte({ corte, descargar }) {
       </dl>
       <NotaCancelados n={corte.canceladosCobrados} />
       <dl className="montos">
-        <dt>Comisión de la semana</dt>
-        <dd>{formatoPesos(corte.comisionCentavos)}</dd>
-        <dt>Descuentos por reclamos</dt>
-        <dd>{formatoPesos(corte.descuentosCentavos)}</dd>
-        {corte.saldoAnteriorCentavos > 0 && (
-          <>
-            <dt>Saldo a favor del corte anterior</dt>
-            <dd>{formatoPesos(corte.saldoAnteriorCentavos)}</dd>
-          </>
-        )}
-        {corte.comidaTarjetaCentavos > 0 && (
-          <>
-            <dt>Productos pagados con tarjeta (los cobró Pedimo)</dt>
-            <dd>{formatoPesos(corte.comidaTarjetaCentavos)}</dd>
-          </>
-        )}
+        <CargosCorte corte={corte} etiquetaComision="Comisión de la semana" />
       </dl>
+      <NotaReembolsos cargos={corte.cargos} />
+      {corte.retencionIsrCentavos + corte.retencionIvaCentavos > 0 && (
+        <p className="nota">Los impuestos retenidos se entregan al SAT a tu nombre. Guarda el PDF del corte para tu contador.</p>
+      )}
       <dl className="montos montos-cierre">
-        <dt className="monto-principal">{etiquetaPrincipal(pagado, recibe)}</dt>
+        <dt className="monto-principal">{etiquetaPrincipal(corte, pagado, recibe)}</dt>
         <dd className="monto-principal">{formatoPesos(recibe ? corte.pagoAlNegocioCentavos : corte.aPagarCentavos)}</dd>
         {corte.saldoAFavorCentavos > 0 && (
           <>

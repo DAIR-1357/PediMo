@@ -375,11 +375,11 @@ function crearRutasRepartidor(prisma, { ahora, mensajes, soloApp, tiempoReal, ub
 
   // Lo que Pedimo le debe o le falta entregar, sus pagos y los pedidos con tarjeta que no se entregaron.
   router.get("/cuenta", async (req, res) => {
-    const { cuenta, pagos: pagosRecibidos, bonos, cancelaciones, corte } = await leerCuenta(prisma, req.repartidor.id, ahora());
+    const { cuenta, pagos: pagosRecibidos, bonos, cancelaciones, reembolsos, corte } = await leerCuenta(prisma, req.repartidor.id, ahora());
     const { pendienteCentavos, porPagarCentavos } = cuenta;
-    const topeCentavos = await leerTopeDeuda(prisma, ahora());
+    const topeCentavos = await leerTopeDeuda(prisma, req.repartidor.id, ahora());
     const limite = { topeCentavos, ...revisarDeuda({ pendienteCentavos, topeCentavos }) };
-    res.json({ ok: true, pendienteCentavos, porPagarCentavos, limite, corte, pagos: pagosRecibidos, bonos, cancelaciones });
+    res.json({ ok: true, pendienteCentavos, porPagarCentavos, limite, corte, pagos: pagosRecibidos, bonos, cancelaciones, reembolsos });
   });
 
   // Cierre del día: solo pedidos ENTREGADOS del repartidor en ese día.
@@ -402,6 +402,7 @@ function crearRutasRepartidor(prisma, { ahora, mensajes, soloApp, tiempoReal, ub
             propinaCentavos: m.propinaCentavos,
             cargoPrioridadCentavos: m.cargoPrioridadCentavos,
             descuentoCuponCentavos: m.descuentoCuponCentavos,
+            saldoUsadoCentavos: m.saldoUsadoCentavos,
             totalCobradoCentavos: m.totalCobrarCentavos,
             pagadoConTarjeta: p.metodoPago === "TARJETA",
           };
@@ -417,6 +418,7 @@ function crearRutasRepartidor(prisma, { ahora, mensajes, soloApp, tiempoReal, ub
         prioridad: formatoMonto(pedidos.reduce((total, p) => total + aCentavos(p.cargoPrioridad), 0)), // también
         // Lo que cobró de menos y Pedimo le abona: ya está restado de efectivoAEntregar.
         cupones: formatoMonto(pedidos.reduce((total, p) => total + (p.metodoPago === "EFECTIVO" ? aCentavos(p.descuentoCupon) : 0), 0)),
+        saldos: formatoMonto(pedidos.reduce((total, p) => total + (p.metodoPago === "EFECTIVO" ? aCentavos(p.saldoUsado) : 0), 0)), // igual
         totalCobrado: formatoMonto(cierre.totalCobradoCentavos),
       });
     } catch (error) {

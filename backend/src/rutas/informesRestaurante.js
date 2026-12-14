@@ -4,6 +4,7 @@ const { comandaHtml, ANCHOS } = require("../archivos/comandaHtml");
 const { cortePdf } = require("../archivos/cortePdf");
 const { pedidosCsv } = require("../archivos/pedidosCsv");
 const { analizarSemana } = require("../calculos/analisis");
+const { negocioCobra } = require("../calculos/cancelacion");
 const { aCentavos } = require("../calculos/dinero");
 const { opinionesDelNegocio } = require("../calificaciones");
 const { consultarCorte } = require("../cortes");
@@ -71,6 +72,7 @@ function registrarInformes(router, prisma, { ahora, descargas, presentar, inclui
       const { corte, datos } = await consultarCorte(prisma, restaurante.id, leerSemana(body.semana));
       if (!corte) throw new ErrorEntrada("Esa semana todavía no tiene corte", 409);
       const pedidos = corte.pedidos
+        .filter(negocioCobra) // los compensados van en su propio renglón
         .toSorted((a, b) => a.dia - b.dia || a.id - b.id)
         .map((p) => ({ id: p.id, dia: fechaISO(p.dia), ...montosCobrados(p) }));
       return { nombre: `corte-${body.semana}.pdf`, tipo: "application/pdf", contenido: await cortePdf({ negocio: restaurante, corte: datos, pedidos, emitido: ahora() }) };

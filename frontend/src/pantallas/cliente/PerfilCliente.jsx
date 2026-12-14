@@ -2,6 +2,7 @@ import { useState } from 'react'
 import Aviso from '../../componentes/Aviso.jsx'
 import Campo from '../../componentes/Campo.jsx'
 import Datos from '../../componentes/Datos.jsx'
+import { formatoPesos } from '../../formato.js'
 import { enlacePrivacidad } from '../../plataforma.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
 import EstadoConsulta from '../restaurante/EstadoConsulta.jsx'
@@ -46,6 +47,13 @@ export default function PerfilCliente({ api, salir }) {
     <>
       <EstadoConsulta consulta={consulta} />
       {p?.bloqueadoPorImpago && <Aviso tipo="error">Tienes un pedido sin pagar o que no recibiste. Escríbenos a soporte para volver a pedir.</Aviso>}
+      {p?.saldoCentavos > 0 && (
+        <section className="tarjeta" aria-label="Tu saldo a favor">
+          <h2>Tu saldo a favor</h2>
+          <p className="monto-principal">{formatoPesos(p.saldoCentavos)}</p>
+          <p className="nota">Se descuenta automáticamente en tu próximo pedido, y puedes quitarlo antes de pedir. No vence.</p>
+        </section>
+      )}
       {p && (
         <section className="tarjeta" aria-label="Mis datos">
           {editando ? (

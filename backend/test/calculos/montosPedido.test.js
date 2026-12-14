@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { montosPedido, totalCliente } = require("../../src/calculos/montosPedido");
 
 // Ejemplo del documento: $300 a 2 km.
-const PEDIDO = { montoComida: "300.00", tarifaCliente: "30.00", pagoRepartidor: "27.00", comisionEnvio: "3.00", cuotaServicio: "0.00", propina: "0.00", cargoPrioridad: "0.00", descuentoCupon: "0.00", pagadoAnticipado: false };
+const PEDIDO = { montoComida: "300.00", tarifaCliente: "30.00", pagoRepartidor: "27.00", comisionEnvio: "3.00", cuotaServicio: "0.00", propina: "0.00", cargoPrioridad: "0.00", descuentoCupon: "0.00", saldoUsado: "0.00", pagadoAnticipado: false };
 
 test("montosPedido: el cliente paga $330 al recibir", () => {
   assert.deepEqual(montosPedido(PEDIDO), {
@@ -13,7 +13,9 @@ test("montosPedido: el cliente paga $330 al recibir", () => {
     propinaCentavos: 0,
     cargoPrioridadCentavos: 0,
     descuentoCuponCentavos: 0,
+    saldoUsadoCentavos: 0,
     totalClienteCentavos: 33000,
+    porPagarCentavos: 33000,
     pagoRepartidorCentavos: 2700,
     gananciaRepartidorCentavos: 2700,
     comisionEnvioCentavos: 300,

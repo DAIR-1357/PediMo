@@ -44,6 +44,7 @@ export default function DetalleRestaurante({ api, id }) {
               <p>{r.direccion}</p>
               <p>Contacto: {r.contacto}</p>
               <p>Comisión: {r.comisionPorcentaje}%</p>
+              <p>{r.preciosConIva ? 'Sus precios incluyen IVA' : 'Sus precios no llevan IVA'}</p>
               <p className="nota">Número de negocio: {r.id}</p>
               <Fotos fotos={r.fotos} api={api} />
             </DatosAlta>

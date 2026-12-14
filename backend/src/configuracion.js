@@ -14,6 +14,12 @@ function filtroVigencia(fecha) {
   };
 }
 
+/** Primer instante de un día en hora de México, que no cambia de horario. */
+const inicioDelDia = (dia) => new Date(dia.getTime() + 6 * 60 * 60 * 1000);
+
+/** Los parámetros de ese instante, o null si todavía no había. */
+const leerVigentes = (cliente, instante) => cliente.parametros.findFirst({ where: filtroVigencia(instante), orderBy: { vigenteDesde: "desc" } });
+
 /**
  * Lee tarifas y parámetros vigentes a la fecha indicada.
  * @returns {Promise<{ tramos: {hastaKm, tarifaCliente}[], comisionRestaurantePorcentaje,
@@ -29,10 +35,7 @@ async function cargarParametros(prisma, fecha = new Date()) {
       orderBy: { hastaKm: "asc" },
       select: { hastaKm: true, tarifaCliente: true },
     }),
-    prisma.parametros.findFirst({
-      where: filtroVigencia(fecha),
-      orderBy: { vigenteDesde: "desc" },
-    }),
+    leerVigentes(prisma, fecha),
   ]);
 
   const faltantes = [];
@@ -56,9 +59,10 @@ async function cargarParametros(prisma, fecha = new Date()) {
     cuotaServicio: parametros.cuotaServicio,
     cargoPrioridad: parametros.cargoPrioridad,
     cargoCancelacionPorcentaje: parametros.cargoCancelacionPorcentaje,
+    compensacionPorcentaje: parametros.compensacionPorcentaje,
     minutosEsperaCliente: parametros.minutosEsperaCliente,
     topeDeudaRepartidor: parametros.topeDeudaRepartidor,
   };
 }
 
-module.exports = { cargarParametros, filtroVigencia, ErrorConfiguracion };
+module.exports = { cargarParametros, filtroVigencia, inicioDelDia, leerVigentes, ErrorConfiguracion };

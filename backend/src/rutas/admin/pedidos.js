@@ -12,7 +12,7 @@ const { cargoDe, desistio, montosCobrados } = require("../../desistir");
 const { sinRepartidor } = require("../../limites");
 const { estaApartado } = require("../../programados");
 const { esRecoger } = require("../../recoger");
-const { CUENTA_REPARTIDOR, pedidoCliente } = require("../../avisos/destinos");
+const { CUENTA_REPARTIDOR, pedidoCliente, pedidoNegocio } = require("../../avisos/destinos");
 const { auditar, bloquearRepartidor } = require("./comun");
 
 const ESTADOS = ["PAGO_PENDIENTE", "POR_CONFIRMAR", "RECHAZADO", "PENDIENTE", "ASIGNADO", "RECOGIDO", "ENTREGADO", "CANCELADO", "DEVUELTO"];
@@ -34,6 +34,8 @@ const CAMPOS = {
   propina: true,
   cargoPrioridad: true,
   descuentoCupon: true,
+  saldoUsado: true,
+  compensacion: true,
   comisionRestaurante: true,
   pagadoAnticipado: true,
   metodoPago: true,
@@ -60,7 +62,7 @@ const CAMPOS = {
   ...INCLUIR_MENSAJE,
 };
 
-const presentarCargo = ({ cargoCentavos, devolucionCentavos }) => ({ cargoCentavos, devolucionCentavos });
+const presentarCargo = ({ cargoCentavos, devolucionCentavos, aSaldoCentavos }) => ({ cargoCentavos, devolucionCentavos, aSaldoCentavos });
 
 function presentarPedido(p) {
   const montos = montosPedido(p);
@@ -81,6 +83,8 @@ function presentarPedido(p) {
     cargoPrioridadCentavos: montos.cargoPrioridadCentavos,
     descuentoCuponCentavos: montos.descuentoCuponCentavos,
     totalClienteCentavos: montos.totalClienteCentavos,
+    saldoUsadoCentavos: montos.saldoUsadoCentavos, // parte del total
+    compensacionCentavos: aCentavos(p.compensacion), // lo que Pedimo le abona al negocio porque nadie lo tomó
     pagoRepartidorCentavos: montos.pagoRepartidorCentavos,
     comisionEnvioCentavos: montos.comisionEnvioCentavos,
     comisionRestauranteCentavos: aCentavos(p.comisionRestaurante),
@@ -116,6 +120,7 @@ function presentarPedido(p) {
 
 /** Avisos a la pantalla bloqueada: sin montos. */
 const AVISO_DEVOLUCION = { titulo: "Revisamos tu pedido cancelado", texto: "Abre la app para ver qué pasa con tu pago" };
+const AVISO_NEGOCIO = { titulo: "Revisamos un pedido que nadie recogió", texto: "Abre la app para ver si se te paga" };
 const AVISO_CUENTA = { titulo: "Revisamos un pedido que cancelaste", texto: "Abre tu cierre para ver cómo quedó tu cuenta", ...CUENTA_REPARTIDOR };
 
 function registrarPedidos(router, prisma, { ahora, tiempoReal, pagos = null, enviarAviso = null, avisarCuenta }) {
@@ -143,11 +148,15 @@ function registrarPedidos(router, prisma, { ahora, tiempoReal, pagos = null, env
       // Primero el repartidor, como al tomar un pedido: cambia su cuenta y no debe cruzarse con un pago.
       if (previo.repartidorId !== null) await bloquearRepartidor(tx, previo.repartidorId);
       await tx.$queryRaw`SELECT id FROM pedidos WHERE id = ${id} FOR UPDATE`;
-      const anterior = await tx.pedido.findUnique({ where: { id }, select: { ...CAMPOS, clienteId: true } });
+      const anterior = await tx.pedido.findUnique({ where: { id }, select: { ...CAMPOS, clienteId: true, corteId: true } });
       if (anterior.causaCancelacion === causa) return { repetido: true, pedido: anterior, clienteId: anterior.clienteId };
       if (anterior.causaCancelacion !== null) throw new ErrorEntrada("Este pedido ya se resolvió con otra causa", 409);
       if (!anterior.porResolver) throw new ErrorEntrada("Este pedido no está por resolver", 409);
-      if (!causasPosibles(anterior).includes(causa)) throw new ErrorEntrada("Este pedido lo recogía el cliente: no hubo repartidor", 409);
+      if (!causasPosibles(anterior).includes(causa)) {
+        throw new ErrorEntrada(esRecoger(anterior) ? "Este pedido lo recogía el cliente: no hubo repartidor" : "A domicilio, si falló el negocio, cóbrale el reembolso al resolver el reporte del cliente", 409);
+      }
+      // Los cortes hechos no se recalculan.
+      if (causa === "NEGOCIO" && anterior.corteId !== null) throw new ErrorEntrada("Este pedido ya se le pagó al negocio en un corte: elige otra causa", 409);
       const actual = await tx.pedido.update({ where: { id }, data: { porResolver: false, causaCancelacion: causa }, select: CAMPOS });
       await auditar(tx, {
         entidad: "Pedido",
@@ -166,6 +175,7 @@ function registrarPedidos(router, prisma, { ahora, tiempoReal, pagos = null, env
     tiempoReal.avisarPedido({ id, restauranteId: pedido.restaurante.id, repartidorId: pedido.repartidor?.id });
     avisarCuenta(prisma, enviarAviso, { clienteId }, { ...AVISO_DEVOLUCION, ...pedidoCliente(id) }, { ahora: ahora() });
     if (previo.repartidorId !== null) avisarCuenta(prisma, enviarAviso, { repartidorId: previo.repartidorId }, AVISO_CUENTA, { ahora: ahora() });
+    if (esRecoger(pedido)) avisarCuenta(prisma, enviarAviso, { restauranteId: pedido.restaurante.id }, { ...AVISO_NEGOCIO, ...pedidoNegocio(id) }, { ahora: ahora(), soloDueno: true });
   });
 
   router.get("/pedidos", async (req, res) => {

@@ -13,8 +13,9 @@ Investigado el 12 de diciembre de 2026. Las cifras de las plataformas cambian: c
 | Capital del repartidor | DiDi: si no le alcanza, lo reporta como "Efectivo insuficiente" y el pedido se reasigna [13] | No puede tomar más de lo que puede pagar | Fase 1, hecha |
 | Cliente nuevo en efectivo | Sin dato | Tope de $300 hasta recibir 2 pedidos | Fase 1, hecha |
 | El negocio no acepta | Rappi: a los 7 minutos cancela y desconecta la tienda [10]. DiDi: a los 5 minutos cancela [15]. Uber pausa la tienda tras varios seguidos sin aceptar [11] | A los 10 minutos se rechaza; con 2 seguidos se cierra la tienda | Hecho |
-| Ningún repartidor lo toma | DiDi: si el repartidor tarda más de 10 minutos, lo reasigna a otro [12]. Sin dato del plazo para cancelar | Aviso a los 5 minutos; a los 20 se cancela sin costo. Si lo suelta antes de recogerlo, regresa a la lista | Hecho |
+| Ningún repartidor lo toma | DiDi: si el repartidor tarda más de 10 minutos, lo reasigna a otro [12]. Sin dato del plazo para cancelar | Aviso a los 5 minutos; a los 20 se cancela sin costo, y Pedimo puede cubrirle al negocio un porcentaje, hoy en 0. Si lo suelta antes de recogerlo, regresa a la lista | Hecho |
 | Cancelar | Uber: gratis hasta que el negocio acepta; después, reembolso parcial [4] | Gratis hasta que acepta; después, solo con tarjeta: paga 50% de los productos, la cuota y, si un repartidor ya lo tomó, el envío | Hecho |
+| Reembolso al cliente | Uber: parcial si ya se aceptó [4] | Al resolver su reporte, a la tarjeta o como saldo. Se elige quién lo paga: negocio, repartidor o Pedimo | Hecho |
 | Cuota de servicio | De $12 a $16 en un platillo de $175 [5] | Fija, $5 | Fase 2, hecha |
 | Propina | Aparte del total [5] | 100% del repartidor | Fase 2, hecha |
 | Pedido pequeño | Cargo extra [5] | Mínimo por negocio, sin cargo | Fase 2, hecha |
@@ -26,7 +27,7 @@ No se encontró en fuentes confiables la comisión vigente de Rappi en México n
 
 ## Por resolver fuera del código
 
-- **Contador, antes de encender la tarjeta.** DiDi retiene ISR e IVA a tiendas de persona física en pedidos con tarjeta, y cobra IVA sobre su comisión [2]. Pedimo no calcula nada de eso. Confirmar tasas de 2026 y si RESICO aplica.
+- **Contador, antes de encender la tarjeta.** DiDi retiene ISR e IVA a tiendas de persona física en pedidos con tarjeta, y cobra IVA sobre su comisión [2]. Pedimo ya puede calcular las dos cosas en el corte, pero están apagadas y no declara ni timbra. Confirmar tasas de 2026, si RESICO aplica y si la cuota y el envío llevan IVA. Detalle en [plan-dinero.md](plan-dinero.md).
 - **Abogado.** Confirmar qué obliga a Pedimo la reforma laboral de plataformas [9].
 - **Mercado Pago.** Su comisión la absorbe Pedimo. Confirmar la tarifa real en la cuenta.
 

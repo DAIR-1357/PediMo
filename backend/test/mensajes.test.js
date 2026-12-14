@@ -43,6 +43,7 @@ const PEDIDO = {
   propina: "0.00",
   cargoPrioridad: "0.00",
   descuentoCupon: "0.00",
+  saldoUsado: "0.00",
   pagadoAnticipado: false,
 };
 

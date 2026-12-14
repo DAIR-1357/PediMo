@@ -1,5 +1,6 @@
 // Textos, contacto y datos de los reportes a soporte. Funciones puras.
 
+import { formatoPesos } from './formato.js'
 import { abrirChat } from './whatsapp.js'
 
 export const CATEGORIAS = [
@@ -29,6 +30,16 @@ export const textoCategoria = (categoria, categorias = [...CATEGORIAS, ...CATEGO
 
 const ESTADOS = { ABIERTO: 'En revisión', RESUELTO: 'Resuelto' }
 export const textoEstadoReporte = (estado) => ESTADOS[estado] ?? estado
+
+/** A dónde se devolvió el dinero de un reporte. @param deAdmin lo lee el administrador, no el cliente */
+export function textoReembolso({ montoCentavos, aTarjetaCentavos, aSaldoCentavos, hecho }, deAdmin = false) {
+  const [tu, usas] = deAdmin ? ['su', 'usa'] : ['tu', 'usas']
+  const partes = [
+    aTarjetaCentavos > 0 && `${formatoPesos(aTarjetaCentavos)} a ${tu} tarjeta${hecho ? '' : ' (en proceso)'}`,
+    aSaldoCentavos > 0 && `${formatoPesos(aSaldoCentavos)} a ${tu} saldo, que ${usas} en ${tu} siguiente pedido`,
+  ].filter(Boolean)
+  return `${deAdmin ? 'Se le devolvieron' : 'Te devolvimos'} ${formatoPesos(montoCentavos)}: ${partes.join(' y ')}.`
+}
 
 /** @returns { telefono, horario } o null si no hay un teléfono de 10 dígitos. Ver .env.example. */
 export function leerContacto(env) {

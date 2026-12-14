@@ -39,6 +39,7 @@ export default function DetalleRepartidor({ api, id }) {
               {r.estado === 'ACTIVO' && <p>Pedidos nuevos: {r.disponible ? 'disponible' : 'no disponible'}</p>}
               <p>INE: termina en {r.ineTerminacion}</p>
               <p>Capital máximo: {formatoPesos(r.capitalMaximoCentavos)}</p>
+              <p>Límite de deuda: {r.topeDeudaCentavos === null ? 'el general, de Reglas' : r.topeDeudaCentavos === 0 ? 'sin límite' : formatoPesos(r.topeDeudaCentavos)}</p>
               <DatosVehiculo datos={r} />
               {r.perfilPendiente && <Aviso>Todavía no completa su perfil: no puede ver ni tomar pedidos.</Aviso>}
               <Fotos fotos={r.fotos} api={api} />

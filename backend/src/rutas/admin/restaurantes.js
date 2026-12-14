@@ -23,6 +23,10 @@ const LECTORES = {
   comisionPorcentaje: (v) => ({ comisionPorcentaje: leerPorcentaje(v, "comisionPorcentaje") }),
   giro: (v) => ({ giro: leerGiro(v) }),
   ubicacion: leerUbicacion,
+  preciosConIva: (v) => {
+    if (typeof v !== "boolean") throw new ErrorEntrada("preciosConIva debe ser verdadero o falso");
+    return { preciosConIva: v };
+  },
 };
 
 function presentarRestaurante(r) {
@@ -33,6 +37,7 @@ function presentarRestaurante(r) {
     contacto: r.contacto,
     ...presentarNegocio(r),
     comisionPorcentaje: r.comisionPorcentaje.toFixed(2),
+    preciosConIva: r.preciosConIva, // cambia la base de sus retenciones
     estado: r.estado,
     fechaAlta: r.fechaAlta.toISOString(),
   };

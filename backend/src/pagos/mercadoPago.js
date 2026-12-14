@@ -130,12 +130,13 @@ function crearMercadoPago(config, { consultar = fetch } = {}) {
     },
 
     /** @param centavos sin él se devuelve todo. El monto va en pesos, como unit_price */
-    async reembolsar(idPago, centavos = null) {
+    /** @param acumulado lo devuelto en total al terminar. Va en la clave: dos devoluciones iguales del mismo pago no son la misma */
+    async reembolsar(idPago, centavos = null, acumulado = centavos) {
       const parcial = centavos !== null;
       await llamar(`/v1/payments/${encodeURIComponent(idPago)}/refunds`, {
         metodo: "POST",
         cuerpo: parcial ? { amount: Number(aPesos(centavos)) } : {},
-        idempotencia: parcial ? `reembolso-${idPago}-${centavos}` : `reembolso-${idPago}`,
+        idempotencia: parcial ? `reembolso-${idPago}-${acumulado}` : `reembolso-${idPago}`,
       });
     },
 

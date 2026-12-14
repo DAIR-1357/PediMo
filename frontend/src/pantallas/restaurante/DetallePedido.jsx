@@ -119,6 +119,13 @@ function Pedido({ pedido, alCancelar, mensaje, responder, enLocal, obtenerUbicac
         </Aviso>
       )}
       {pedido.canceladoCobrado && pedido.cargoProductosCentavos === null && <Aviso tipo="exito" role="status">{recoge ? 'Nadie pasó por él' : 'El repartidor ya lo había recogido'}: Pedimo te lo paga en tu corte, menos tu comisión.</Aviso>}
+      {pedido.revision === 'EN_REVISION' && <Aviso role="status">Nadie pasó por él. Pedimo está revisando qué pasó: te lo paga en tu corte, salvo que haya sido falla del negocio.</Aviso>}
+      {pedido.revision === 'FALLA_NEGOCIO' && (
+        <Aviso role="status">Pedimo revisó el pedido: no se pudo recoger por una falla del negocio. Se le devolvió el pago al cliente; no lo cobras ni pagas comisión.{!esEmpleado && ' Si no estás de acuerdo, repórtalo aquí abajo.'}</Aviso>
+      )}
+      {pedido.compensacionCentavos > 0 && (
+        <Aviso tipo="exito" role="status">Ningún repartidor lo tomó. Pedimo te abona {formatoPesos(pedido.compensacionCentavos)} en tu corte.</Aviso>
+      )}
       {pedido.sinRepartidor && (
         <Aviso role="status">
           Ningún repartidor lo ha tomado. Seguimos buscando: si puedes, espera para prepararlo.

@@ -173,7 +173,9 @@ describe("recoger en el local y otra persona que recibe, en pedimo_test", () => 
     assert.equal((await accion(id, "no-recogido")).status, 409);
     reloj = mx("11:00");
     const { pedido } = (await accion(id, "no-recogido")).datos;
-    assert.deepEqual([pedido.estado, pedido.canceladoCobrado], ["CANCELADO", true]);
+    assert.deepEqual([pedido.estado, pedido.canceladoCobrado, pedido.revision], ["CANCELADO", false, "EN_REVISION"]);
+    const corte = (await negocio("GET", "/corte?semana=2026-12-14")).datos;
+    assert.deepEqual([corte.pagoAlNegocioCentavos, corte.cancelados.pedidos], [0, 1], "se paga hasta saber qué pasó");
     assert.equal((await accion(id, "no-recogido")).datos.repetido, true);
     assert.equal((await comoAna("GET", `/pedidos/${id}`)).datos.pedido.devolucion, "EN_REVISION");
     assert.equal((await prisma.pago.findUnique({ where: { pedidoId: id } })).estado, "APROBADO", "el pago espera la decisión");
@@ -184,6 +186,7 @@ describe("recoger en el local y otra persona que recibe, en pedimo_test", () => 
     const [pendiente] = (await admin("GET", "/pedidos/pendientes")).datos.pedidos;
     assert.deepEqual(pendiente.opciones.map((o) => [o.causa, o.devolucionClienteCentavos, o.pagoNegocioCentavos, o.pagoRepartidorCentavos, o.perdidaPedimoCentavos]), [
       ["CLIENTE", 0, 27_000, 0, 0],
+      ["NEGOCIO", 30_500, 0, 0, 0],
       ["SIN_RESPONSABLE", 30_500, 27_000, 0, 27_000],
     ]);
     assert.equal((await admin("POST", `/pedidos/${id}/resolver`, { causa: "CLIENTE", motivo: "No llegó" })).status, 200);
@@ -201,6 +204,43 @@ describe("recoger en el local y otra persona que recibe, en pedimo_test", () => 
     assert.equal((await prisma.pago.findUnique({ where: { pedidoId: id } })).estado, "REEMBOLSADO");
     assert.equal((await negocio("GET", "/corte?semana=2026-12-14")).datos.pagoAlNegocioCentavos, 27_000);
     assert.equal((await admin("GET", "/reportes?desde=2026-12-14&hasta=2026-12-14")).datos.perdidasCancelacionCentavos, 27_000);
+  });
+
+  test("no recogido por falla del negocio: se devuelve todo, y no cobra ni paga comisión", async () => {
+    const id = await sinRecoger();
+    const resolver = (causa) => admin("POST", `/pedidos/${id}/resolver`, { causa, motivo: "El local cerró antes" });
+    assert.equal((await resolver("NEGOCIO")).status, 200);
+    assert.equal((await resolver("NEGOCIO")).datos.repetido, true);
+    assert.equal((await resolver("CLIENTE")).status, 409, "ya no se cambia");
+    assert.equal((await prisma.pago.findUnique({ where: { pedidoId: id } })).estado, "REEMBOLSADO");
+    assert.equal((await comoAna("GET", `/pedidos/${id}`)).datos.pedido.devolucion, "DEVUELTA");
+    const { pedido } = (await negocio("GET", `/pedidos/${id}`)).datos;
+    assert.deepEqual([pedido.canceladoCobrado, pedido.revision], [false, "FALLA_NEGOCIO"]);
+    const corte = (await negocio("GET", "/corte?semana=2026-12-14")).datos;
+    assert.deepEqual([corte.pagoAlNegocioCentavos, corte.comisionCentavos, corte.cancelados.pedidos, corte.canceladosCobrados], [0, 0, 1, 0]);
+    const reporte = (await admin("GET", "/reportes?desde=2026-12-14&hasta=2026-12-14")).datos;
+    assert.deepEqual([reporte.ventasCentavos, reporte.perdidasCancelacionCentavos, reporte.cuotasServicioCentavos], [0, 0, 0]);
+  });
+
+  test("la falla del negocio: no si ya se le pagó, ni a domicilio", async () => {
+    const id = await sinRecoger();
+    const corte = await prisma.corte.create({ data: { restauranteId: restaurante.id, periodoInicio: new Date("2026-12-07"), periodoFin: new Date("2026-12-13"), comisionTotal: "30.00" } });
+    await prisma.pedido.update({ where: { id }, data: { corteId: corte.id } });
+    const r = await admin("POST", `/pedidos/${id}/resolver`, { causa: "NEGOCIO", motivo: "Cerró antes" });
+    assert.deepEqual([r.status, (await leer(id)).porResolver], [409, true]);
+    assert.equal((await admin("POST", `/pedidos/${id}/resolver`, { causa: "CLIENTE", motivo: "No llegó" })).status, 200);
+    await assert.rejects(prisma.pedido.update({ where: { id }, data: { tipoEntrega: "ENVIO", repartidorId: repartidor.id, causaCancelacion: "NEGOCIO" } }), /pedidos_causa_negocio_check/);
+  });
+
+  test("resuelto después del corte de su semana: se paga en el siguiente", async () => {
+    const otro = await recoger();
+    await accion(otro, "entregar", { claveEntrega: (await leer(otro)).claveEntrega });
+    const id = await sinRecoger();
+    reloj = new Date("2026-12-21T16:00:00Z");
+    assert.equal((await admin("POST", "/cortes", { restauranteId: restaurante.id, semana: "2026-12-14" })).status, 201);
+    assert.equal((await negocio("GET", "/corte?semana=2026-12-14")).datos.pagoAlNegocioCentavos, 27_000, "solo el entregado");
+    await admin("POST", `/pedidos/${id}/resolver`, { causa: "CLIENTE", motivo: "No llegó" });
+    assert.equal((await negocio("GET", "/corte?semana=2026-12-21")).datos.pagoAlNegocioCentavos, 27_000);
   });
 
   test("el negocio lo cancela antes de entregarlo: se devuelve el pago y no cobra", async () => {

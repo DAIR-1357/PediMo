@@ -8,6 +8,7 @@ const { diaMexico } = require("../../semana");
 const { estaDisponible } = require("../disponibilidadRepartidor");
 const { aCentavos, aPesos } = require("../../calculos/dinero");
 const {
+  MAX_TOPE_CENTAVOS,
   leerCentavos,
   leerCambios,
   leerCambioEstado,
@@ -18,11 +19,19 @@ const {
   bloquearRepartidor,
 } = require("./comun");
 
+/** Su propio límite, o null para usar el general. En 0 no tiene límite. */
+function leerTope(v) {
+  if (v === null) return { topeDeuda: null };
+  if (!Number.isInteger(v) || v < 0 || v > MAX_TOPE_CENTAVOS) throw new ErrorEntrada("El límite de deuda debe ser de $0 a $10,000");
+  return { topeDeuda: aPesos(v) };
+}
+
 const LECTORES = {
   nombre: (v) => ({ nombre: leerTexto(v, "el nombre", 100) }),
   telefono: (v) => ({ telefono: leerTexto(v, "el teléfono", 30) }),
   ine: leerIne,
   capitalMaximoCentavos: (v) => ({ capitalMaximo: aPesos(leerCentavos(v, "capitalMaximoCentavos")) }),
+  topeDeudaCentavos: leerTope,
 };
 
 // Solo si reparte en motocicleta.
@@ -39,6 +48,7 @@ function datosSinIne(r) {
     nombre: r.nombre,
     telefono: r.telefono,
     capitalMaximoCentavos: aCentavos(r.capitalMaximo),
+    topeDeudaCentavos: r.topeDeuda === null ? null : aCentavos(r.topeDeuda), // null: el general
     placas: r.placas,
     licenciaVence: presentarFecha(r.licenciaVence),
     seguroVence: presentarFecha(r.seguroVence),

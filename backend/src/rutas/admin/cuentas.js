@@ -35,7 +35,7 @@ function registrarCuentas(router, prisma, { ahora }) {
       select: { id: true, nombre: true, estado: true, capitalMaximo: true, ...CAMPOS_BANCARIOS },
     });
     if (!repartidor) throw new ErrorEntrada("Repartidor no encontrado", 404);
-    const { cuenta, entregas, pagos, bonos, cancelaciones, corte } = await leerCuenta(prisma, id, ahora());
+    const { cuenta, entregas, pagos, bonos, cancelaciones, reembolsos, corte } = await leerCuenta(prisma, id, ahora());
     const { capitalMaximo, nombre, estado } = repartidor;
     res.json({
       ok: true,
@@ -45,6 +45,7 @@ function registrarCuentas(router, prisma, { ahora }) {
       pagos,
       bonos,
       cancelaciones,
+      reembolsos,
       corte,
     });
   });

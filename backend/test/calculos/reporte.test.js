@@ -58,6 +58,8 @@ test("reporte del ejemplo de $300 a 2 km: utilidad de $33", () => {
     comisionesProcesadorCentavos: 0,
     perdidasCancelacionCentavos: 0,
     bonosCentavos: 0,
+    compensacionesCentavos: 0,
+    reembolsosCentavos: 0,
     utilidadCentavos: 3300,
   });
 });

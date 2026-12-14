@@ -723,7 +723,7 @@ test('pantallas del administrador en el navegador', (t) =>
 
         await clic('Pedidos')
         await nav.fijarValor('#dia-admin', semanaPasada)
-        await nav.esperarTexto(/Tarjeta: pagado[\s\S]*Falta devolverle el pago al cliente/)
+        await nav.esperarTexto(/Tarjeta: pagado[\s\S]*Falta devolverle el pago a la tarjeta del cliente/)
         await captura('reembolso-pendiente')
         assert.deepEqual(nav.errores, [])
       })

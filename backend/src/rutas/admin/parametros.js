@@ -1,13 +1,12 @@
 // Reglas de los pedidos de la app que cambia el administrador. Con historial, como las tarifas: un cambio cierra los
-// parámetros vigentes y crea otros. La meta semanal aplica desde el lunes siguiente, y los referidos, a quien se dé de alta después (src/bonos.js).
+// parámetros vigentes y crea otros. La meta semanal y los impuestos aplican desde el lunes siguiente, y los referidos, a quien se dé de alta después (src/bonos.js).
 // Los porcentajes y el pago mínimo no se editan aquí.
 
 const { ErrorEntrada } = require("../../entrada");
 const { ErrorConfiguracion } = require("../../configuracion");
-const { aCentavos, aPesos } = require("../../calculos/dinero");
-const { auditar, bloquearRecurso, leerCambios } = require("./comun");
+const { aCentavos, aPesos, porcentajeABasePuntos } = require("../../calculos/dinero");
+const { MAX_TOPE_CENTAVOS, auditar, bloquearRecurso, leerCambios, leerPorcentaje } = require("./comun");
 
-const MAX_TOPE_CENTAVOS = 1_000_000; // $10,000
 const MAX_BONO_CENTAVOS = 200_000; // $2,000
 const MAX_CUOTA_CENTAVOS = 5_000; // $50. También para la prioridad
 
@@ -21,7 +20,29 @@ const bono = (campo, mensaje) => (v) => {
   return { [campo]: aPesos(v) };
 };
 
+const RETENCIONES = ["retencionIsrConRfc", "retencionIvaConRfc", "retencionIsrSinRfc", "retencionIvaSinRfc"];
+const porcentaje = (campo, nombre) => (v) => ({ [campo]: leerPorcentaje(v, nombre) });
+
+/** Juntas no pasan de 100%: no se retiene más de lo que se cobró. */
+function revisarRetenciones(p) {
+  for (const quien of ["ConRfc", "SinRfc"]) {
+    if (porcentajeABasePuntos(p[`retencionIsr${quien}`]) + porcentajeABasePuntos(p[`retencionIva${quien}`]) > 10_000) {
+      throw new ErrorEntrada("Las retenciones de ISR e IVA no pueden sumar más de 100%");
+    }
+  }
+}
+
 const LECTORES = {
+  compensacionPorcentaje: entero("compensacionPorcentaje", 0, 100, "Lo que se le cubre al negocio debe ser de 0 a 100% de los productos"),
+  ivaPorcentaje: porcentaje("ivaPorcentaje", "El IVA"),
+  cobrarIvaComision: (v) => {
+    if (typeof v !== "boolean") throw new ErrorEntrada("cobrarIvaComision debe ser verdadero o falso");
+    return { cobrarIvaComision: v };
+  },
+  retencionIsrConRfc: porcentaje("retencionIsrConRfc", "La retención de ISR con RFC"),
+  retencionIvaConRfc: porcentaje("retencionIvaConRfc", "La retención de IVA con RFC"),
+  retencionIsrSinRfc: porcentaje("retencionIsrSinRfc", "La retención de ISR sin RFC"),
+  retencionIvaSinRfc: porcentaje("retencionIvaSinRfc", "La retención de IVA sin RFC"),
   metaEntregas: entero("metaEntregas", 1, 200, "Las entregas de la meta semanal deben ser de 1 a 200"),
   bonoMetaCentavos: bono("bonoMeta", "El bono de la meta semanal debe ser de $0 a $2,000"),
   referidoEntregas: entero("referidoEntregas", 1, 200, "Las entregas del invitado deben ser de 1 a 200"),
@@ -65,6 +86,9 @@ const presentar = (p) => ({
   referidoEntregas: p.referidoEntregas,
   referidoDias: p.referidoDias,
   bonoReferidoCentavos: aCentavos(p.bonoReferido),
+  compensacionPorcentaje: p.compensacionPorcentaje,
+  cobrarIvaComision: p.cobrarIvaComision,
+  ...Object.fromEntries(["ivaPorcentaje", ...RETENCIONES].map((campo) => [campo, aPesos(porcentajeABasePuntos(p[campo]))])), // "16.00"
 });
 
 async function leerVigentes(cliente) {
@@ -85,6 +109,7 @@ function registrarParametros(router, prisma, { ahora }) {
       const vigentes = await leerVigentes(tx);
       const anterior = presentar(vigentes);
       const { id, ...copia } = vigentes;
+      revisarRetenciones({ ...vigentes, ...cambios });
       const nuevo = presentar({ ...vigentes, ...cambios });
       if (Object.keys(nuevo).every((k) => nuevo[k] === anterior[k])) return anterior;
 

@@ -19,7 +19,7 @@ export default function ResolverCancelacion({ pedido, resolver }) {
   if (!abierto) {
     return (
       <>
-        <Aviso>{recoge ? 'El negocio dice que nadie pasó por el pedido.' : 'Se canceló con los productos ya recogidos.'} Decide quién los absorbe. El cliente espera saber qué pasa con su pago.</Aviso>
+        <Aviso>{recoge ? 'El negocio dice que nadie pasó por el pedido.' : 'Se canceló con los productos ya recogidos.'} Decide quién los absorbe. {recoge ? 'El cliente y el negocio esperan' : 'El cliente espera'} saber qué pasa con su pago.</Aviso>
         <Boton onClick={() => setAbierto(true)}>Resolver</Boton>
       </>
     )
@@ -48,7 +48,6 @@ export default function ResolverCancelacion({ pedido, resolver }) {
       {opcion && (
         <Aviso role="status">{consecuencias(opcion, recoge).join(' ')} Después no se puede cambiar.</Aviso>
       )}
-      {recoge && causa === 'SIN_RESPONSABLE' && <p className="nota">Si fue culpa del negocio, por ejemplo si cerró antes, regístrale después un reclamo para descontárselo.</p>}
       <Campo id={`motivo-${pedido.id}`} etiqueta="Qué pasó">
         <textarea id={`motivo-${pedido.id}`} ref={motivo} rows={2} maxLength={300} disabled={ocupado} placeholder="Hablé con los dos: el cliente no contestó." />
       </Campo>

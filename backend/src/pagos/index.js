@@ -6,13 +6,11 @@ const { aCentavos, aPesos } = require("../calculos/dinero");
 const { montosPedido } = require("../calculos/montosPedido");
 const { cargoDe, desistio } = require("../desistir");
 const { crearDeudas } = require("./deudas");
+const { ESTADOS_SIN_COBRO, pagoRetenido } = require("./estados");
 const { crearMercadoPago } = require("./mercadoPago");
+const { crearReembolsos } = require("./reembolsos");
 const { crearSimulado } = require("./simulado");
 
-/** Un pedido en estos estados no se cobra: si se pagó con tarjeta, se devuelve. */
-const ESTADOS_SIN_COBRO = ["CANCELADO", "RECHAZADO"];
-/** Salvo si se canceló ya recogido y falta resolverlo, o si fue por causa del cliente (calculos/cancelacion.js). */
-const pagoRetenido = (pedido) => pedido.porResolver || pedido.causaCancelacion === "CLIENTE";
 /** @param pago el aprobado del pedido. Si el cliente desistió solo se le devuelve una parte, una vez. */
 const debeReembolsarse = (pedido, pago) => ESTADOS_SIN_COBRO.includes(pedido.estado) && !pagoRetenido(pedido) && !(desistio(pedido) && pago.montoDevuelto !== null);
 
@@ -35,16 +33,16 @@ function crearPagos(config, prisma, { procesador = null, alAprobar = () => {}, r
     }
   }
 
-  /** Devuelve una parte. Primero ve cuánto se ha devuelto: si se perdió la respuesta anterior, no la repite. */
-  async function devolverParte(idPago, centavos) {
+  /** Deja devuelto ese total acumulado. Primero ve cuánto va: si se perdió la respuesta anterior, no la repite. */
+  async function devolverHasta(idPago, centavos) {
     const { devueltoCentavos } = await p.consultarPago(idPago);
-    if (devueltoCentavos < centavos) await p.reembolsar(idPago, centavos - devueltoCentavos);
+    if (devueltoCentavos < centavos) await p.reembolsar(idPago, centavos - devueltoCentavos, centavos);
   }
 
   /** El cliente canceló con cargo: el pago sigue APROBADO y se anota lo que se le devolvió. */
   async function devolverDesistido({ id, idPago, pedido }) {
-    const { devolucionCentavos } = cargoDe(pedido);
-    await devolverParte(idPago, devolucionCentavos);
+    const { aTarjetaCentavos: devolucionCentavos } = cargoDe(pedido); // lo demás regresó a su saldo
+    await devolverHasta(idPago, devolucionCentavos);
     const { count } = await prisma.pago.updateMany({ where: { id, montoDevuelto: null }, data: { montoDevuelto: aPesos(devolucionCentavos) } });
     if (count === 0) return; // Otro intento a la vez ya lo guardó
     await prisma.auditoria.create({
@@ -53,13 +51,17 @@ function crearPagos(config, prisma, { procesador = null, alAprobar = () => {}, r
   }
 
   const deudas = crearDeudas(prisma, p, { registrarError });
-  const totalDe = (pedido) => montosPedido(pedido).totalClienteCentavos;
+  const reembolsos = crearReembolsos(prisma, { devolverHasta, registrarError });
+  /** Lo que se cobra a la tarjeta: sin lo que el cliente pagó con su saldo. */
+  const totalDe = (pedido) => montosPedido(pedido).porPagarCentavos;
 
   return {
     modo: config.modo,
     procesador: p,
     /** Ficha para que un repartidor pague en tienda lo que debe (deudas.js). */
     crearFicha: deudas.crearFicha,
+    /** Devuelve a la tarjeta lo que falte de los reembolsos por reporte de un pedido (reembolsos.js). */
+    devolverReembolsos: reembolsos.devolver,
 
     /** Crea el cobro del pedido recién guardado. @returns la URL donde el cliente paga */
     async iniciar(pedido, ahora = new Date()) {
@@ -162,6 +164,7 @@ function crearPagos(config, prisma, { procesador = null, alAprobar = () => {}, r
         orderBy: { id: "asc" },
       });
       for (const pago of pendientes) if (debeReembolsarse(pago.pedido, pago)) await this.reembolsarPedido(pago.pedidoId);
+      await reembolsos.reintentar();
     },
   };
 }

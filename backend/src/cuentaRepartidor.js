@@ -19,6 +19,9 @@ function corteVigente(instante) {
 
 const presentarCorte = ({ desde, hasta, plazo }) => ({ desde: fechaISO(desde), hasta: fechaISO(hasta), plazoPago: fechaISO(plazo) });
 
+/** Lo que se le devolvió a un cliente y le toca pagar a él. */
+const presentarReembolso = (r) => ({ pedidoId: r.pedidoId, dia: fechaISO(r.dia), montoCentavos: aCentavos(r.monto) });
+
 const presentarPago = (p) => ({ id: p.id, fecha: p.fecha.toISOString(), montoCentavos: aCentavos(p.monto), comprobante: p.comprobante });
 
 /** Lo que movió en su cuenta un pedido con tarjeta que canceló después de recogerlo, o que el cliente canceló cuando ya lo había tomado. */
@@ -52,7 +55,7 @@ function paraCuenta(p) {
 
 /**
  * @param instante para saber cuál es el último corte cerrado
- * @returns {{ cuenta: object, entregas: object[], pagos: object[], bonos: object[], cancelaciones: object[], corte: object }}
+ * @returns {{ cuenta: object, entregas: object[], pagos: object[], bonos: object[], cancelaciones: object[], reembolsos: object[], corte: object }}
  *   cuenta.porPagarCentavos: lo que Pedimo le debe del último corte y no le ha pagado
  */
 async function leerCuenta(cliente, repartidorId, instante) {
@@ -67,22 +70,28 @@ async function leerCuenta(cliente, repartidorId, instante) {
   const entregas = await cliente.entregaEfectivo.findMany({ where: { repartidorId }, orderBy: { id: "desc" } });
   const pagos = await cliente.pagoRepartidor.findMany({ where: { repartidorId }, orderBy: { id: "desc" } });
   const bonos = await cliente.bonoRepartidor.findMany({ where: { repartidorId }, select: CAMPOS_BONO, orderBy: { id: "desc" } });
+  const reembolsos = await cliente.reembolso.findMany({
+    where: { responsable: "REPARTIDOR", pedido: { repartidorId } }, select: { pedidoId: true, monto: true, dia: true }, orderBy: { id: "desc" },
+  });
   const corte = corteVigente(instante);
-  const calcular = (lista, susBonos) =>
+  const calcular = (lista, susBonos, susReembolsos) =>
     calcularCuentaRepartidor({
       pedidos: lista.map(paraCuenta),
       entregasCentavos: entregas.map((e) => aCentavos(e.montoEntregado)),
       pagosCentavos: pagos.map((p) => aCentavos(p.monto)),
       bonosCentavos: susBonos.map((b) => aCentavos(b.monto)),
+      reembolsosCentavos: susReembolsos.map((r) => aCentavos(r.monto)),
     });
-  const cuenta = calcular(pedidos, bonos);
-  const alCorte = calcular(pedidos.filter((p) => p.dia <= corte.hasta), bonos.filter((b) => b.dia <= corte.hasta));
+  const cuenta = calcular(pedidos, bonos, reembolsos);
+  const hastaElCorte = ({ dia }) => dia <= corte.hasta;
+  const alCorte = calcular(pedidos.filter(hastaElCorte), bonos.filter(hastaElCorte), reembolsos.filter(hastaElCorte));
   return {
     cuenta: { ...cuenta, porPagarCentavos: porPagarEnCorte(alCorte.pendienteCentavos, cuenta.pendienteCentavos) },
     entregas,
     pagos: pagos.slice(0, MAX_MOVIMIENTOS).map(presentarPago),
     bonos: bonos.slice(0, MAX_MOVIMIENTOS).map(presentarBono),
     cancelaciones: pedidos.filter((p) => p.porResolver || p.causaCancelacion !== null).slice(0, MAX_MOVIMIENTOS).map(presentarCancelacion),
+    reembolsos: reembolsos.slice(0, MAX_MOVIMIENTOS).map(presentarReembolso),
     corte: presentarCorte(corte),
   };
 }

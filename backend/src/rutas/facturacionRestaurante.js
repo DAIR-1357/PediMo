@@ -54,7 +54,7 @@ function registrarFacturacion(router, prisma, { ahora }) {
       const datos = await tx.datosFiscales.findUnique({ where: { restauranteId }, select: SELECCION_DATOS });
       if (!datos) throw new ErrorEntrada("Primero guarda tus datos fiscales", 409);
       const creada = await tx.factura.create({
-        data: { id: crypto.randomUUID(), restauranteId, corteId: corte.id, monto: aPesos(montoCentavos), ...datos, solicitadaEn: ahora() },
+        data: { id: crypto.randomUUID(), restauranteId, corteId: corte.id, monto: aPesos(montoCentavos), iva: corte.iva, ...datos, solicitadaEn: ahora() },
         select: CAMPOS_FACTURA,
       });
       await auditar(tx, { entidad: "Factura", entidadId: creada.id, accion: "SOLICITADA", valorNuevo: { corteId: corte.id, montoCentavos }, usuario: req.usuario });

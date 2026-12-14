@@ -40,6 +40,7 @@ function Factura({ factura: f, subir }) {
       <h3>{f.restaurante.nombre}</h3>
       <Datos filas={[
         ['Corte', `Del ${formatoDia(f.semana)} al ${formatoDia(f.semanaFin)}`], ['Comisión cobrada', formatoPesos(f.montoCentavos)],
+        ['IVA cobrado', f.ivaCentavos > 0 && formatoPesos(f.ivaCentavos)],
         ['RFC', f.rfc], ['Nombre o razón social', f.razonSocial], ['Régimen fiscal', `${f.regimen} ${f.regimenNombre}`], ['Código postal', f.codigoPostal],
         ['Pedida', formatoFechaHora(f.solicitadaEn)], ['Enviada', lista && formatoFechaHora(f.listaEn)],
       ]} />

@@ -107,6 +107,10 @@ test('consecuencias: solo dice lo que aplica a cada causa', () => {
     'El repartidor no cobra el envío.',
     'Pedimo absorbe $270.00.',
   ])
+  assert.deepEqual(consecuencias({ ...opcion, pagoNegocioCentavos: 0, perdidaPedimoCentavos: 0 }, true), [
+    'Se le devuelven $330.00 al cliente.',
+    'El negocio no cobra el pedido ni paga comisión.',
+  ])
   assert.equal(consecuencias(opcion, true).some((c) => c.includes('repartidor')), false, 'al recoger en el local no hubo repartidor')
 })
 

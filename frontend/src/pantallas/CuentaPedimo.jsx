@@ -44,7 +44,7 @@ export default function CuentaPedimo({ acciones, sinConexion, version }) {
     if (sinConexion) return <p className="nota">Para ver tu saldo necesitas señal.</p>
     return error ? <Aviso tipo="error" role="alert">{error}</Aviso> : <p className="nota">Cargando…</p>
   }
-  const { pendienteCentavos: saldo, porPagarCentavos, limite, corte, pagos, cancelaciones, bonos = [] } = cuenta
+  const { pendienteCentavos: saldo, porPagarCentavos, limite, corte, pagos, cancelaciones, bonos = [], reembolsos = [] } = cuenta
   return (
     <>
     <section className="tarjeta" aria-label="Tu cuenta con Pedimo">
@@ -68,6 +68,20 @@ export default function CuentaPedimo({ acciones, sinConexion, version }) {
               </li>
             ))}
           </ul>
+        </>
+      )}
+      {reembolsos.length > 0 && (
+        <>
+          <h3>Devuelto a clientes por tu cuenta</h3>
+          <ul className="lista">
+            {reembolsos.map((r, i) => (
+              <li key={i} className="fila">
+                <span>Pedido {r.pedidoId}<span className="nota nota-producto">{formatoDia(r.dia)}</span></span>
+                <strong>{formatoPesos(r.montoCentavos)}</strong>
+              </li>
+            ))}
+          </ul>
+          <p className="nota">Si no estás de acuerdo, escríbenos en Soporte.</p>
         </>
       )}
       {bonos.length > 0 && (

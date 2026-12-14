@@ -7,16 +7,12 @@ const { CUENTA_REPARTIDOR } = require("./avisos/destinos");
 const { avisarCuenta } = require("./avisos/avisarCuenta");
 const { bonoPorEntregas } = require("./calculos/bonos");
 const { aCentavos, aPesos } = require("./calculos/dinero");
-const { filtroVigencia } = require("./configuracion");
+const { inicioDelDia, leerVigentes } = require("./configuracion");
 const { DIAS_PLAZO, diaMexico, lunesDe, sumarDias } = require("./semana");
 
 const HORA_MS = 60 * 60_000;
 const MAX_DIAS_REFERIDO = 90; // el mayor plazo que acepta rutas/admin/parametros.js
 
-/** Primer instante de un día en hora de México, que no cambia de horario. */
-const inicioDelDia = (dia) => new Date(dia.getTime() + 6 * HORA_MS);
-
-const leerVigentes = (cliente, instante) => cliente.parametros.findFirst({ where: filtroVigencia(instante), orderBy: { vigenteDesde: "desc" } });
 
 /** @returns { entregas, bonoCentavos } de esa semana, o null si estaba apagada */
 async function leerMeta(cliente, lunes) {

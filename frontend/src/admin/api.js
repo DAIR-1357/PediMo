@@ -110,7 +110,8 @@ export function crearApiAdmin(token, { alPerderAcceso = () => {}, fetch = (...ar
     obtenerChat: async (pedidoId) => (await pedir('GET', `/pedidos/${pedidoId}/chat`)).mensajes,
     /** @returns { resumen: { promedio, cantidad } | null, recientes } */
     obtenerCalificaciones: (tipo, id) => pedir('GET', `/${tipo}/${id}/calificaciones`),
-    resolverReporteSoporte: (id, respuesta) => pedir('POST', `/soporte/${id}/resolver`, { respuesta }),
+    /** @param reembolso { montoCentavos, responsable } o null */
+    resolverReporteSoporte: (id, respuesta, reembolso = null) => pedir('POST', `/soporte/${id}/resolver`, { respuesta, ...(reembolso && { reembolso }) }),
 
     obtenerReporte: (desde, hasta) => pedir('GET', `/reportes?${new URLSearchParams({ desde, hasta })}`),
 

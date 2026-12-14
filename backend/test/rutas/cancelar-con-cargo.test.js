@@ -125,7 +125,7 @@ describe("cancelar con cargo en pedimo_test", () => {
     const { pedido } = r.datos;
     assert.deepEqual(
       [pedido.estado, pedido.devolucion, pedido.cargo, pedido.cancelacionConCargo],
-      ["CANCELADO", "PARTE_DEVUELTA", { cargoCentavos: 15500, devolucionCentavos: 19000 }, null]
+      ["CANCELADO", "PARTE_DEVUELTA", { cargoCentavos: 15500, devolucionCentavos: 19000, aSaldoCentavos: 0 }, null]
     );
     const pago = await leerPago(id);
     assert.deepEqual([pago.estado, pago.montoDevuelto.toFixed(2), await devuelto(id)], ["APROBADO", "190.00", 19000]);
@@ -220,7 +220,7 @@ describe("cancelar con cargo en pedimo_test", () => {
       simulado.reembolsar = async () => { throw new Error("sin red"); };
       assert.equal((await cancelar(id, 15500)).datos.pedido.devolucion, "PARTE_EN_PROCESO");
       const { pedidos } = (await admin("GET", "/pedidos/pendientes")).datos;
-      assert.deepEqual(pedidos.map((p) => [p.id, p.reembolsoPendiente, p.cargo]), [[id, true, { cargoCentavos: 15500, devolucionCentavos: 19000 }]]);
+      assert.deepEqual(pedidos.map((p) => [p.id, p.reembolsoPendiente, p.cargo]), [[id, true, { cargoCentavos: 15500, devolucionCentavos: 19000, aSaldoCentavos: 0 }]]);
       // Mercado Pago sí lo devolvió, pero la respuesta no llegó.
       simulado.reembolsar = async (...datos) => { await original(...datos); throw new Error("se cortó"); };
       await pagos.reintentarReembolsos();

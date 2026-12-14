@@ -8,6 +8,8 @@ import MontoProductos from '../../componentes/MontoProductos.jsx'
 import Opciones from '../../componentes/Opciones.jsx'
 import Precio from '../../componentes/Precio.jsx'
 import PuntoMapa from '../../componentes/PuntoMapa.jsx'
+import Renglones from '../../componentes/Renglones.jsx'
+import TotalConSaldo from '../../componentes/TotalConSaldo.jsx'
 import { esRecoger } from '../../etapas.js'
 import { formatoFechaHora, formatoHora, formatoPesos } from '../../formato.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
@@ -42,9 +44,16 @@ const DEVOLUCION = {
   NO_APLICA: 'El repartidor fue a entregarlo y nadie lo recibió, así que tu pago no se devuelve. Si no estás de acuerdo, escríbenos a soporte.',
 }
 
+/** Cancelado o rechazado sin cargo: el saldo que usó vuelve a su cuenta. Si el pago no se devuelve, el saldo tampoco. */
+const regresoSuSaldo = (p) =>
+  p.saldoUsadoCentavos > 0 && SIN_ENTREGAR.includes(p.estado) && p.cargo === null && !['EN_REVISION', 'NO_APLICA'].includes(p.devolucion)
+
 /** Por qué cuesta cancelar. Solo si el negocio ya lo aceptó y se pagó con tarjeta. */
 const textoCargo = ({ estado, cancelacionConCargo, sinConfirmar }) =>
   `El negocio ya aceptó tu pedido. Cancelarlo cuesta ${formatoPesos(cancelacionConCargo.cargoCentavos)}: una parte de los productos${estado === 'ASIGNADO' && !sinConfirmar ? ', el envío, porque el repartidor ya va en camino,' : ''} y la cuota de servicio.`
+
+/** A dónde vuelve su dinero al cancelar. */
+const destinoDevolucion = ({ saldoUsadoCentavos = 0 }) => (saldoUsadoCentavos > 0 ? 'a tu tarjeta y, lo que pagaste con saldo, a tu saldo' : 'a tu tarjeta')
 
 function Pago({ api, pedidoId, recargar }) {
   const { ocupado, error, ejecutar } = useAccion()
@@ -131,8 +140,12 @@ function Resumen({ pedido: p }) {
           </>
         )}
         <CargosApp {...p} />
-        <dt className="monto-principal">{conTarjeta || terminado ? 'Total' : 'Pagas al recibir'}</dt>
-        <dd className="monto-principal">{formatoPesos(p.totalCentavos)}</dd>
+        <TotalConSaldo
+          totalCentavos={p.totalCentavos}
+          saldoUsadoCentavos={p.saldoUsadoCentavos}
+          etiqueta={conTarjeta || terminado ? 'Total' : 'Pagas al recibir'}
+          porPagar={conTarjeta ? 'Con tarjeta' : terminado ? 'En efectivo' : 'Pagas al recibir'}
+        />
       </dl>
       {conTarjeta && !terminado && p.estado !== 'PAGO_PENDIENTE' && <p className="nota">Pagado con tarjeta: no pagues nada al recibir.</p>}
       {p.cargo && (
@@ -141,8 +154,10 @@ function Resumen({ pedido: p }) {
           <dd>{formatoPesos(p.cargo.cargoCentavos)}</dd>
           <dt>Se te devuelve</dt>
           <dd>{formatoPesos(p.cargo.devolucionCentavos)}</dd>
+          <Renglones filas={[['De eso, regresó a tu saldo', p.cargo.aSaldoCentavos]]} />
         </dl>
       )}
+      {regresoSuSaldo(p) && <p>Los {formatoPesos(p.saldoUsadoCentavos)} que usaste de tu saldo regresaron a tu cuenta.</p>}
       {DEVOLUCION[p.devolucion] && <p>{recoge && p.devolucion === 'NO_APLICA' ? NO_RECOGIDO : DEVOLUCION[p.devolucion]}</p>}
     </section>
   )
@@ -205,7 +220,7 @@ export default function PedidoDetalle({ api, pedidoId, token, carrito, alRearmar
           {p.cancelable && (
             <Confirmacion
               textoAbrir="Cancelar pedido"
-              pregunta={p.metodoPago === 'TARJETA' && p.estado !== 'PAGO_PENDIENTE' ? 'Se devolverá el pago a tu tarjeta.' : 'El negocio ya no lo preparará.'}
+              pregunta={p.metodoPago === 'TARJETA' && p.estado !== 'PAGO_PENDIENTE' ? `Se devolverá el pago ${destinoDevolucion(p)}.` : 'El negocio ya no lo preparará.'}
               textoConfirmar="Confirmar cancelación"
               alConfirmar={() => cancelar()}
             />
@@ -215,7 +230,7 @@ export default function PedidoDetalle({ api, pedidoId, token, carrito, alRearmar
             <Confirmacion
               key={p.cancelacionConCargo.cargoCentavos}
               textoAbrir="Cancelar con cargo"
-              pregunta={`${textoCargo(p)} Se te devuelven ${formatoPesos(p.cancelacionConCargo.devolucionCentavos)} a tu tarjeta.`}
+              pregunta={`${textoCargo(p)} Se te devuelven ${formatoPesos(p.cancelacionConCargo.devolucionCentavos)}${p.saldoUsadoCentavos > 0 ? ': primero a tu tarjeta y lo demás a tu saldo' : ' a tu tarjeta'}.`}
               textoConfirmar={`Cancelar y pagar ${formatoPesos(p.cancelacionConCargo.cargoCentavos)}`}
               alConfirmar={() => cancelar(p.cancelacionConCargo.cargoCentavos)}
             />

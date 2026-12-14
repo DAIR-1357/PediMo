@@ -50,7 +50,7 @@ function crearRutasAdmin(prisma, { ahora, tiempoReal, pagos = null, enviarAviso 
   registrarDepositosAdmin(router, prisma, { ahora, enviarAviso, avisarCuenta });
   registrarSeguroAdmin(router, prisma, { ahora });
   registrarReportes(router, prisma);
-  registrarSoporteAdmin(router, prisma, { ahora, enviarAviso, avisarCuenta });
+  registrarSoporteAdmin(router, prisma, { ahora, enviarAviso, avisarCuenta, pagos });
   registrarCalificacionesAdmin(router, prisma);
 
   // Errores de entrada con mensaje en español. El resto lo maneja la app (500 sin detalles).

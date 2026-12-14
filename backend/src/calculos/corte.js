@@ -56,27 +56,35 @@ function resumirPedidos(pedidos) {
 }
 
 /**
- * Neto del corte = comisión − descuentos − comida pagada con tarjeta.
+ * Neto del corte = lo que debe el negocio (comisión, su IVA, cargos por reembolsos y retenciones) − lo que tiene a favor
+ * (reclamos, saldo anterior, compensaciones y comida pagada con tarjeta).
  * - Positivo: el negocio paga (aPagarCentavos).
- * - Negativo: Pedimo le debe. Le paga hasta la comida cobrada con tarjeta (pagoAlNegocioCentavos), porque ese dinero
- *   lo tiene Pedimo. Lo que sobre viene de reclamos o saldo anterior y pasa al siguiente corte (saldoAFavorCentavos).
+ * - Negativo: Pedimo le debe. Le paga hasta el dinero suyo que tiene: la comida cobrada con tarjeta, sin las retenciones, y
+ *   las compensaciones (pagoAlNegocioCentavos). Lo que sobre viene de reclamos o saldo anterior y pasa al siguiente corte (saldoAFavorCentavos).
  * Nunca hay montos negativos.
- * @param descuentosCentavos reclamos aprobados más saldo anterior
- * @param comidaTarjetaCentavos comida de los pedidos entregados pagados con tarjeta
+ * @param montos.descuentosCentavos reclamos aprobados. Le abonan al negocio
+ * @param montos.comidaTarjetaCentavos comida de los pedidos entregados pagados con tarjeta
+ * @param montos.compensacionesCentavos pedidos que nadie tomó y que Pedimo le cubre en parte
+ * @param montos.cargosCentavos reembolsos a clientes que le tocan
+ * @returns los mismos montos y { aPagarCentavos, pagoAlNegocioCentavos, saldoAFavorCentavos }
  */
-function aplicarDescuentos(comisionCentavos, descuentosCentavos, comidaTarjetaCentavos = 0) {
-  validarCentavos(comisionCentavos, "La comisión");
-  validarCentavos(descuentosCentavos, "Los descuentos");
-  validarCentavos(comidaTarjetaCentavos, "La comida pagada con tarjeta");
-  const neto = comisionCentavos - descuentosCentavos - comidaTarjetaCentavos;
+function calcularNeto({
+  comisionCentavos, descuentosCentavos = 0, saldoAnteriorCentavos = 0, comidaTarjetaCentavos = 0, compensacionesCentavos = 0, cargosCentavos = 0,
+  ivaCentavos = 0, retencionIsrCentavos = 0, retencionIvaCentavos = 0,
+}) {
+  const montos = {
+    comisionCentavos, descuentosCentavos, saldoAnteriorCentavos, comidaTarjetaCentavos, compensacionesCentavos, cargosCentavos,
+    ivaCentavos, retencionIsrCentavos, retencionIvaCentavos,
+  };
+  for (const [nombre, valor] of Object.entries(montos)) validarCentavos(valor, nombre);
+  const retenciones = retencionIsrCentavos + retencionIvaCentavos;
+  const neto = comisionCentavos + ivaCentavos + cargosCentavos + retenciones - descuentosCentavos - saldoAnteriorCentavos - compensacionesCentavos - comidaTarjetaCentavos;
   const aFavor = Math.max(-neto, 0);
-  const pagoAlNegocioCentavos = Math.min(aFavor, comidaTarjetaCentavos);
+  const pagoAlNegocioCentavos = Math.min(aFavor, Math.max(0, comidaTarjetaCentavos + compensacionesCentavos - retenciones));
   return {
-    comisionCentavos,
-    descuentosCentavos,
+    ...montos,
     aPagarCentavos: Math.max(neto, 0),
     saldoAFavorCentavos: aFavor - pagoAlNegocioCentavos,
-    comidaTarjetaCentavos,
     pagoAlNegocioCentavos,
   };
 }
@@ -101,7 +109,10 @@ function calcularCorte({ pedidos, descuentosCentavos = [] }) {
     validarCentavos(d, "Cada descuento");
     return sumar(total, d);
   }, 0);
-  return { ...resumen, ...aplicarDescuentos(resumen.entregados.comisionCentavos, descuentos, sumarComidaTarjeta(pedidos)) };
+  return {
+    ...resumen,
+    ...calcularNeto({ comisionCentavos: resumen.entregados.comisionCentavos, descuentosCentavos: descuentos, comidaTarjetaCentavos: sumarComidaTarjeta(pedidos) }),
+  };
 }
 
-module.exports = { resumirPedidos, aplicarDescuentos, sumarComidaTarjeta, calcularCorte };
+module.exports = { resumirPedidos, calcularNeto, sumarComidaTarjeta, calcularCorte };

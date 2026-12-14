@@ -8,10 +8,12 @@
 //   PENDIENTE que ningún repartidor toma (los que el cliente recoge en el negocio no cuentan):
 //     A los MINUTOS_AVISO_REPARTIDOR se avisa, una sola vez, a repartidores, negocio y cliente.
 //     Si un repartidor lo toma y lo suelta, los plazos empiezan otra vez.
-//     Si es de la app, a los Parametros.minutosSinRepartidor: CANCELADO (y reembolso). Nadie cobra nada.
+//     Si es de la app, a los Parametros.minutosSinRepartidor: CANCELADO (y reembolso). El cliente no paga nada y el repartidor no cobra.
+//       Pedimo le abona al negocio Parametros.compensacionPorcentaje de los productos en su corte; en 0, nada.
 //     El que registró el negocio no se cancela solo: el negocio trata directo con su cliente y puede cancelarlo.
 
 const { abonarBonos } = require("./bonos");
+const { aCentavos, aPesos, aplicarPorcentaje } = require("./calculos/dinero");
 const { cargarParametros } = require("./configuracion");
 const { inicioDeRespuesta } = require("./horario");
 const { APARTADO, limiteParaOfrecer } = require("./programados");
@@ -103,19 +105,20 @@ const ofrecidoAntesDe = (limite) => ({ OR: [{ programadoPara: null }, { ofrecido
 /** Si un repartidor lo soltó, los plazos cuentan desde ese momento. */
 const soltadoAntesDe = (limite) => ({ OR: [{ soltadoEn: null }, { soltadoEn: { lte: limite } }] });
 
-async function cancelarSinRepartidor(prisma, ahora, { minutosSinRepartidor }, pagos) {
+async function cancelarSinRepartidor(prisma, ahora, { minutosSinRepartidor, compensacionPorcentaje }, pagos) {
   const limite = hace(ahora, minutosSinRepartidor);
   const vencidos = await prisma.pedido.findMany({
     where: { ...SIN_TOMAR, origen: "APP", aceptadoEn: { lte: limite }, AND: [soltadoAntesDe(limite), ofrecidoAntesDe(limite)] },
-    select: { id: true },
+    select: { id: true, montoComida: true },
     orderBy: { id: "asc" },
   });
   const sinTomar = [];
-  for (const { id } of vencidos) {
+  for (const { id, montoComida } of vencidos) {
+    const compensacionCentavos = aplicarPorcentaje(aCentavos(montoComida), compensacionPorcentaje * 100);
     const pedido = await prisma.$transaction(async (tx) => {
-      const { count } = await tx.pedido.updateMany({ where: { id, ...SIN_TOMAR }, data: { estado: "CANCELADO", motivoCancelacion: MOTIVO_SIN_REPARTIDOR } });
+      const { count } = await tx.pedido.updateMany({ where: { id, ...SIN_TOMAR }, data: { estado: "CANCELADO", motivoCancelacion: MOTIVO_SIN_REPARTIDOR, compensacion: aPesos(compensacionCentavos) } });
       if (count === 0) return null;
-      await auditar(tx, { entidad: "Pedido", entidadId: id, accion: "CANCELADO", valorNuevo: { motivo: MOTIVO_SIN_REPARTIDOR }, usuario: "sistema" });
+      await auditar(tx, { entidad: "Pedido", entidadId: id, accion: "CANCELADO", valorNuevo: { motivo: MOTIVO_SIN_REPARTIDOR, compensacionCentavos }, usuario: "sistema" });
       return tx.pedido.findUnique({ where: { id }, include: INCLUIR_NOMBRE });
     });
     if (!pedido) continue;
@@ -172,6 +175,8 @@ async function vencerPedidos(prisma, ahora, { pagos = null, reparto = crearRepar
   return { rechazados, cerrados, cancelados, sinTomar, ofrecidos, porAvisar };
 }
 
+const textoCompensacion = ({ compensacion }) => (aCentavos(compensacion) > 0 ? `. Te abonamos $${aPesos(aCentavos(compensacion))} en tu corte` : "");
+
 /** Avisos de lo que hizo vencerPedidos. Los textos salen en la pantalla bloqueada: sin datos personales. */
 async function avisarVencidos(prisma, { rechazados, cerrados, cancelados, sinTomar, ofrecidos, porAvisar }, { ahora, tiempoReal = null, enviarAviso = null, reparto = crearReparto(prisma, { tiempoReal, enviarAviso }) }) {
   for (const p of [...rechazados, ...cancelados, ...porAvisar]) tiempoReal?.avisarPedido(p);
@@ -187,7 +192,7 @@ async function avisarVencidos(prisma, { rechazados, cerrados, cancelados, sinTom
     ),
     ...sinTomar.flatMap((p) => [
       avisarCliente(prisma, enviarAviso, p, "CANCELADO", { ahora }),
-      cuenta({ restauranteId: p.restauranteId }, pedidoNegocio(p.id), `Se canceló el pedido ${p.id}`, `${MOTIVO_SIN_REPARTIDOR}. Ya no lo prepares`),
+      cuenta({ restauranteId: p.restauranteId }, pedidoNegocio(p.id), `Se canceló el pedido ${p.id}`, `${MOTIVO_SIN_REPARTIDOR}. Ya no lo prepares${textoCompensacion(p)}`),
     ]),
     ...ofrecidos.map((p) => reparto.ofrecer({ pedido: p, negocio: p.restaurante.nombre, ahora })),
     ...porAvisar.flatMap((p) => [

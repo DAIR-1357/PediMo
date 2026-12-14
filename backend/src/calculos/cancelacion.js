@@ -1,21 +1,26 @@
 // Pedido con tarjeta que el repartidor canceló después de recogerlo, o que el cliente no pasó a recoger al negocio.
-// Funciones puras, en centavos enteros. El negocio ya hizo su parte: cobra siempre. El administrador elige la causa, y de ella depende quién lo absorbe:
+// Funciones puras, en centavos enteros. El negocio cobra, salvo que haya sido su falla. El administrador elige la causa, y de ella depende quién lo absorbe:
 //   CLIENTE: no se le devuelve el pago; el repartidor cobra su envío, su propina y su prioridad.
 //   REPARTIDOR: se le devuelve al cliente, y el repartidor cubre lo que Pedimo le paga al negocio.
 //   SIN_RESPONSABLE: se le devuelve al cliente, y lo absorbe Pedimo.
+//   NEGOCIO: solo al recoger en el local. Se le devuelve al cliente, y el negocio no cobra ni paga comisión.
 // Aparte está DESISTIO: el cliente lo canceló ya aceptado y pagó un cargo (calcularCargo, src/desistir.js). Nadie más lo absorbe.
 
 const { aplicarPorcentaje } = require("./dinero");
 const { totalCliente } = require("./montosPedido");
 
 /** Las que elige el administrador. */
-const CAUSAS = Object.freeze(["CLIENTE", "REPARTIDOR", "SIN_RESPONSABLE"]);
+const CAUSAS = Object.freeze(["CLIENTE", "REPARTIDOR", "NEGOCIO", "SIN_RESPONSABLE"]);
 
-/** En los que se recogen en el negocio no hay repartidor. */
-const causasPosibles = ({ tipoEntrega }) => (tipoEntrega === "RECOGER" ? CAUSAS.filter((c) => c !== "REPARTIDOR") : CAUSAS);
+/** Al recoger en el local no hay repartidor. A domicilio el negocio ya lo entregó bien al repartidor: si falló, se le cobra con un reembolso. */
+const causasPosibles = ({ tipoEntrega }) => CAUSAS.filter((c) => c !== (tipoEntrega === "RECOGER" ? "REPARTIDOR" : "NEGOCIO"));
 
-/** El negocio cobra lo entregado y lo que se canceló pagado con tarjeta: ya recogido, sin que el cliente pasara por él, o con cargo al cliente. */
-const negocioCobra = (p) => p.estado === "ENTREGADO" || p.porResolver === true || (p.causaCancelacion ?? null) !== null;
+/**
+ * El negocio cobra lo entregado y lo que se canceló pagado con tarjeta: ya recogido, sin que el cliente pasara por él, o con cargo al cliente.
+ * Si el cliente lo recogía, espera a que se resuelva: pudo ser falla del negocio. La misma regla está en COBRABLES (src/cortes.js).
+ */
+const negocioCobra = (p) =>
+  p.estado === "ENTREGADO" || (p.porResolver === true && p.tipoEntrega !== "RECOGER") || ((p.causaCancelacion ?? null) !== null && p.causaCancelacion !== "NEGOCIO");
 
 /** El repartidor gana su envío, su propina y su prioridad. Si el cliente desistió, los montos ya vienen ajustados (montosCobrados). */
 const repartidorCobra = (p) => p.estado === "ENTREGADO" || p.causaCancelacion === "CLIENTE" || p.causaCancelacion === "DESISTIO";
@@ -42,8 +47,9 @@ function repartirCancelacion({ causa, montoComidaCentavos, comisionCentavos, tar
   validarCentavos(propinaCentavos, "propinaCentavos");
   validarCentavos(cargoPrioridadCentavos, "cargoPrioridadCentavos");
   validarCentavos(descuentoCuponCentavos, "descuentoCuponCentavos");
-  const pagoNegocioCentavos = montoComidaCentavos - comisionCentavos;
-  validarCentavos(pagoNegocioCentavos, "El pago al negocio");
+  const ventaCentavos = montoComidaCentavos - comisionCentavos;
+  validarCentavos(ventaCentavos, "El pago al negocio");
+  const pagoNegocioCentavos = causa === "NEGOCIO" ? 0 : ventaCentavos;
   const porCliente = causa === "CLIENTE";
   return {
     devolucionClienteCentavos: porCliente

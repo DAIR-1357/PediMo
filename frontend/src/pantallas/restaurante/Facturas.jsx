@@ -72,12 +72,15 @@ function DatosFiscales({ datos, regimenes, guardar }) {
   )
 }
 
+const textoMonto = ({ montoCentavos, ivaCentavos = 0 }) =>
+  `Comisión: ${formatoPesos(montoCentavos)}${ivaCentavos > 0 ? `, más ${formatoPesos(ivaCentavos)} de IVA` : ''}`
+
 function PorFacturar({ corte, pedir, conDatos }) {
   const { ocupado, error, ejecutar } = useAccion()
   return (
     <li className="tarjeta">
       <h3>{textoSemana(corte)}</h3>
-      <p>Comisión: {formatoPesos(corte.montoCentavos)}</p>
+      <p>{textoMonto(corte)}</p>
       {error && <Aviso tipo="error" role="alert">{error}</Aviso>}
       <Boton disabled={ocupado || !conDatos} onClick={() => ejecutar(() => pedir(corte.semana))}>{ocupado ? 'Pidiendo…' : 'Pedir factura'}</Boton>
     </li>
@@ -92,7 +95,7 @@ function Factura({ factura: f, descargar }) {
         <h3>{textoSemana(f)}</h3>
         <Estado valor={lista ? 'ENTREGADO' : 'PENDIENTE'}>{lista ? 'Lista' : 'En proceso'}</Estado>
       </div>
-      <p>Comisión: {formatoPesos(f.montoCentavos)}</p>
+      <p>{textoMonto(f)}</p>
       <p className="nota">Pedida el {formatoFechaHora(f.solicitadaEn)}, a nombre de {f.razonSocial}, RFC {f.rfc}</p>
       {lista && (
         <div className="botones">

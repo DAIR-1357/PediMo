@@ -49,6 +49,11 @@ function cortePdf({ negocio, corte, pedidos, emitido }) {
   titulo("Resumen");
   monto(`Ventas (${corte.entregados.pedidos})`, corte.entregados.montoComidaCentavos);
   monto("Comisión de la semana", corte.comisionCentavos);
+  if (corte.ivaCentavos > 0) monto("IVA de la comisión", corte.ivaCentavos);
+  if (corte.cargosCentavos > 0) monto("Reembolsos a clientes", corte.cargosCentavos);
+  if (corte.retencionIsrCentavos > 0) monto("Retención de ISR", corte.retencionIsrCentavos);
+  if (corte.retencionIvaCentavos > 0) monto("Retención de IVA", corte.retencionIvaCentavos);
+  if (corte.compensacionesCentavos > 0) monto("Pedidos sin repartidor que te cubre Pedimo", corte.compensacionesCentavos);
   if (corte.descuentosCentavos > 0) monto("Descuentos por reclamos", corte.descuentosCentavos);
   if (corte.saldoAnteriorCentavos > 0) monto("Saldo a favor del corte anterior", corte.saldoAnteriorCentavos);
   if (corte.comidaTarjetaCentavos > 0) monto("Productos pagados con tarjeta (los cobró Pedimo)", corte.comidaTarjetaCentavos);

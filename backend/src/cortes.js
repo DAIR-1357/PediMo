@@ -1,17 +1,32 @@
 // Qué entra en el corte de cada semana. Lo usan el administrador (para generarlo) y el restaurante (para ver el estimado).
 // Cada pedido entregado y cada reclamo aprobado toca a una sola semana: la suya o, si ya pasó el último corte, la siguiente.
 
-const { resumirPedidos, aplicarDescuentos, sumarComidaTarjeta } = require("./calculos/corte");
+const { resumirPedidos, calcularNeto, sumarComidaTarjeta } = require("./calculos/corte");
 const { aCentavos } = require("./calculos/dinero");
 const { CAMPOS_COBRO, montosCobrados } = require("./desistir");
+const { impuestosDeSemana } = require("./impuestos");
 const { DIAS_PLAZO, sumarDias, lunesDe, lunesDelDia, semanaDeCobro } = require("./semana");
 const { fechaISO } = require("./entrada");
 
 const CAMPOS_PEDIDO = {
-  ...CAMPOS_COBRO, id: true, dia: true, estado: true, metodoPago: true, porResolver: true,
+  ...CAMPOS_COBRO, id: true, dia: true, estado: true, metodoPago: true, tipoEntrega: true, porResolver: true, compensacion: true,
 };
-/** Los mismos que negocioCobra() en calculos/cancelacion.js. */
-const COBRABLES = { OR: [{ estado: "ENTREGADO" }, { porResolver: true }, { causaCancelacion: { not: null } }] };
+/**
+ * Los de negocioCobra() en calculos/cancelacion.js, y los que Pedimo le compensa.
+ * El `not: null` va aparte: sin él, NOT COBRABLES perdería los pedidos sin causa.
+ */
+const COBRABLES = {
+  OR: [
+    { estado: "ENTREGADO" },
+    { porResolver: true, tipoEntrega: { not: "RECOGER" } },
+    { AND: [{ causaCancelacion: { not: null } }, { causaCancelacion: { not: "NEGOCIO" } }] },
+    { compensacion: { gt: 0 } },
+  ],
+};
+/** Reembolsos a clientes que paga el negocio. */
+const CAMPOS_CARGO = { id: true, pedidoId: true, monto: true, creadoEn: true };
+const presentarCargo = (r) => ({ pedidoId: r.pedidoId, montoCentavos: aCentavos(r.monto) });
+const sumarCampo = (filas, campo) => filas.reduce((total, f) => total + aCentavos(f[campo]), 0);
 
 /** Pedido en el formato de calculos/corte.js. */
 function paraResumen(p) {
@@ -22,6 +37,7 @@ function paraResumen(p) {
     montoComidaCentavos,
     comisionCentavos,
     pagadoConTarjeta: p.metodoPago === "TARJETA",
+    tipoEntrega: p.tipoEntrega,
     porResolver: p.porResolver,
     causaCancelacion: p.causaCancelacion,
   };
@@ -29,19 +45,23 @@ function paraResumen(p) {
 
 /** Montos de un corte guardado. Nunca se recalculan con los pedidos. */
 function montosGuardados(corte) {
-  const descuentosCentavos = aCentavos(corte.descuentos);
-  const saldoAnteriorCentavos = aCentavos(corte.saldoAnterior);
-  return {
-    ...aplicarDescuentos(aCentavos(corte.comisionTotal), descuentosCentavos + saldoAnteriorCentavos, aCentavos(corte.comidaTarjeta)),
-    descuentosCentavos, // solo reclamos; el saldo va aparte
-    saldoAnteriorCentavos,
-  };
+  return calcularNeto({
+    comisionCentavos: aCentavos(corte.comisionTotal),
+    descuentosCentavos: aCentavos(corte.descuentos), // solo reclamos
+    saldoAnteriorCentavos: aCentavos(corte.saldoAnterior),
+    comidaTarjetaCentavos: aCentavos(corte.comidaTarjeta),
+    compensacionesCentavos: aCentavos(corte.compensaciones),
+    cargosCentavos: aCentavos(corte.cargos),
+    ivaCentavos: aCentavos(corte.iva),
+    retencionIsrCentavos: aCentavos(corte.retencionIsr),
+    retencionIvaCentavos: aCentavos(corte.retencionIva),
+  });
 }
 
 /**
  * Lo que tocaría cobrar en una semana sin corte. Para generarlo, llamar dentro de una transacción
  * con la fila del restaurante bloqueada.
- * @returns {{ ultimo: Date|null, anteriorPendiente: Date|null, pedidos: object[], reclamos: object[], montos: object }}
+ * @returns {{ ultimo: Date|null, anteriorPendiente: Date|null, pedidos: object[], reclamos: object[], cargos: object[], montos: object }}
  *   ultimo: lunes del último corte. anteriorPendiente: lunes de la primera semana anterior que falta cortar.
  */
 async function calcularSemana(cliente, restauranteId, lunes) {
@@ -57,11 +77,18 @@ async function calcularSemana(cliente, restauranteId, lunes) {
     orderBy: { id: "asc" },
   });
 
+  const cargos = await cliente.reembolso.findMany({
+    where: { responsable: "NEGOCIO", corteId: null, pedido: { restauranteId } },
+    select: CAMPOS_CARGO,
+    orderBy: { id: "asc" },
+  });
+
   const ultimo = ultimoCorte?.periodoInicio ?? null;
   const semanaPedido = (p) => semanaDeCobro(lunesDelDia(p.dia), ultimo).getTime();
+  /** También la de un cargo. */
   const semanaReclamo = (r) => semanaDeCobro(lunesDe(r.creadoEn), ultimo).getTime();
   const semana = lunes.getTime();
-  const anteriores = [...pedidos.map(semanaPedido), ...reclamos.map(semanaReclamo)].filter((s) => s < semana);
+  const anteriores = [...pedidos.map(semanaPedido), ...[...reclamos, ...cargos].map(semanaReclamo)].filter((s) => s < semana);
   const anteriorPendiente = anteriores.length > 0 ? new Date(Math.min(...anteriores)) : null;
 
   // El saldo lo usa el primer corte que siga: si falta uno anterior, le toca a ese.
@@ -70,19 +97,26 @@ async function calcularSemana(cliente, restauranteId, lunes) {
 
   const pedidosSemana = pedidos.filter((p) => semanaPedido(p) === semana);
   const reclamosSemana = reclamos.filter((r) => semanaReclamo(r) === semana);
-  const descuentosCentavos = reclamosSemana.reduce((total, r) => total + aCentavos(r.montoDescontar), 0);
+  const cargosSemana = cargos.filter((r) => semanaReclamo(r) === semana);
+  const descuentosCentavos = sumarCampo(reclamosSemana, "montoDescontar");
   const resumibles = pedidosSemana.map(paraResumen);
-  const { entregados } = resumirPedidos(resumibles);
+  const { comisionCentavos } = resumirPedidos(resumibles).entregados;
+  const comidaTarjetaCentavos = sumarComidaTarjeta(resumibles);
   return {
     ultimo,
     anteriorPendiente,
     pedidos: pedidosSemana,
     reclamos: reclamosSemana,
-    montos: {
-      ...aplicarDescuentos(entregados.comisionCentavos, descuentosCentavos + saldoAnteriorCentavos, sumarComidaTarjeta(resumibles)),
+    cargos: cargosSemana,
+    montos: calcularNeto({
+      comisionCentavos,
       descuentosCentavos,
       saldoAnteriorCentavos,
-    },
+      comidaTarjetaCentavos,
+      compensacionesCentavos: sumarCampo(pedidosSemana, "compensacion"),
+      cargosCentavos: sumarCampo(cargosSemana, "monto"),
+      ...(await impuestosDeSemana(cliente, { restauranteId, lunes, comisionCentavos, descuentosCentavos, ventasTarjetaCentavos: comidaTarjetaCentavos })),
+    }),
   };
 }
 
@@ -94,7 +128,7 @@ async function consultarCorte(prisma, restauranteId, lunes) {
   const fin = sumarDias(lunes, 6);
   const corte = await prisma.corte.findUnique({
     where: { restauranteId_periodoInicio: { restauranteId, periodoInicio: lunes } },
-    include: { pedidos: { select: CAMPOS_PEDIDO } },
+    include: { pedidos: { select: CAMPOS_PEDIDO }, reembolsos: { select: CAMPOS_CARGO, orderBy: { id: "asc" } } },
   });
   const calculo = corte ? null : await calcularSemana(prisma, restauranteId, lunes);
   const otros = await prisma.pedido.findMany({
@@ -114,6 +148,7 @@ async function consultarCorte(prisma, restauranteId, lunes) {
       plazoPago: fechaISO(sumarDias(fin, DIAS_PLAZO)),
       ...resumirPedidos([...cobrados, ...otros].map(paraResumen)),
       ...(corte ? montosGuardados(corte) : calculo.montos),
+      cargos: (corte ? corte.reembolsos : calculo.cargos).map(presentarCargo), // qué pedidos suman cargosCentavos
     },
   };
 }

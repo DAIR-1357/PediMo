@@ -18,6 +18,7 @@ function montosPedido(p) {
   const propinaCentavos = aCentavos(p.propina);
   const cargoPrioridadCentavos = aCentavos(p.cargoPrioridad);
   const descuentoCuponCentavos = aCentavos(p.descuentoCupon);
+  const saldoUsadoCentavos = aCentavos(p.saldoUsado);
   const pagoRepartidorCentavos = aCentavos(p.pagoRepartidor);
   const totalClienteCentavos = totalCliente({
     montoComidaCentavos, tarifaClienteCentavos, cuotaServicioCentavos, propinaCentavos, cargoPrioridadCentavos, descuentoCuponCentavos,
@@ -30,15 +31,17 @@ function montosPedido(p) {
     cargoPrioridadCentavos,
     descuentoCuponCentavos, // lo paga Pedimo
     totalClienteCentavos,
+    saldoUsadoCentavos, // parte del total que pagó con su saldo
+    porPagarCentavos: totalClienteCentavos - saldoUsadoCentavos, // lo demás, en efectivo o con tarjeta
     pagoRepartidorCentavos,
     // Su parte del envío, más la propina y la prioridad completas.
     gananciaRepartidorCentavos: pagoRepartidorCentavos + propinaCentavos + cargoPrioridadCentavos,
     comisionEnvioCentavos: aCentavos(p.comisionEnvio),
-    // Lo que el repartidor cobra al cliente: el total.
+    // Lo que el repartidor cobra al cliente: el total, menos lo que pagó con su saldo.
     // Con pago anticipado el restaurante ya cobró la comida: se cobra lo demás.
     // Con tarjeta el cliente ya pagó todo a Pedimo: no se cobra nada.
     totalCobrarCentavos:
-      p.metodoPago === "TARJETA" ? 0 : totalClienteCentavos - (p.pagadoAnticipado ? montoComidaCentavos : 0),
+      p.metodoPago === "TARJETA" ? 0 : totalClienteCentavos - saldoUsadoCentavos - (p.pagadoAnticipado ? montoComidaCentavos : 0),
   };
 }
 

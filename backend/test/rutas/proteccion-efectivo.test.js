@@ -193,7 +193,7 @@ describe("protecciones del efectivo en pedimo_test", () => {
 
   test("el administrador cambia el tope: queda historial, aplica al siguiente pedido y conserva lo demás", async () => {
     const antes = (await admin("GET", "/parametros")).datos.parametros;
-    assert.deepEqual(antes, { minutosRespuestaNegocio: 10, minutosSinRepartidor: 20, pedidosParaConfianza: 2, topeEfectivoNuevoCentavos: 30000, cuotaServicioCentavos: 500, cargoPrioridadCentavos: 1000, cargoCancelacionPorcentaje: 50, minutosEsperaCliente: 10, topeDeudaRepartidorCentavos: 30000, metaEntregas: 30, bonoMetaCentavos: 0, referidoEntregas: 20, referidoDias: 30, bonoReferidoCentavos: 0 });
+    assert.deepEqual(antes, { minutosRespuestaNegocio: 10, minutosSinRepartidor: 20, pedidosParaConfianza: 2, topeEfectivoNuevoCentavos: 30000, cuotaServicioCentavos: 500, cargoPrioridadCentavos: 1000, cargoCancelacionPorcentaje: 50, minutosEsperaCliente: 10, topeDeudaRepartidorCentavos: 30000, metaEntregas: 30, bonoMetaCentavos: 0, referidoEntregas: 20, referidoDias: 30, bonoReferidoCentavos: 0, compensacionPorcentaje: 0, cobrarIvaComision: false, ivaPorcentaje: "16.00", retencionIsrConRfc: "0.00", retencionIvaConRfc: "0.00", retencionIsrSinRfc: "0.00", retencionIvaSinRfc: "0.00" });
     const r = await admin("PATCH", "/parametros", { topeEfectivoNuevoCentavos: 10000 });
     assert.deepEqual(r.datos.parametros, { ...antes, topeEfectivoNuevoCentavos: 10000 });
     assert.equal((await admin("PATCH", "/parametros", { topeEfectivoNuevoCentavos: 10000 })).status, 200);

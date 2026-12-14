@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { resumirPedidos, aplicarDescuentos, calcularCorte } = require("../../src/calculos/corte");
+const { resumirPedidos, calcularNeto, calcularCorte } = require("../../src/calculos/corte");
 const { calcularPedido } = require("../../src/calculos");
 const { PARAMETROS } = require("../fixtures/parametros");
 
@@ -24,6 +24,12 @@ test("solo ENTREGADO suma comisión; los demás se agrupan aparte", () => {
     canceladosCobrados: 0,
     comisionCentavos: 6000,
     descuentosCentavos: 1550,
+    saldoAnteriorCentavos: 0,
+    compensacionesCentavos: 0,
+    cargosCentavos: 0,
+    ivaCentavos: 0,
+    retencionIsrCentavos: 0,
+    retencionIvaCentavos: 0,
     aPagarCentavos: 4450,
     saldoAFavorCentavos: 0,
     comidaTarjetaCentavos: 0,
@@ -33,7 +39,7 @@ test("solo ENTREGADO suma comisión; los demás se agrupan aparte", () => {
 
 test("sin pedidos todo es cero; descuentos mayores que la comisión dejan saldo a favor, no pago negativo", () => {
   assert.equal(calcularCorte({ pedidos: [] }).aPagarCentavos, 0);
-  const r = aplicarDescuentos(3000, 5000);
+  const r = calcularNeto({ comisionCentavos: 3000, descuentosCentavos: 5000 });
   assert.equal(r.aPagarCentavos, 0);
   assert.equal(r.saldoAFavorCentavos, 2000);
 });

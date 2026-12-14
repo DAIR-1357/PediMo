@@ -82,7 +82,7 @@ describe("pedidos de la app del cliente en pedimo_test", () => {
     assert.deepEqual(r.datos.cotizacion, {
       abierto: true, horasParaProgramar: [], distanciaKm: "1.45", montoComidaCentavos: 30000, descuentoCentavos: 0, tarifaClienteCentavos: 2500, cuotaServicioCentavos: 500, totalCentavos: 33000,
       descuentoCuponCentavos: 0, errorCupon: null, cargoPrioridadCentavos: 1000,
-      maxPropinaCentavos: 20000, faltaMinimoCentavos: 0, tarjetaDisponible: false,
+      maxPropinaCentavos: 20000, faltaMinimoCentavos: 0, tarjetaDisponible: false, saldoCentavos: 0, minimoTarjetaCentavos: 1000,
       cargoCancelacionPorcentaje: 50, motivoSinEfectivo: null,
     });
   });

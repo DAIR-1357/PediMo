@@ -1,5 +1,6 @@
 // Factura de la comisión de un corte. El negocio la pide y el administrador la hace en otro sistema: aquí no se timbra
-// ni se calculan impuestos. Se factura la comisión que sí se cobró: la del corte menos los descuentos por reclamos.
+// ni se calculan impuestos. Se factura la comisión que sí se cobró: la del corte menos los descuentos por reclamos, y el IVA
+// que se guardó en ese corte.
 
 const { aCentavos } = require("./calculos/dinero");
 const { ErrorEntrada, fechaISO, leerTexto } = require("./entrada");
@@ -41,14 +42,15 @@ const montoFacturable = (corte) => Math.max(0, aCentavos(corte.comisionTotal) - 
 
 /** Sin los archivos. */
 const CAMPOS_FACTURA = {
-  id: true, estado: true, monto: true, rfc: true, razonSocial: true, regimen: true, codigoPostal: true, solicitadaEn: true, listaEn: true,
+  id: true, estado: true, monto: true, iva: true, rfc: true, razonSocial: true, regimen: true, codigoPostal: true, solicitadaEn: true, listaEn: true,
   corte: { select: { periodoInicio: true, periodoFin: true } },
 };
 
 const presentarFactura = (f) => ({
   id: f.id,
   estado: f.estado,
-  montoCentavos: aCentavos(f.monto),
+  montoCentavos: aCentavos(f.monto), // sin IVA
+  ivaCentavos: aCentavos(f.iva), // 0: ese corte no lo cobró
   semana: fechaISO(f.corte.periodoInicio),
   semanaFin: fechaISO(f.corte.periodoFin),
   rfc: f.rfc,

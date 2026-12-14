@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react'
 import { diaLocal } from '../../cierre.js'
+import Renglones from '../../componentes/Renglones.jsx'
 import { formatoPesos } from '../../formato.js'
 import { formatoDia, lunesDe } from '../../restaurante/textos.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
@@ -65,17 +66,33 @@ export default function Reportes({ api }) {
                   <dd>{formatoPesos(-r.bonosCentavos)}</dd>
                 </>
               )}
-              {r.comisionesProcesadorCentavos > 0 && (
-                <>
-                  <dt>Comisión por cobros con tarjeta y fichas</dt>
-                  <dd>{formatoPesos(-r.comisionesProcesadorCentavos)}</dd>
-                </>
-              )}
+              <Renglones
+                filas={[
+                  ['Pedidos sin repartidor cubiertos a negocios', -r.compensacionesCentavos],
+                  ['Reembolsos a clientes que paga Pedimo', -r.reembolsosCentavos],
+                  ['Comisión por cobros con tarjeta y fichas', -r.comisionesProcesadorCentavos],
+                ]}
+              />
             </dl>
             <dl className="montos montos-cierre">
               <dt>Utilidad</dt>
               <dd>{formatoPesos(r.utilidadCentavos)}</dd>
             </dl>
+            {r.ivaCobradoCentavos + r.retencionIsrCentavos + r.retencionIvaCentavos > 0 && (
+              <>
+                <h3>Impuestos de los cortes ya hechos</h3>
+                <dl className="montos">
+                  <Renglones
+                    filas={[
+                      ['IVA cobrado en las comisiones', r.ivaCobradoCentavos],
+                      ['ISR retenido a negocios', r.retencionIsrCentavos],
+                      ['IVA retenido a negocios', r.retencionIvaCentavos],
+                    ]}
+                  />
+                </dl>
+                <p className="nota">No es dinero de Pedimo: se entrega al SAT. Cuentan los cortes cuya semana empieza en estas fechas.</p>
+              </>
+            )}
             <p className="nota">Los reclamos cuentan por su día de creación, aunque se descuenten en un corte posterior.</p>
             <p className="nota">Las ventas son solo los productos de los pedidos entregados, sin envío, cuota, propina ni prioridad. La utilidad no incluye gastos.</p>
           </section>

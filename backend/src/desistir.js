@@ -4,6 +4,8 @@
 
 const { aCentavos } = require("./calculos/dinero");
 const { calcularCargo } = require("./calculos/cancelacion");
+const { totalCliente } = require("./calculos/montosPedido");
+const { repartirDevolucion } = require("./calculos/saldo");
 const { estaApartado } = require("./programados");
 
 const desistio = (p) => p.causaCancelacion === "DESISTIO";
@@ -18,13 +20,19 @@ const montosGuardados = (p) => ({
   propinaCentavos: aCentavos(p.propina),
   cargoPrioridadCentavos: aCentavos(p.cargoPrioridad),
   descuentoCuponCentavos: aCentavos(p.descuentoCupon),
+  saldoUsadoCentavos: aCentavos(p.saldoUsado),
 });
 
 /** Se le asignó en automático y todavía no dice que va: si el cliente cancela, ese envío no se cobra ni se paga. */
 const sinConfirmar = (p) => p.estado === "ASIGNADO" && p.confirmarAntesDe !== null;
 
-/** Cargo y devolución de un pedido guardado, con o sin cancelar. */
-const cargoDe = (p) => calcularCargo({ ...montosGuardados(p), porcentaje: p.porcentajeCancelacion, conRepartidor: p.repartidorId !== null && !sinConfirmar(p) });
+/** Cargo y devolución de un pedido guardado, con o sin cancelar. La devolución va primero a su tarjeta y lo demás a su saldo. */
+function cargoDe(p) {
+  const montos = montosGuardados(p);
+  const cargo = calcularCargo({ ...montos, porcentaje: p.porcentajeCancelacion, conRepartidor: p.repartidorId !== null && !sinConfirmar(p) });
+  const tarjetaCentavos = totalCliente(montos) - montos.saldoUsadoCentavos;
+  return { ...cargo, ...repartirDevolucion({ devolucionCentavos: Math.max(0, cargo.devolucionCentavos), tarjetaCentavos }) };
+}
 
 const enTiempo = (p) =>
   p.tipoEntrega === "RECOGER" ? p.estado === "PENDIENTE" && p.listoEn === null : (p.estado === "PENDIENTE" && !estaApartado(p)) || p.estado === "ASIGNADO";
@@ -52,13 +60,14 @@ function montosCobrados(p) {
     propinaCentavos: 0,
     cargoPrioridadCentavos: 0,
     descuentoCuponCentavos: 0,
+    saldoUsadoCentavos: 0,
   };
 }
 
 /** Columnas de Pedido que usan cargoDe() y montosCobrados(). */
 const CAMPOS_COBRO = Object.freeze({
   repartidorId: true, montoComida: true, comisionRestaurante: true, tarifaCliente: true, pagoRepartidor: true, comisionEnvio: true, cuotaServicio: true,
-  propina: true, cargoPrioridad: true, descuentoCupon: true, causaCancelacion: true, porcentajeCancelacion: true,
+  propina: true, cargoPrioridad: true, descuentoCupon: true, saldoUsado: true, causaCancelacion: true, porcentajeCancelacion: true,
 });
 
 module.exports = { sinConfirmar, CAMPOS_COBRO, cancelacionConCargo, cargoDe, desistio, montosCobrados };

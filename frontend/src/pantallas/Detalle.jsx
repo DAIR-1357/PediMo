@@ -8,7 +8,7 @@ import PuntoMapa from '../componentes/PuntoMapa.jsx'
 import Vacio from '../componentes/Vacio.jsx'
 import { formatoHora, formatoPesos, textoEstado } from '../formato.js'
 import { enlaceRuta } from '../repartidor/navegacion.js'
-import { accionesPermitidas, CAUSA_IMPAGO, gananciaPedido, notaCancelar, notaCupon, notaGanancia, notaPago, pagoAlRestaurante, puedeEsperar, puedeMarcarImpago } from '../repartidor/reglas.js'
+import { accionesPermitidas, CAUSA_IMPAGO, gananciaPedido, notaCancelar, notaCobroMenor, notaGanancia, notaPago, pagoAlRestaurante, puedeEsperar, puedeMarcarImpago } from '../repartidor/reglas.js'
 import { irA } from '../rutas.js'
 import Chat from './Chat.jsx'
 import EsperaCliente from './EsperaCliente.jsx'
@@ -108,7 +108,7 @@ export default function Detalle({ pedidoId, vista, acciones, vehiculo = null }) 
           <dd>{formatoPesos(gananciaPedido(pedido))}</dd>
         </dl>
         {notaGanancia(pedido) && <p className="nota">{notaGanancia(pedido)}</p>}
-        {notaCupon(pedido) && <p className="nota">{notaCupon(pedido)}</p>}
+        {notaCobroMenor(pedido) && <p className="nota">{notaCobroMenor(pedido)}</p>}
         {notaPago(pedido) && <p className="nota">{notaPago(pedido)}</p>}
       </article>
 

@@ -5,6 +5,7 @@ import { formatoPesos } from '../formato.js'
 const CAUSAS = {
   CLIENTE: 'El cliente no apareció o no lo recibió',
   REPARTIDOR: 'Falla del repartidor',
+  NEGOCIO: 'Falla del negocio: cerró antes o no tenía el pedido', // solo al recoger en el local
   SIN_RESPONSABLE: 'Accidente o causa sin aclarar',
   DESISTIO: 'El cliente lo canceló ya aceptado y pagó un cargo', // no se elige: la pone el servidor
 }
@@ -16,7 +17,7 @@ export function consecuencias(o, recoge = false) {
   const reparto = o.pagoRepartidorCentavos > 0 ? `El repartidor cobra ${formatoPesos(o.pagoRepartidorCentavos)} de envío, propina y prioridad.` : 'El repartidor no cobra el envío.'
   return [
     o.devolucionClienteCentavos > 0 ? `Se le devuelven ${formatoPesos(o.devolucionClienteCentavos)} al cliente.` : 'No se le devuelve el pago al cliente.',
-    `El negocio cobra ${formatoPesos(o.pagoNegocioCentavos)} en su corte.`,
+    o.pagoNegocioCentavos > 0 ? `El negocio cobra ${formatoPesos(o.pagoNegocioCentavos)} en su corte.` : 'El negocio no cobra el pedido ni paga comisión.',
     ...(recoge ? [] : [reparto]),
     ...(o.descuentoRepartidorCentavos > 0 ? [`Se le descuentan ${formatoPesos(o.descuentoRepartidorCentavos)} al repartidor.`] : []),
     ...(o.perdidaPedimoCentavos > 0 ? [`Pedimo absorbe ${formatoPesos(o.perdidaPedimoCentavos)}.`] : []),

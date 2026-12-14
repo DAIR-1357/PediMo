@@ -4,7 +4,7 @@ import Aviso from '../componentes/Aviso.jsx'
 import TarjetaPedido from '../componentes/TarjetaPedido.jsx'
 import Vacio from '../componentes/Vacio.jsx'
 import { formatoHora, formatoPesos } from '../formato.js'
-import { gananciaPedido, notaCupon, notaGanancia, notaPago, pagoAlRestaurante } from '../repartidor/reglas.js'
+import { gananciaPedido, notaCobroMenor, notaGanancia, notaPago, pagoAlRestaurante } from '../repartidor/reglas.js'
 import { irA } from '../rutas.js'
 import { EVENTO_DISPONIBLES } from '../tiempoReal.js'
 import { useAccion } from './useAccion.js'
@@ -78,7 +78,7 @@ function Lista({ estado, acciones, sinSesion }) {
           {p.programadoPara && <p><strong>Entregar a las {formatoHora(p.programadoPara)}</strong></p>}
           {p.listoEn && <p><strong>Ya está listo</strong></p>}
           {notaGanancia(p) && <p className="nota">{notaGanancia(p)}</p>}
-          {notaCupon(p) && <p className="nota">{notaCupon(p)}</p>}
+          {notaCobroMenor(p) && <p className="nota">{notaCobroMenor(p)}</p>}
           {notaPago(p) && <p className="nota">{notaPago(p)}</p>}
           {p.alcanzaCapital === false && <p className="nota">No te alcanza tu capital para pagar los productos.</p>}
           {p.bloqueadoPorDeuda && <p className="nota">Llegaste al límite de lo que puedes deber a Pedimo. <a href="#/cierre">Paga en Tu dinero</a> para tomarlo.</p>}

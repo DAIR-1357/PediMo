@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { avisoNoIncluidos, diaLocal, lineaEfectivo } from '../cierre.js'
 import Aviso from '../componentes/Aviso.jsx'
+import Renglones from '../componentes/Renglones.jsx'
 import Secciones from '../componentes/Secciones.jsx'
 import { formatoPesos } from '../formato.js'
 import CuentaPedimo from './CuentaPedimo.jsx'
@@ -70,6 +71,7 @@ function Dia({ vista, estado, acciones }) {
                 <dd>{formatoPesos(visible.cupones.centavos)}</dd>
               </>
             )}
+            <Renglones filas={[['Saldo de clientes que te abona Pedimo (ya contado arriba)', visible.saldos?.centavos]]} />
           </dl>
         </section>
       )}

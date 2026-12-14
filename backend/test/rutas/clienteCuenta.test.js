@@ -60,7 +60,7 @@ describe("cuenta del cliente en pedimo_test", () => {
     assert.equal(cuenta.status, 201);
     assert.equal(cuenta.datos.rol, "CLIENTE");
     const perfil = await llamar("/cliente/cuenta/perfil", undefined, { token: cuenta.datos.token });
-    assert.deepEqual(perfil.datos.perfil, { id: cuenta.datos.id, nombre: "Ana López", telefono: TELEFONO, bloqueadoPorImpago: false });
+    assert.deepEqual(perfil.datos.perfil, { id: cuenta.datos.id, nombre: "Ana López", telefono: TELEFONO, bloqueadoPorImpago: false, saldoCentavos: 0 });
 
     const sesion = await llamar("/sesion", { telefono: TELEFONO, secreto: CLAVE, como: "cliente" });
     assert.deepEqual([sesion.status, sesion.datos.rol, sesion.datos.id], [200, "CLIENTE", cuenta.datos.id]);

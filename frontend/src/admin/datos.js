@@ -1,7 +1,9 @@
 // Prepara lo escrito en los formularios del administrador. Funciones puras; las reglas de negocio las valida el servidor.
 
-import { formatoFechaHora } from '../formato.js'
+import { formatoFechaHora, formatoPesos } from '../formato.js'
 import { centavosAPesos, dosDecimales, pesosACentavos } from './montos.js'
+
+const SI_NO = [['SI', 'Sí'], ['NO', 'No']]
 
 const ESTADOS_ALTA = { ACTIVO: 'Activo', SUSPENDIDO: 'Suspendido', BAJA: 'De baja' }
 export const textoEstadoAlta = (estado) => ESTADOS_ALTA[estado] ?? estado
@@ -22,6 +24,7 @@ export function prepararRestaurante(v) {
     ...(v.comisionPorcentaje.trim() === ''
       ? {}
       : { comisionPorcentaje: dosDecimales(v.comisionPorcentaje, 'Escribe la comisión como porcentaje, por ejemplo 10') }),
+    ...(v.preciosConIva === undefined ? {} : { preciosConIva: v.preciosConIva === 'SI' }), // solo está al editar
   }
 }
 
@@ -32,6 +35,8 @@ export function prepararRepartidor(v) {
     telefono: obligatorio(v.telefono, 'Escribe el teléfono'),
     ...(v.ine.trim() === '' ? {} : { ine: v.ine.trim() }),
     ...(v.capital.trim() === '' ? {} : { capitalMaximoCentavos: pesosACentavos(v.capital, 'el capital máximo') }),
+    // Solo está al editar. Vacío se manda como null: vuelve al límite general.
+    ...(v.deuda === undefined ? {} : { topeDeudaCentavos: v.deuda.trim() === '' ? null : pesosACentavos(v.deuda, 'el límite de deuda') }),
     // Solo están en el formulario de quien reparte en motocicleta.
     ...(v.placas === undefined
       ? {}
@@ -76,6 +81,7 @@ export function prepararParametros(v) {
     cargoCancelacionPorcentaje: entero(v.cancelar, 'Escribe el porcentaje por cancelar, por ejemplo 50'),
     minutosRespuestaNegocio: entero(v.minutos, 'Escribe los minutos, por ejemplo 10'),
     minutosSinRepartidor: entero(v.repartidor, 'Escribe los minutos para encontrar repartidor, por ejemplo 20'),
+    compensacionPorcentaje: entero(v.compensacion, 'Escribe el porcentaje que se le cubre al negocio, por ejemplo 35'),
     minutosEsperaCliente: entero(v.espera, 'Escribe los minutos para esperar al cliente, por ejemplo 10'),
     topeDeudaRepartidorCentavos: pesosACentavos(v.deuda, 'el límite de deuda'),
     metaEntregas: entero(v.metaEntregas, 'Escribe las entregas de la meta, por ejemplo 30'),
@@ -116,6 +122,10 @@ export const camposParametros = (p) => [
     ayuda: 'De 10 a 60, desde que el negocio acepta. Si nadie lo toma, el pedido se cancela solo y no se cobra',
   },
   {
+    nombre: 'compensacion', etiqueta: 'Lo que Pedimo le cubre al negocio si nadie lo toma (% de los productos)', inicial: String(p.compensacionPorcentaje), modo: 'numeric',
+    ayuda: 'De 0 a 100. Se le abona en su corte, sin comisión. Con 0 no se cubre nada',
+  },
+  {
     nombre: 'espera', etiqueta: 'Minutos para esperar a un cliente que no sale', inicial: String(p.minutosEsperaCliente), modo: 'numeric',
     ayuda: 'De 5 a 30, desde que el repartidor avisa. Después puede cancelar. En efectivo, el cliente queda bloqueado',
   },
@@ -152,6 +162,56 @@ export function soloCambios(actual, nuevo) {
   return cambios
 }
 
+// --- Impuestos del corte ---
+
+const PORCENTAJES = [
+  ['ivaPorcentaje', 'IVA (%)', 'Se usa en la comisión y para quitar el IVA de las ventas'],
+  ['retencionIsrConRfc', 'Retención de ISR, con RFC (%)', 'A negocios que guardaron su RFC de persona física'],
+  ['retencionIvaConRfc', 'Retención de IVA, con RFC (%)'],
+  ['retencionIsrSinRfc', 'Retención de ISR, sin RFC (%)', 'A negocios que no han guardado sus datos fiscales'],
+  ['retencionIvaSinRfc', 'Retención de IVA, sin RFC (%)', 'Las retenciones son sobre ventas con tarjeta. Con 0 no se retiene'],
+]
+
+export const camposImpuestos = (p) => [
+  {
+    nombre: 'cobrarIvaComision', etiqueta: '¿Sumar el IVA a la comisión del negocio?', inicial: p.cobrarIvaComision ? 'SI' : 'NO', opciones: SI_NO,
+    ayuda: 'Avisa antes a los negocios: con 16%, por cada $300 de venta pagan $34.80 en lugar de $30',
+  },
+  ...PORCENTAJES.map(([nombre, etiqueta, ayuda]) => ({ nombre, etiqueta, inicial: p[nombre], modo: 'decimal', ayuda })),
+]
+
+export const prepararImpuestos = (v) => ({
+  cobrarIvaComision: v.cobrarIvaComision === 'SI',
+  ...Object.fromEntries(PORCENTAJES.map(([nombre, etiqueta]) => [nombre, dosDecimales(v[nombre], `${etiqueta}: escribe un porcentaje, por ejemplo 16`)])),
+})
+
+/** Lo que se retiene a quien tiene o no tiene RFC. @param quien 'ConRfc' o 'SinRfc' */
+export function textoRetencion(p, quien) {
+  const [isr, iva] = [p[`retencionIsr${quien}`], p[`retencionIva${quien}`]]
+  return isr === '0.00' && iva === '0.00' ? 'Nada' : `ISR ${isr}% e IVA ${iva}%`
+}
+
+// --- Reembolso al resolver un reporte ---
+
+export const RESPONSABLES = [['NEGOCIO', 'El negocio, en su corte'], ['REPARTIDOR', 'El repartidor, en su cuenta'], ['PEDIMO', 'Pedimo']]
+
+/**
+ * @param maximos { NEGOCIO, REPARTIDOR, PEDIMO } en centavos, del servidor
+ * @returns { montoCentavos, responsable }, o null si no se devuelve dinero
+ */
+export function prepararReembolso({ monto, responsable }, maximos) {
+  if (monto.trim() === '') return null
+  const montoCentavos = pesosACentavos(monto, 'cuánto se le devuelve')
+  if (montoCentavos === 0) throw new Error('Para no devolver dinero, deja vacío el monto')
+  if (!responsable) throw new Error('Elige quién paga el reembolso')
+  if (montoCentavos > maximos[responsable]) throw new Error(`Lo más que se puede devolver es ${formatoPesos(maximos[responsable])}`)
+  return { montoCentavos, responsable }
+}
+
+const EFECTO = { NEGOCIO: 'Se le cobran al negocio en su corte', REPARTIDOR: 'Se le descuentan al repartidor de su cuenta', PEDIMO: 'Los paga Pedimo' }
+export const textoConfirmarReembolso = ({ montoCentavos, responsable }) =>
+  `Se le devuelven ${formatoPesos(montoCentavos)} al cliente. ${EFECTO[responsable]}. Después no se puede cambiar.`
+
 // --- Campos de los formularios ---
 
 /**
@@ -170,6 +230,15 @@ export const camposRestaurante = (r, solicitud) => [
     modo: 'decimal',
     ayuda: r ? 'Solo cambia los pedidos que se registren después' : 'Vacía: se usa la comisión general',
   },
+  ...(r
+    ? [{
+        nombre: 'preciosConIva',
+        etiqueta: '¿Sus precios incluyen IVA?',
+        inicial: r.preciosConIva ? 'SI' : 'NO',
+        opciones: SI_NO,
+        ayuda: 'Solo cuenta para las retenciones de Reglas. Pregúntale a su contador',
+      }]
+    : []),
 ]
 
 /** La INE nunca se llena con la guardada: el servidor no la manda. */
@@ -188,6 +257,15 @@ export const camposRepartidor = (r, solicitud) => [
     modo: 'decimal',
     ayuda: r ? undefined : 'Vacío: se usa el capital por defecto',
   },
+  ...(r
+    ? [{
+        nombre: 'deuda',
+        etiqueta: 'Límite de deuda ($)',
+        inicial: r.topeDeudaCentavos == null ? '' : centavosAPesos(r.topeDeudaCentavos),
+        modo: 'decimal',
+        ayuda: 'Solo para este repartidor. Vacío: el general, de Reglas. Con 0 no tiene límite',
+      }]
+    : []),
   ...(r?.tipoVehiculo === 'MOTOCICLETA'
     ? [
         { nombre: 'placas', etiqueta: 'Placas', inicial: r.placas },

@@ -7,6 +7,7 @@ const { porcentajeABasePuntos, aPesos } = require("../../calculos/dinero");
 const USUARIO = "administrador"; // hay un solo administrador
 const ESTADOS_ALTA = ["ACTIVO", "SUSPENDIDO", "BAJA"];
 const MONTO_MAXIMO_CENTAVOS = 9_999_999_999; // Decimal(10,2)
+const MAX_TOPE_CENTAVOS = 1_000_000; // $10,000. Límites de deuda y de efectivo
 
 function leerCentavos(valor, nombre) {
   if (!Number.isSafeInteger(valor) || valor <= 0 || valor > MONTO_MAXIMO_CENTAVOS) {
@@ -72,6 +73,7 @@ async function bloquearRepartidor(tx, id) {
 }
 
 module.exports = {
+  MAX_TOPE_CENTAVOS,
   leerCentavos,
   leerPorcentaje,
   leerCambios,

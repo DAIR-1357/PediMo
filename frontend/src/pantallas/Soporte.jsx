@@ -8,7 +8,7 @@ import { formatoFechaHora } from '../formato.js'
 import { nuevoIdRegistro } from '../restaurante/registro.js'
 import { useConsulta } from '../restaurante/useConsulta.js'
 import {
-  CATEGORIAS, CATEGORIAS_CLIENTE, CONTACTO, enlaceSoporte, MAX_FOTOS_REPORTE, prepararReporte, textoCategoria, textoEstadoReporte,
+  CATEGORIAS, CATEGORIAS_CLIENTE, CONTACTO, enlaceSoporte, MAX_FOTOS_REPORTE, prepararReporte, textoCategoria, textoEstadoReporte, textoReembolso,
 } from '../soporte.js'
 import CampoFoto from './CampoFoto.jsx'
 import EstadoConsulta from './restaurante/EstadoConsulta.jsx'
@@ -100,6 +100,7 @@ function Reporte({ reporte: r, categorias }) {
       <p>{textoCategoria(r.categoria, categorias)}{r.pedidoId && `, pedido ${r.pedidoId}`}</p>
       <p className="texto-libre">{r.descripcion}</p>
       {r.respuesta && <p className="texto-libre"><strong>Respuesta:</strong> {r.respuesta}</p>}
+      {r.reembolso && <p><strong>{textoReembolso(r.reembolso)}</strong></p>}
       <p className="nota">Enviado el {formatoFechaHora(r.creadoEn)}{r.fotos.length > 0 && `, con ${r.fotos.length === 1 ? '1 foto' : `${r.fotos.length} fotos`}`}</p>
     </li>
   )

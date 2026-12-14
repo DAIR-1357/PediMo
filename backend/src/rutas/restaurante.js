@@ -31,7 +31,7 @@ const { INCLUIR_ELEGIDAS, presentarElegidas } = require("../opciones");
 const { montosPedido } = require("../calculos/montosPedido");
 const { sinRepartidor } = require("../limites");
 const { estaApartado } = require("../programados");
-const { limiteRecoger } = require("../recoger");
+const { esRecoger, limiteRecoger } = require("../recoger");
 const { desistio, montosCobrados } = require("../desistir");
 const { negocioCobra } = require("../calculos/cancelacion");
 const { resumirPedidos } = require("../calculos/corte");
@@ -118,6 +118,8 @@ function presentarPedido(p, { empleado }) {
     pagadoAnticipado: p.pagadoAnticipado,
     // Se pagó con tarjeta y se canceló ya recogido, o nadie pasó por él: Pedimo se lo paga igual.
     canceladoCobrado: p.estado !== "ENTREGADO" && negocioCobra(p),
+    // Nadie pasó por él: EN_REVISION mientras Pedimo decide; FALLA_NEGOCIO si no lo cobra.
+    revision: esRecoger(p) && p.porResolver ? "EN_REVISION" : p.causaCancelacion === "NEGOCIO" ? "FALLA_NEGOCIO" : null,
     cargoProductosCentavos: desistio(p) ? cobrado.montoComidaCentavos : null, // el cliente desistió: solo cobra esta parte
     motivoCancelacion: p.motivoCancelacion,
     // Pedidos de la app del cliente.
@@ -144,6 +146,7 @@ function presentarPedido(p, { empleado }) {
     cargoPrioridadCentavos: montos.cargoPrioridadCentavos,
     descuentoCuponCentavos: montos.descuentoCuponCentavos,
     totalClienteCentavos: montos.totalClienteCentavos,
+    compensacionCentavos: empleado ? null : aCentavos(p.compensacion), // nadie lo tomó: Pedimo se la abona en su corte
     comisionRestauranteCentavos: empleado ? null : cobrado.comisionCentavos,
     productos: p.productos.map((x) => ({
       productoId: x.productoId,

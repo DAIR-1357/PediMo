@@ -42,7 +42,7 @@ En Pedimo, la tarjeta solo se ha probado simulada, y WhatsApp espera la cuenta d
 | Aviso de "ya casi llega" | Sí, a 300 m | Parcial: avisa al llegar [U1] | Sin dato | Sin dato |
 | Clave para recibir el pedido | Sí, en todos | Parcial: en algunos; México sin confirmar [U12] | Parcial: fuente de Perú [R11] | Parcial: en DiDi Entrega; en comida, sin confirmar [D12] |
 | Cancelar | Sí, gratis hasta que el negocio acepta; después, con cargo y solo con tarjeta | Sí, y después con reembolso parcial [U13] | Sin dato | Sí [D2] |
-| Pedir reembolso con fotos | Sí, reporte con hasta 3 fotos; el dinero se resuelve aparte | Sin dato | Sin dato | Sí [D2] |
+| Pedir reembolso con fotos | Sí, reporte con hasta 3 fotos; se devuelve a la tarjeta o como saldo | Sin dato | Sin dato | Sí [D2] |
 | Chat o llamada con el repartidor | Sí, chat mientras lleva el pedido; sin llamada | Parcial: fuentes de 2018 y Argentina [U10] [U11] | Sin dato | Sí [D10] |
 | Calificaciones y reseñas | Parcial: estrellas a negocio y repartidor; los comentarios los leen Pedimo y el negocio, no se publican | Parcial: fuente de Chile [U8] | Sí [R4] | Sí, por platillo y con fotos [D17] |
 | Volver a pedir con un toque | Sí, llena el carrito para revisarlo | Sin dato | Sin dato | Sin dato |
@@ -82,7 +82,7 @@ En Pedimo, la tarjeta solo se ha probado simulada, y WhatsApp espera la cuenta d
 | Análisis de desempeño | Parcial: más vendidos, horas, promedio y rechazados por semana | Sí [U8] | Sí [R4] | Sin dato |
 | Corte semanal | Sí: domingo, plazo martes | Parcial: lunes, fuente de Chile [U8] | Sí: pago miércoles o jueves [R5] | Sí: domingo, pago martes [D6] |
 | Descargar reportes | Sí: pedidos en CSV y corte en PDF | Sí [U8] | Sí [R5] | Sí [D2] |
-| Facturas e impuestos | Parcial: pide la factura de su comisión; el administrador la hace aparte | Sí [U8] | Sin dato | Parcial: calcula IVA e ISR [D6] |
+| Facturas e impuestos | Parcial: pide la factura de su comisión, que el administrador hace aparte; el corte puede calcular IVA e ISR | Sí [U8] | Sin dato | Parcial: calcula IVA e ISR [D6] |
 | Varios usuarios | Sí: dueño y empleados | Sí [U8] | Sí [R3] | Sí [D2] |
 | Impresora o caja | Parcial: ticket de 58 u 80 mm desde el navegador | Parcial: caja, fuente de Australia [U9] | Sin dato | Sí, terminal que imprime [D11] |
 | Atender comentarios de clientes | Parcial: los lee sin saber de quién son; no responde | Sí [U8] | Sí [R3] | Sin dato |
@@ -120,15 +120,17 @@ En Pedimo, la tarjeta solo se ha probado simulada, y WhatsApp espera la cuenta d
 
 | Regla | Pedimo | Uber Eats | Rappi | DiDi Food |
 |---|---|---|---|---|
-| Comisión al negocio | 10% | 25, 27 o 29% [U4] | Sin dato oficial | 30% + IVA en su ejemplo [D21] |
+| Comisión al negocio | 10%; se le puede sumar el IVA, apagado | 25, 27 o 29% [U4] | Sin dato oficial | 30% + IVA en su ejemplo [D21] |
 | Cuota de servicio al cliente | $5 fija | Sí, variable [U15] | Sí [M1] | Parcial: las fuentes se contradicen [U15] [D1] |
 | Comisión con promoción | Sobre el precio rebajado | Sobre el original [U18] | Sin dato | Sobre el rebajado [D21] |
 | Propina para el repartidor | 100% | Sin dato | 100% [R2] | 100% de "Agradecimientos" [D3] |
 | Tarifa de envío | Fija por distancia: de $20 a $55, hasta 4.5 km | Sin dato | Según zona y demanda [R9] | Sin dato |
 | Cliente nuevo en efectivo | Tope de $300 y un pedido a la vez | Sin dato | Sin dato | Sin dato |
 | Cliente que no paga | Bloqueado hasta revisión, también si no sale | Sin dato | Sin dato | Sin dato |
-| Deuda máxima del repartidor | $300, editable: ya no toma pedidos en efectivo | $1,500 [U2] | Sin dato | Según ciudad y nivel [D13] |
-| Pedidos cancelados | Con tarjeta y ya recogido, el negocio cobra menos su 10% | Sin dato | Cubre 35% en la mayoría de los casos [R5] | Paga quien cancela [D8] |
+| Deuda máxima del repartidor | $300, editable y distinta para cada repartidor: ya no toma pedidos en efectivo | $1,500 [U2] | Sin dato | Según ciudad y nivel [D13] |
+| Pedidos cancelados | Con tarjeta y ya recogido, el negocio cobra menos su 10%. Si ningún repartidor lo toma, Pedimo puede cubrir un porcentaje, hoy en 0 | Sin dato | Cubre 35% en la mayoría de los casos [R5] | Paga quien cancela [D8] |
+| Quién paga un reembolso | El administrador lo elige: negocio, repartidor o Pedimo | Sin dato | Sin dato | Sin dato |
+| Retener impuestos al negocio | Sí, en ventas con tarjeta, con tasas editables; apagado | Sin dato | Sin dato | Sí, ISR e IVA [D21] |
 
 Las tarifas de Pedimo son las de la carga inicial; el administrador las puede cambiar.
 
@@ -138,7 +140,7 @@ Las plataformas no publican sus paneles internos: no se puede comparar.
 
 - **Altas:** solicitudes, documentos cifrados, aprobar, rechazar con motivo, suspender y dar de baja.
 - **Pedidos:** los del día, los que necesitan atención, desbloquear la clave y decidir quién causó una cancelación.
-- **Dinero:** cortes, reclamos, entregas de efectivo, comprobantes de depósito, pagos y bonos a repartidores y reporte de utilidad.
+- **Dinero:** cortes, reclamos, reembolsos a clientes, entregas de efectivo, comprobantes de depósito, pagos y bonos a repartidores, impuestos y reporte de utilidad.
 - **Reglas:** tarifas, cuota, plazos y tope de cliente nuevo, con historial.
 - **Control:** clientes bloqueados, soporte, emergencias y auditoría.
 
@@ -168,6 +170,8 @@ Sin confirmar: si alguna de las tres da servicio en Atliaca. Se revisa poniendo 
 Funciones del negocio, hechas el 13 de diciembre de 2026: las 11 de [plan-negocio.md](plan-negocio.md). Reparto con personal propio: por ahora no.
 
 Funciones del repartidor, hechas el 13 de diciembre de 2026: las 13 de [plan-repartidor.md](plan-repartidor.md). Auto, niveles y pago anticipado: no.
+
+Funciones de dinero, hechas el 13 de diciembre de 2026: las 6 de [plan-dinero.md](plan-dinero.md). Cuota variable, envío según la demanda y planes de comisión: no.
 
 Cupones: hecho el 13 de diciembre de 2026. Programar para el mismo día: hecho el 13 de diciembre de 2026. Recoger en el local y que lo reciba otra persona, solo con tarjeta: hecho el 13 de diciembre de 2026. Cancelar con cargo después de aceptado, y buscar con errores al escribir: hecho el 13 de diciembre de 2026. Por ahora no: pedidos grupales, dos tiendas con un solo envío, anuncios, niveles ni IA. Mandados y membresías siguen descartados.
 

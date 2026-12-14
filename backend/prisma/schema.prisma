@@ -81,6 +81,7 @@ enum CausaCancelacion {
   CLIENTE // No apareció o no recibió: no se le devuelve el pago
   REPARTIDOR // Se le devuelve al cliente y el repartidor cubre los productos
   SIN_RESPONSABLE // Accidente o causa sin aclarar: lo absorbe Pedimo
+  NEGOCIO // Solo al recoger en el local: se le devuelve al cliente y el negocio no cobra
   DESISTIO // El cliente lo canceló ya aceptado, con cargo (src/desistir.js). No la elige el administrador
 }
 
@@ -191,6 +192,8 @@ model Restaurante {
   latitud               Decimal?         @db.Decimal(9, 6)
   longitud              Decimal?         @db.Decimal(9, 6)
   comisionPorcentaje    Decimal          @default(10) @db.Decimal(5, 2)
+  // Sus precios ya incluyen IVA. Solo cambia la base de las retenciones (calculos/impuestos.js).
+  preciosConIva         Boolean          @default(true)
   estado                EstadoAlta       @default(ACTIVO)
   fechaAlta             DateTime         @default(now())
   // App del cliente. Sin recibePedidosApp el negocio no aparece en el catálogo.
@@ -363,6 +366,8 @@ model Repartidor {
   ineHash              String               @unique
   ineUltimos4          String
   capitalMaximo        Decimal              @default(500) @db.Decimal(10, 2)
+  // Su propio límite de deuda. Null: el general (Parametros.topeDeudaRepartidor). En 0 no tiene límite.
+  topeDeuda            Decimal?             @db.Decimal(10, 2)
   estado               EstadoAlta           @default(ACTIVO)
   fechaAlta            DateTime             @default(now())
   // Documentos y vehículo. Null en altas manuales y en las anteriores a la solicitud con documentos.
@@ -454,6 +459,10 @@ model Pedido {
   // administrador elija la causa. Al elegirla, porResolver pasa a false. CHECK en la migración.
   porResolver           Boolean              @default(false)
   causaCancelacion      CausaCancelacion?
+  // Lo que Pedimo le abona al negocio en su corte porque nadie lo tomó y se canceló (src/vencimientos.js). Se calcula al cancelar.
+  compensacion          Decimal              @default(0) @db.Decimal(10, 2)
+  // Parte del total que el cliente pagó con su saldo (src/saldoCliente.js). No baja el total: es una forma de pago.
+  saldoUsado            Decimal              @default(0) @db.Decimal(10, 2)
   // Parte de los productos que paga el cliente si lo cancela ya aceptado. Se copia de Parametros al pedir con tarjeta.
   // Null: no se puede cancelar con cargo.
   porcentajeCancelacion Int?
@@ -502,6 +511,7 @@ model Pedido {
   actualizadoEn         DateTime             @updatedAt
   productos             PedidoProducto[]
   reclamos              Reclamo[]
+  reembolsos            Reembolso[]
   cambios               CambioSincronizado[]
   mensajes              MensajeCliente[]
   reportes              ReporteSoporte[]
@@ -575,10 +585,10 @@ model Pago {
   idPreferencia      String     @unique // Del checkout del proveedor
   idPago             String?    @unique // Del pago aprobado; con él se reembolsa
   estado             EstadoPago @default(PENDIENTE)
-  monto              Decimal    @db.Decimal(10, 2) // Total cobrado: comida + envío + cuota de servicio + propina
+  monto              Decimal    @db.Decimal(10, 2) // Lo cobrado a la tarjeta: el total del cliente menos el saldo que usó
   // Lo que cobra el proveedor. La absorbe Pedimo: se resta en el reporte de utilidad. Null hasta que se aprueba.
   comisionProcesador Decimal?   @db.Decimal(10, 2)
-  // Devolución parcial de un pedido cancelado con cargo. El pago sigue APROBADO. Null: no se ha devuelto.
+  // Lo devuelto de un pedido cancelado con cargo, o la suma de sus reembolsos por reporte. El pago sigue APROBADO. Null: no se ha devuelto.
   montoDevuelto      Decimal?   @db.Decimal(10, 2)
   creadoEn           DateTime   @default(now())
   actualizadoEn      DateTime   @updatedAt
@@ -689,6 +699,16 @@ model Parametros {
   cargoPrioridad             Decimal   @default(10) @db.Decimal(10, 2)
   // Parte de los productos que paga el cliente si cancela un pedido con tarjeta ya aceptado.
   cargoCancelacionPorcentaje Int       @default(50)
+  // Parte de los productos que Pedimo le abona al negocio si nadie tomó el pedido y se canceló. En 0 no se abona nada.
+  compensacionPorcentaje     Int       @default(0)
+  // Impuestos (calculos/impuestos.js). Cada corte usa los que había al empezar su lunes. Las retenciones en 0 están apagadas.
+  ivaPorcentaje              Decimal   @default(16) @db.Decimal(5, 2)
+  cobrarIvaComision          Boolean   @default(false)
+  // Sobre las ventas con tarjeta, sin su IVA. Con RFC de persona física, o sin datos fiscales.
+  retencionIsrConRfc         Decimal   @default(0) @db.Decimal(5, 2)
+  retencionIvaConRfc         Decimal   @default(0) @db.Decimal(5, 2)
+  retencionIsrSinRfc         Decimal   @default(0) @db.Decimal(5, 2)
+  retencionIvaSinRfc         Decimal   @default(0) @db.Decimal(5, 2)
   // Minutos que el repartidor espera a un cliente que no sale antes de poder cancelar.
   minutosEsperaCliente       Int       @default(10)
   // Al deber esto a Pedimo, el repartidor ya no toma pedidos en efectivo. En 0 no hay límite.
@@ -707,25 +727,34 @@ model Parametros {
 }
 
 model Corte {
-  id            Int         @id @default(autoincrement())
-  restauranteId Int
-  restaurante   Restaurante @relation(fields: [restauranteId], references: [id])
-  periodoInicio DateTime    @db.Date
-  periodoFin    DateTime    @db.Date
+  id             Int         @id @default(autoincrement())
+  restauranteId  Int
+  restaurante    Restaurante @relation(fields: [restauranteId], references: [id])
+  periodoInicio  DateTime    @db.Date
+  periodoFin     DateTime    @db.Date
   // Comisión de la semana antes de descuentos. La columna conserva su nombre original.
-  comisionTotal Decimal     @map("montoTotal") @db.Decimal(10, 2)
+  comisionTotal  Decimal     @map("montoTotal") @db.Decimal(10, 2)
   // Reclamos aprobados que se descontaron en este corte.
-  descuentos    Decimal     @default(0) @db.Decimal(10, 2)
-  // Saldo a favor que venía del corte anterior. A pagar = comisionTotal - descuentos - saldoAnterior, mínimo 0.
-  saldoAnterior Decimal     @default(0) @db.Decimal(10, 2)
+  descuentos     Decimal     @default(0) @db.Decimal(10, 2)
+  // Saldo a favor que venía del corte anterior. Con todos los montos se calcula quién paga: ver calculos/corte.js.
+  saldoAnterior  Decimal     @default(0) @db.Decimal(10, 2)
   // Comida de los pedidos pagados con tarjeta: Pedimo la cobró y se la debe al negocio. Si supera lo que el negocio
   // debe, Pedimo le paga la diferencia (hasta este monto). Ver calculos/corte.js.
-  comidaTarjeta Decimal     @default(0) @db.Decimal(10, 2)
-  fechaPago     DateTime?
-  estado        EstadoCorte @default(PENDIENTE)
-  pedidos       Pedido[]
-  reclamos      Reclamo[]
-  factura       Factura?
+  comidaTarjeta  Decimal     @default(0) @db.Decimal(10, 2)
+  // Lo que Pedimo le abona por pedidos que nadie tomó (Pedido.compensacion).
+  compensaciones Decimal     @default(0) @db.Decimal(10, 2)
+  // Reembolsos a clientes que le tocan al negocio.
+  cargos         Decimal     @default(0) @db.Decimal(10, 2)
+  // Impuestos con las tasas de esa semana. El IVA es el de la comisión; las retenciones, de sus ventas con tarjeta.
+  iva            Decimal     @default(0) @db.Decimal(10, 2)
+  retencionIsr   Decimal     @default(0) @db.Decimal(10, 2)
+  retencionIva   Decimal     @default(0) @db.Decimal(10, 2)
+  fechaPago      DateTime?
+  estado         EstadoCorte @default(PENDIENTE)
+  reembolsos     Reembolso[]
+  pedidos        Pedido[]
+  reclamos       Reclamo[]
+  factura        Factura?
 
   @@unique([restauranteId, periodoInicio])
   @@map("cortes")
@@ -757,8 +786,9 @@ model Factura {
   corteId       Int           @unique
   corte         Corte         @relation(fields: [corteId], references: [id], onDelete: Cascade)
   estado        EstadoFactura @default(SOLICITADA)
-  // Comisión del corte menos los descuentos por reclamos, al pedirla.
+  // Comisión del corte menos los descuentos por reclamos, al pedirla. Sin IVA.
   monto         Decimal       @db.Decimal(10, 2)
+  iva           Decimal       @default(0) @db.Decimal(10, 2)
   // Copia de DatosFiscales al pedirla: cambiarlos después no toca esta.
   rfc           String
   razonSocial   String
@@ -789,6 +819,41 @@ model Reclamo {
 
   @@index([pedidoId])
   @@map("reclamos")
+}
+
+enum ResponsableReembolso {
+  NEGOCIO
+  REPARTIDOR
+  PEDIMO
+}
+
+// Dinero que se le devuelve al cliente al resolver su reporte (src/reembolsos.js). Uno por reporte.
+// Un reclamo es otra cosa: le abona al negocio. Este, si el responsable es el negocio, se le cobra en su corte.
+model Reembolso {
+  id           Int                  @id @default(autoincrement())
+  reporteId    Int                  @unique
+  reporte      ReporteSoporte       @relation(fields: [reporteId], references: [id], onDelete: Restrict)
+  pedidoId     Int
+  pedido       Pedido               @relation(fields: [pedidoId], references: [id], onDelete: Restrict)
+  clienteId    Int
+  cliente      Cliente              @relation(fields: [clienteId], references: [id], onDelete: Restrict)
+  responsable  ResponsableReembolso
+  // monto = montoTarjeta + montoSaldo (CHECK en la migración).
+  monto        Decimal              @db.Decimal(10, 2)
+  montoTarjeta Decimal              @default(0) @db.Decimal(10, 2)
+  montoSaldo   Decimal              @default(0) @db.Decimal(10, 2)
+  // Solo si es del negocio: el corte en que se le cobró.
+  corteId      Int?
+  corte        Corte?               @relation(fields: [corteId], references: [id])
+  dia          DateTime             @db.Date // en México
+  creadoEn     DateTime
+  // Cuándo aceptó el procesador la devolución a la tarjeta. Sin parte a tarjeta, al crearlo. Null: falta, y se reintenta.
+  hechoEn      DateTime?
+
+  @@index([pedidoId])
+  @@index([clienteId])
+  @@index([corteId])
+  @@map("reembolsos")
 }
 
 model EntregaEfectivo {
@@ -937,6 +1002,7 @@ model Cliente {
   direcciones        DireccionCliente[]
   pedidos            Pedido[]
   reportes           ReporteSoporte[]
+  reembolsos         Reembolso[]
 
   @@map("clientes")
 }
@@ -1121,6 +1187,7 @@ model ReporteSoporte {
   latitud       Decimal?         @db.Decimal(9, 6)
   longitud      Decimal?         @db.Decimal(9, 6)
   fotos         Foto[] // Solo del cliente. Se borran 30 días después de resolverlo (src/limpieza.js)
+  reembolso     Reembolso?
 
   @@index([clienteId])
   @@index([repartidorId])

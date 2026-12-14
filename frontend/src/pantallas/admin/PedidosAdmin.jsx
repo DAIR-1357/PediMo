@@ -4,6 +4,7 @@ import { diaLocal } from '../../cierre.js'
 import Aviso from '../../componentes/Aviso.jsx'
 import CargosApp from '../../componentes/CargosApp.jsx'
 import Estado from '../../componentes/Estado.jsx'
+import Renglones from '../../componentes/Renglones.jsx'
 import Vacio from '../../componentes/Vacio.jsx'
 import { esRecoger } from '../../etapas.js'
 import { formatoHora, formatoPesos } from '../../formato.js'
@@ -50,7 +51,7 @@ function Pedido({ api, pedido: p, desbloquear, resolver }) {
       {p.sinRepartidor && <Aviso>Nadie lo ha tomado. Llama a un repartidor para que se active y lo tome.</Aviso>}
       {p.reembolsoPendiente && (
         <Aviso tipo="error">
-          Falta devolverle {p.cargo ? formatoPesos(p.cargo.devolucionCentavos) : 'el pago'} al cliente. Pedimo lo reintenta cada 10 minutos. Si sigue igual, devuélvelo desde tu cuenta de Mercado Pago.
+          Falta devolverle {p.cargo ? formatoPesos(p.cargo.devolucionCentavos - p.cargo.aSaldoCentavos) : 'el pago'} a la tarjeta del cliente. Pedimo lo reintenta cada 10 minutos. Si sigue igual, devuélvelo desde tu cuenta de Mercado Pago.
         </Aviso>
       )}
       <dl className="montos">
@@ -61,6 +62,7 @@ function Pedido({ api, pedido: p, desbloquear, resolver }) {
         <CargosApp {...p} />
         <dt>Total del cliente</dt>
         <dd>{formatoPesos(p.totalClienteCentavos)}</dd>
+        <Renglones filas={[['De ello, pagado con su saldo', p.saldoUsadoCentavos], ['Pedimo le cubre al negocio', p.compensacionCentavos]]} />
       </dl>
       {p.claveBloqueada && (
         <>

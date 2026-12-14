@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react'
 import { estadoCorte, sumarDias } from '../../admin/datos.js'
 import { diaLocal } from '../../cierre.js'
 import Aviso from '../../componentes/Aviso.jsx'
+import CargosCorte, { NotaReembolsos } from '../../componentes/CargosCorte.jsx'
 import Estado from '../../componentes/Estado.jsx'
 import Vacio from '../../componentes/Vacio.jsx'
 import { formatoFechaHora, formatoPesos } from '../../formato.js'
@@ -52,23 +53,9 @@ function Corte({ corte: c, hoy, generar, pagar }) {
             <dd>{c.canceladosCobrados}</dd>
           </>
         )}
-        <dt>Comisión</dt>
-        <dd>{formatoPesos(c.comisionCentavos)}</dd>
-        <dt>Descuentos por reclamos</dt>
-        <dd>{formatoPesos(c.descuentosCentavos)}</dd>
-        {c.saldoAnteriorCentavos > 0 && (
-          <>
-            <dt>Saldo a favor anterior</dt>
-            <dd>{formatoPesos(c.saldoAnteriorCentavos)}</dd>
-          </>
-        )}
-        {c.comidaTarjetaCentavos > 0 && (
-          <>
-            <dt>Productos pagados con tarjeta (los cobró Pedimo)</dt>
-            <dd>{formatoPesos(c.comidaTarjetaCentavos)}</dd>
-          </>
-        )}
+        <CargosCorte corte={c} etiquetaComision="Comisión" />
       </dl>
+      <NotaReembolsos cargos={c.cargos} />
       <dl className="montos montos-cierre">
         <dt>{recibe ? 'Pedimo paga al negocio' : 'A pagar'}</dt>
         <dd>{formatoPesos(recibe ? c.pagoAlNegocioCentavos : c.aPagarCentavos)}</dd>

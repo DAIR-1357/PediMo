@@ -9,11 +9,11 @@ import { borrarToken, guardarToken, leerToken } from '../../src/admin/sesion.js'
 const json = (cuerpo, status = 200) => async () => new Response(JSON.stringify(cuerpo), { status })
 
 test('prepararParametros: centavos y enteros; rechaza lo que no es un número', () => {
-  assert.deepEqual(prepararParametros({ cuota: '5', prioridad: '10', cancelar: '50', tope: '250.50', pedidos: ' 3 ', minutos: '15', repartidor: '25', espera: '12', deuda: '300', metaBono: '100', metaEntregas: '30', referidoBono: '50', referidoEntregas: '20', referidoDias: '30' }), {
-    cuotaServicioCentavos: 500, cargoPrioridadCentavos: 1000, cargoCancelacionPorcentaje: 50, topeEfectivoNuevoCentavos: 25050, pedidosParaConfianza: 3, minutosRespuestaNegocio: 15, minutosSinRepartidor: 25, minutosEsperaCliente: 12, topeDeudaRepartidorCentavos: 30000, bonoMetaCentavos: 10000, metaEntregas: 30, bonoReferidoCentavos: 5000, referidoEntregas: 20, referidoDias: 30,
+  assert.deepEqual(prepararParametros({ cuota: '5', prioridad: '10', cancelar: '50', tope: '250.50', pedidos: ' 3 ', minutos: '15', repartidor: '25', espera: '12', compensacion: '35', deuda: '300', metaBono: '100', metaEntregas: '30', referidoBono: '50', referidoEntregas: '20', referidoDias: '30' }), {
+    cuotaServicioCentavos: 500, cargoPrioridadCentavos: 1000, cargoCancelacionPorcentaje: 50, topeEfectivoNuevoCentavos: 25050, pedidosParaConfianza: 3, minutosRespuestaNegocio: 15, minutosSinRepartidor: 25, minutosEsperaCliente: 12, compensacionPorcentaje: 35, topeDeudaRepartidorCentavos: 30000, bonoMetaCentavos: 10000, metaEntregas: 30, bonoReferidoCentavos: 5000, referidoEntregas: 20, referidoDias: 30,
   })
-  for (const mal of [{ cuota: '' }, { prioridad: '' }, { cancelar: '50%' }, { tope: 'x' }, { pedidos: '1.5' }, { minutos: '' }, { repartidor: 'x' }, { espera: '' }, { deuda: '' }, { metaBono: '' }, { referidoDias: '1.5' }]) {
-    assert.throws(() => prepararParametros({ cuota: '5', prioridad: '10', cancelar: '50', tope: '300', pedidos: '2', minutos: '10', repartidor: '20', espera: '10', deuda: '300', metaBono: '100', metaEntregas: '30', referidoBono: '50', referidoEntregas: '20', referidoDias: '30', ...mal }))
+  for (const mal of [{ cuota: '' }, { prioridad: '' }, { cancelar: '50%' }, { tope: 'x' }, { pedidos: '1.5' }, { minutos: '' }, { repartidor: 'x' }, { espera: '' }, { compensacion: '35%' }, { deuda: '' }, { metaBono: '' }, { referidoDias: '1.5' }]) {
+    assert.throws(() => prepararParametros({ cuota: '5', prioridad: '10', cancelar: '50', tope: '300', pedidos: '2', minutos: '10', repartidor: '20', espera: '10', compensacion: '0', deuda: '300', metaBono: '100', metaEntregas: '30', referidoBono: '50', referidoEntregas: '20', referidoDias: '30', ...mal }))
   }
 })
 

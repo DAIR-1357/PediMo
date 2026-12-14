@@ -23,10 +23,10 @@ export default function EntregarEnLocal({ pedido: p, avisarListo, entregar, noRe
         : p.listoEn && <FormularioClave alEntregar={entregar} />}
       {p.listoEn && (
         <>
-          <p className="nota">Guárdalo hasta las {formatoHora(p.noRecogidoDesde)} y, si nadie llegó, repórtalo: Pedimo te lo paga igual.</p>
+          <p className="nota">Guárdalo hasta las {formatoHora(p.noRecogidoDesde)} y, si nadie llegó, repórtalo: Pedimo revisa qué pasó y te lo paga, salvo que haya sido falla del negocio.</p>
           <Confirmacion
             textoAbrir="Nadie pasó por él"
-            pregunta="El pedido se cancela y Pedimo revisa qué pasa con el pago del cliente. Tú lo cobras en tu corte."
+            pregunta="El pedido se cancela y Pedimo revisa qué pasó. Si no fue falla del negocio, lo cobras en tu corte."
             textoConfirmar="Confirmar que nadie llegó"
             alConfirmar={noRecogido}
           />

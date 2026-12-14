@@ -4,6 +4,7 @@ import { claveDe, paraServidor, subtotalCentavos } from '../../cliente/carrito.j
 import { irAPagar } from '../../cliente/pago.js'
 import { leerPropina, SIN_PROPINA } from '../../cliente/propina.js'
 import { leerReceptor } from '../../cliente/receptor.js'
+import { saldoAplicable } from '../../cliente/saldo.js'
 import Aviso from '../../componentes/Aviso.jsx'
 import BarraAccion from '../../componentes/BarraAccion.jsx'
 import Campo from '../../componentes/Campo.jsx'
@@ -11,6 +12,7 @@ import CargosApp from '../../componentes/CargosApp.jsx'
 import Icono from '../../componentes/Icono.jsx'
 import MontoProductos from '../../componentes/MontoProductos.jsx'
 import Opciones from '../../componentes/Opciones.jsx'
+import TotalConSaldo from '../../componentes/TotalConSaldo.jsx'
 import Vacio from '../../componentes/Vacio.jsx'
 import { formatoHora, formatoPesos } from '../../formato.js'
 import { nuevoIdRegistro } from '../../restaurante/registro.js'
@@ -27,7 +29,7 @@ import QuienRecibe from './QuienRecibe.jsx'
 
 const MAX_NOTAS = 300 // el mismo límite del servidor
 
-function Montos({ cotizacion: c, carrito, recoge, propinaCentavos, prioridadCentavos, cupon, programadoPara }) {
+function Montos({ cotizacion: c, carrito, recoge, propinaCentavos, prioridadCentavos, cupon, programadoPara, totalCentavos, saldoUsadoCentavos }) {
   return (
     <section className="tarjeta" aria-label="Total">
       <ul className="lista">
@@ -57,15 +59,14 @@ function Montos({ cotizacion: c, carrito, recoge, propinaCentavos, prioridadCent
           descuentoCuponCentavos={c.descuentoCuponCentavos}
           cupon={cupon}
         />
-        <dt className="monto-principal">Total</dt>
-        <dd className="monto-principal">{formatoPesos(c.totalCentavos + propinaCentavos + prioridadCentavos)}</dd>
+        <TotalConSaldo totalCentavos={totalCentavos} saldoUsadoCentavos={saldoUsadoCentavos} porPagar="Pagas" />
       </dl>
     </section>
   )
 }
 
 /**
- * Dirección, prioridad, pago, propina, cupón y total. Los montos son los del servidor, que al pedir vuelve a revisar el total.
+ * Dirección, prioridad, pago, propina, cupón, saldo y total. Los montos son los del servidor, que al pedir vuelve a revisar el total.
  * Al recoger en el local no hay dirección, hora, prioridad ni propina, y solo se paga con tarjeta.
  * @param negocio el del catálogo. @param direcciones puede estar vacía si recoge
  */
@@ -75,6 +76,7 @@ function Formulario({ api, carrito, vaciar, negocio, recoge, cambiarTipo, direcc
   const [propina, setPropina] = useState(SIN_PROPINA)
   const [prioridad, setPrioridad] = useState(false)
   const [cupon, setCupon] = useState(null)
+  const [conSaldo, setConSaldo] = useState(true)
   const [hora, setHora] = useState(null) // null: lo antes posible
   const [receptor, setReceptor] = useState(null) // null: lo recibe el cliente
   const notas = useRef(null)
@@ -99,6 +101,9 @@ function Formulario({ api, carrito, vaciar, negocio, recoge, cambiarTipo, direcc
   const prioridadCentavos = conPrioridad ? cargoPrioridadCentavos : 0
   const errorCupon = cupon === null ? null : (cotizacion?.errorCupon ?? null)
   const totalCentavos = cotizacion && cotizacion.totalCentavos + propinaCentavos + prioridadCentavos
+  const saldoPosible = cotizacion ? saldoAplicable(cotizacion, { totalCentavos, metodoPago }) : 0
+  const saldoUsadoCentavos = conSaldo ? saldoPosible : 0
+  const porPagarCentavos = cotizacion && totalCentavos - saldoUsadoCentavos
   const horas = cotizacion?.horasParaProgramar ?? []
   // Cerrado, o si la elegida ya pasó: la primera que se puede.
   const programadoPara = horas.length === 0 || (hora === null && cotizacion.abierto) ? null : horas.includes(hora) ? hora : horas[0]
@@ -108,7 +113,7 @@ function Formulario({ api, carrito, vaciar, negocio, recoge, cambiarTipo, direcc
   async function pedir() {
     const datos = pendiente ?? {
       ...JSON.parse(solicitud), metodoPago, propinaCentavos, prioridad: conPrioridad, ...(programadoPara && { programadoPara }),
-      ...(eligeReceptor && receptor && { receptor: leerReceptor(receptor) }), totalCentavos, notas: notas.current.value.trim(), idRegistro: nuevoIdRegistro(),
+      ...(eligeReceptor && receptor && { receptor: leerReceptor(receptor) }), usarSaldo: conSaldo, totalCentavos: porPagarCentavos, notas: notas.current.value.trim(), idRegistro: nuevoIdRegistro(),
     }
     let respuesta
     try {
@@ -128,7 +133,7 @@ function Formulario({ api, carrito, vaciar, negocio, recoge, cambiarTipo, direcc
   }
 
   const textoPedir = metodoPago === 'TARJETA' ? 'Pedir y pagar' : 'Pedir'
-  const textoBoton = cotizacion ? `${textoPedir} ${formatoPesos(totalCentavos)}` : textoPedir
+  const textoBoton = cotizacion ? `${textoPedir} ${formatoPesos(porPagarCentavos)}` : textoPedir
   const puedePedir = pendiente !== null || ((cotizacion?.abierto === true || programadoPara !== null) && puedePagar && faltaMinimo === 0 && !errorPropina && !errorCupon && !consulta.cargando)
 
   return (
@@ -201,8 +206,28 @@ function Formulario({ api, carrito, vaciar, negocio, recoge, cambiarTipo, direcc
       {eligeReceptor && <QuienRecibe valor={receptor} alCambiar={setReceptor} disabled={fijo} />}
       {!recoge && <Propina valor={propina} alCambiar={setPropina} error={errorPropina} disabled={fijo} />}
       <Cupon codigo={cupon} alCambiar={setCupon} descuentoCentavos={cotizacion?.descuentoCuponCentavos ?? 0} error={errorCupon} disabled={fijo} />
+      {saldoPosible > 0 && (
+        <section className="tarjeta" aria-labelledby="titulo-saldo">
+          <h2 id="titulo-saldo">Tu saldo a favor</h2>
+          <fieldset className="opciones-lista" aria-labelledby="titulo-saldo" disabled={fijo}>
+            <label>
+              <input type="checkbox" name="saldo" checked={conSaldo} onChange={(e) => setConSaldo(e.target.checked)} />
+              <span className="crece"><strong>Usarlo en este pedido</strong><br />Tienes {formatoPesos(cotizacion.saldoCentavos)}. Lo que no uses se queda en tu cuenta.</span>
+              <span>{formatoPesos(-saldoPosible)}</span>
+            </label>
+          </fieldset>
+          {metodoPago === 'TARJETA' && saldoPosible < cotizacion.saldoCentavos && (
+            <p className="nota">Con tarjeta se cobran al menos {formatoPesos(cotizacion.minimoTarjetaCentavos)}.</p>
+          )}
+        </section>
+      )}
       <EstadoConsulta consulta={consulta} />
-      {cotizacion && <Montos cotizacion={cotizacion} carrito={carrito} recoge={recoge} propinaCentavos={propinaCentavos} prioridadCentavos={prioridadCentavos} cupon={cupon} programadoPara={programadoPara} />}
+      {cotizacion && (
+        <Montos
+          cotizacion={cotizacion} carrito={carrito} recoge={recoge} propinaCentavos={propinaCentavos} prioridadCentavos={prioridadCentavos}
+          cupon={cupon} programadoPara={programadoPara} totalCentavos={totalCentavos} saldoUsadoCentavos={saldoUsadoCentavos}
+        />
+      )}
       {cotizacion?.abierto === false && programadoPara === null && <Aviso>El negocio está cerrado. Tu carrito sigue guardado para cuando abra.</Aviso>}
       <BarraAccion>
         {faltaMinimo > 0 && (

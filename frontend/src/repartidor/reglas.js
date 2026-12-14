@@ -66,10 +66,11 @@ export function notaGanancia({ propinaCentavos: propina = 0, cargoPrioridadCenta
   return partes.length > 0 ? `Tu ganancia incluye ${partes.join(' y ')}.` : null
 }
 
-/** El cupón lo paga Pedimo. Con tarjeta el repartidor no cobra, así que no le afecta. */
-export function notaCupon({ descuentoCuponCentavos: cupon = 0, metodoPago }) {
-  if (cupon === 0 || metodoPago === 'TARJETA') return null
-  return `El cliente usó un cupón y te paga ${formatoPesos(cupon)} menos. Pedimo te los abona en tu cuenta.`
+/** Lo que pone Pedimo por el cliente: su cupón y su saldo. Con tarjeta el repartidor no cobra, así que no le afecta. */
+export function notaCobroMenor({ descuentoCuponCentavos: cupon = 0, saldoUsadoCentavos: saldo = 0, metodoPago }) {
+  if (cupon + saldo === 0 || metodoPago === 'TARJETA') return null
+  const usado = [cupon > 0 && 'un cupón', saldo > 0 && 'su saldo'].filter(Boolean).join(' y ')
+  return `El cliente usó ${usado} y te paga ${formatoPesos(cupon + saldo)} menos. Pedimo te los abona en tu cuenta.`
 }
 
 /** El cliente no pagó: solo si el repartidor iba a cobrarle, con el pedido ya recogido. */

@@ -36,7 +36,7 @@ export default function CuentaRepartidor({ api, id }) {
               <dd>{formatoPesos(c.comisionEntregadaCentavos)}</dd>
               {c.descuentosCentavos > 0 && (
                 <>
-                  <dt>Descuentos por pedidos no entregados</dt>
+                  <dt>Descuentos por pedidos no entregados y reembolsos</dt>
                   <dd>{formatoPesos(c.descuentosCentavos)}</dd>
                 </>
               )}
@@ -77,6 +77,19 @@ export default function CuentaRepartidor({ api, id }) {
                     <li key={x.pedidoId} className="fila">
                       <span>Pedido {x.pedidoId}, {formatoDia(x.dia)}</span>
                       <span>{x.causa === null ? 'Por resolver' : textoCausa(x.causa)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {c.reembolsos.length > 0 && (
+              <>
+                <h3>Reembolsos a clientes a su cargo</h3>
+                <ul className="lista">
+                  {c.reembolsos.map((r, i) => (
+                    <li key={i} className="fila">
+                      <span>Pedido {r.pedidoId}, {formatoDia(r.dia)}</span>
+                      <strong>{formatoPesos(r.montoCentavos)}</strong>
                     </li>
                   ))}
                 </ul>

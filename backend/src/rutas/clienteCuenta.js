@@ -6,6 +6,7 @@ const express = require("express");
 const { ErrorEntrada, leerId, leerTexto } = require("../entrada");
 const { leerUbicacion } = require("../perfiles");
 const { identificarCliente } = require("../middleware/identificarCliente");
+const { leerSaldo } = require("../saldoCliente");
 const { registrarCalificacion } = require("./calificacionCliente");
 const { registrarChat } = require("./chat");
 const { registrarSoporte } = require("./soporte");
@@ -67,7 +68,8 @@ function crearRutasClienteCuenta(prisma, { ahora, registrarPedidos = () => {}, t
 
   router.get("/perfil", async (req, res) => {
     const { id, nombre, telefono, bloqueadoPorImpago } = req.cliente;
-    res.json({ ok: true, perfil: { id, nombre, telefono, bloqueadoPorImpago } });
+    const saldoCentavos = Math.max(0, await leerSaldo(prisma, id));
+    res.json({ ok: true, perfil: { id, nombre, telefono, bloqueadoPorImpago, saldoCentavos } });
   });
 
   router.patch("/perfil", async (req, res) => {
