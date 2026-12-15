@@ -46,7 +46,18 @@ Fuente de verdad: docs/Pedimo_Requerimientos.docx. Consulta solo la sección nec
 - Bonos del repartidor: meta semanal y bono por invitar, en Reglas; en 0 están apagados, y así empiezan. Los paga Pedimo en su cuenta. Un cambio de la meta aplica desde el lunes siguiente.
 - Emergencia: con un pedido activo, llama al 911 y avisa al panel con su ubicación, que se borra 30 días después de resolverse.
 - Demanda: el repartidor ve niveles por hora y por negocio, nunca cantidades. El seguro de accidentes solo aparece con una póliza vigente capturada en Reglas.
-- Repartidor: 18 años cumplidos. En motocicleta, licencia y seguro vigentes; en bicicleta no se piden.
+- Acceso: con Google o con correo y contraseña; el administrador, solo con correo. El teléfono no sirve para entrar. Cliente y trabajo son cuentas separadas, aunque usen el mismo correo. La cuenta de Google se reconoce por su identificador, no por su correo. Configuración en docs/acceso.md.
+- Teléfono verificado: por WhatsApp y una sola vez. El cliente, antes de su primer pedido; quien quiere unirse, antes de su solicitud. Lo necesitan el bloqueo, los cupones y "nadie toma su propio pedido": todo camino nuevo que cree pedidos de la app lo exige.
+- Repartidor: 18 años cumplidos. En motocicleta, licencia y seguro vigentes: vencidos no se activa ni toma pedidos, pero termina los que lleva; los renueva en su perfil y los aprueba el administrador. En bicicleta no se piden.
+- Pedido atorado: 30 minutos sin recoger o 60 sin entregar, de Reglas. Se avisa, y el administrador lo regresa a la lista, lo cancela o lo marca entregado.
+- Nadie toma su propio pedido: ni el repartidor lo ve si el cliente o quien recibe tiene su teléfono.
+- Bloqueo a mano: el administrador bloquea a un cliente con motivo. Ve sus pedidos, pero no puede pedir.
+- Eliminar la cuenta: el cliente, al momento, sin nada pendiente; repartidor y negocio la piden y el administrador la cierra al saldar. Se borran sus datos, también en pedidos y auditoría; quedan montos, fechas y cortes. Una tabla nueva con datos personales se agrega a backend/src/eliminarCuenta.js.
+- Selfie del repartidor: cada ciertos días, de Reglas; en 0 no se pide, y así empieza. La revisa una persona. Cambiar su foto de rostro también se aprueba.
+- Alcohol: solo en la app, apagado en Reglas, y el administrador autoriza a cada negocio. Quien entrega confirma la edad antes de la clave. Si es menor se cancela como cliente ausente, sin bloquearlo. Medicamentos con receta no se venden.
+- Existencias y horario por producto: opcionales, solo en la app. Se descuentan al pedir y regresan si se rechaza o cancela sin cargo antes de recogerlo: todo camino nuevo que cancele llama a regresarExistencias().
+- Agotado en un pedido hecho: el cliente elige al pedir si lo quitan o cancelan (por defecto, cancelar). El negocio lo quita al aceptar. Bajan productos, comisión y total; envío, cuota, propina y prioridad no. La diferencia va a la tarjeta y lo demás a su saldo.
+- Mensajes de contacto: llegan del formulario de la página pública, sin cuenta, con teléfono o correo. Se leen en el panel, en Mensajes, y se borran 90 días después de atenderlos.
 
 ## Reglas técnicas
 

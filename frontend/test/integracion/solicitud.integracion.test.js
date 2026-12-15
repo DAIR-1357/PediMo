@@ -6,7 +6,7 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import process from 'node:process'
 import test from 'node:test'
-import { conServidores, CONTRASENA_ADMIN, crearAdministrador, entrarEn, TELEFONO_ADMIN, URL_VITE } from './arnes.js'
+import { conServidores, correoDe, CONTRASENA_ADMIN, crearAdministrador, entrarEn, CORREO_ADMIN, URL_VITE } from './arnes.js'
 import { abrirNavegador } from './navegador.js'
 
 const { sembrar } = createRequire(import.meta.url)('../../../backend/prisma/seed.js')
@@ -63,29 +63,37 @@ test('registro, solicitud, corrección, aprobación y perfil en el navegador', (
     }
     const entrarAdmin = async () => {
       await ir('#/admin/solicitudes')
-      await entrarEn(nav, TELEFONO_ADMIN, CONTRASENA_ADMIN)
+      await entrarEn(nav, CORREO_ADMIN, CONTRASENA_ADMIN)
       await nav.esperarTexto(/Solicitudes/)
     }
     /** Sale del panel y entra como la persona, con la contraseña que creó al registrarse. */
     const entrarAprobado = async (telefono) => {
       await nav.esperarTexto(/Solicitud aprobada/)
       await nav.clic('Salir')
-      await entrarEn(nav, telefono, CLAVE)
+      await entrarEn(nav, correoDe(telefono), CLAVE)
     }
     const pedirCodigo = async (telefono) => {
       await nav.esperarTexto(/Crea tu cuenta/)
-      await nav.escribir('#telefono-registro', telefono)
+      await nav.escribir('#correo-registro', correoDe(telefono))
       await nav.clic('Enviar código')
       await nav.esperarTexto(/Escribe el código de 6 dígitos/)
-      return leerCodigo(telefono)
+      return leerCodigo(correoDe(telefono))
+    }
+    const verificarTelefono = async (telefono) => {
+      await nav.esperarTexto(/Verifica tu teléfono/)
+      await nav.escribir('#telefono-verificar', telefono)
+      await nav.clic('Enviar código')
+      await nav.esperarTexto(new RegExp(`al WhatsApp ${telefono}`))
+      await nav.escribir('#codigo', leerCodigo(telefono))
+      await nav.clic('Verificar')
+      await nav.esperarTexto(/Completa tu solicitud/)
     }
     const crearClave = async () => {
-      await nav.esperarTexto(/Teléfono verificado/)
+      await nav.esperarTexto(/Correo verificado/)
       await nav.escribir('#contrasena', CLAVE)
       await nav.escribir('#repetida', CLAVE)
       await captura('contrasena')
       await nav.clic('Guardar y continuar')
-      await nav.esperarTexto(/Completa tu solicitud/)
     }
 
     try {
@@ -94,23 +102,29 @@ test('registro, solicitud, corrección, aprobación y perfil en el navegador', (
         await nav.esperarTexto(/Quiero unirme/)
         await nav.clic('Quiero unirme como repartidor o negocio')
         await nav.esperarTexto(/Crea tu cuenta/)
-        await captura('telefono')
-        await nav.escribir('#telefono-registro', '5555555555')
+        await captura('correo')
+        await nav.escribir('#correo-registro', 'sin arroba')
         await nav.clic('Enviar código')
-        await nav.esperarTexto(/Ese teléfono no existe/)
+        await nav.esperarTexto(/correo/i)
         const codigo = await pedirCodigo('7478880001')
         await captura('codigo')
         await nav.escribir('#codigo', codigo === '000000' ? '000001' : '000000')
         await nav.clic('Verificar')
         await nav.esperarTexto(/no es correcto/)
-        // El teléfono recargó la página mientras veía WhatsApp.
+        // El teléfono recargó la página mientras veía su correo.
         await nav.comando('Page.reload')
         await nav.esperarTexto(/Ya tengo un código/)
         await nav.clic('Ya tengo un código')
-        await nav.esperarTexto(/WhatsApp 7478880001/)
+        await nav.esperarTexto(/al correo c7478880001@prueba\.test/)
         await nav.escribir('#codigo', codigo)
         await nav.clic('Verificar')
         await crearClave()
+        await nav.esperarTexto(/Verifica tu teléfono/)
+        await captura('telefono')
+        await nav.escribir('#telefono-verificar', '5555555555')
+        await nav.clic('Enviar código')
+        await nav.esperarTexto(/Ese teléfono no existe/)
+        await verificarTelefono('7478880001')
       })
 
       await t.test('1. repartidor en moto: sin licencia se le ofrece la bicicleta; con todo, envía', async () => {
@@ -147,11 +161,12 @@ test('registro, solicitud, corrección, aprobación y perfil en el navegador', (
         await nav.esperarTexto(/Quiero unirme/)
         await ir('#/registro')
         await nav.esperarTexto(/Crea tu cuenta/)
-        await nav.evaluar('() => { document.querySelector("#telefono-registro").value = "" }')
+        await nav.evaluar('() => { document.querySelector("#correo-registro").value = "" }')
         const codigo = await pedirCodigo('7478880002')
         await nav.escribir('#codigo', codigo)
         await nav.clic('Verificar')
         await crearClave()
+        await verificarTelefono('7478880002')
         await elegir('#tipo', 'RESTAURANTE')
         await nav.esperarTexto(/Toca el mapa justo donde/)
         await elegir('#giro', 'Otro')
@@ -184,7 +199,7 @@ test('registro, solicitud, corrección, aprobación y perfil en el navegador', (
         await nav.clic('Confirmar rechazo')
         await nav.esperarTexto(/Solicitud rechazada[\s\S]*Rosa Díaz/)
         await nav.clic('Salir')
-        await entrarEn(nav, '7478880001', CLAVE)
+        await entrarEn(nav, correoDe('7478880001'), CLAVE)
         await nav.esperarTexto(/Tu solicitud no se aprobó[\s\S]*La INE no se lee/)
         await captura('rechazada')
         await nav.clic('Corregir y reenviar')

@@ -10,7 +10,7 @@ import { setTimeout as pausa } from 'node:timers/promises'
 import { sumarDias } from '../../src/admin/datos.js'
 import { diaLocal } from '../../src/cierre.js'
 import { lunesDe } from '../../src/restaurante/textos.js'
-import { conServidores, CONTRASENA_ADMIN, crearAdministrador, darSolicitante, entrarEn, TELEFONO_ADMIN, TEXTO_INTENTOS, URL_API, URL_VITE } from './arnes.js'
+import { conServidores, correoDe, CONTRASENA_ADMIN, crearAdministrador, darSolicitante, entrarEn, CORREO_ADMIN, TEXTO_INTENTOS, URL_API, URL_VITE } from './arnes.js'
 import { abrirNavegador } from './navegador.js'
 
 const require = createRequire(import.meta.url)
@@ -19,7 +19,7 @@ const { deNegocio, enBicicleta } = require('../../../backend/test/ayudantes/soli
 const INE = 'ABCDEF12345678XY99'
 
 test('pantallas del administrador en el navegador', (t) =>
-  conServidores(t, async (prisma, { verificarBase, crearPedidoEjemplo, crearPedido, CLAVE_PRUEBA }) => {
+  conServidores(t, async (prisma, { verificarBase, crearPedidoEjemplo, crearPedido, CLAVE_PRUEBA }, { leerCodigo }) => {
     /** Tarifas del documento, sin el historial que crea esta prueba. Solo en pedimo_test. */
     const restaurarTarifas = async () => {
       await verificarBase(prisma)
@@ -76,7 +76,7 @@ test('pantallas del administrador en el navegador', (t) =>
       assert.doesNotMatch(html, /claveEntrega|auditor/i)
     }
     const entrar = async () => {
-      await entrarEn(nav, TELEFONO_ADMIN, CONTRASENA_ADMIN)
+      await entrarEn(nav, CORREO_ADMIN, CONTRASENA_ADMIN)
       await nav.esperarTexto(/Salir/)
     }
     let seguir = true
@@ -99,8 +99,8 @@ test('pantallas del administrador en el navegador', (t) =>
         assert.ok((await nav.esperarTexto(/Quiero unirme/)).includes(TEXTO_INTENTOS))
         assert.equal(await nav.evaluar('() => document.querySelector("nav")'), null)
         await clic('Entrar')
-        await nav.esperarTexto(/Escribe tu teléfono/)
-        await entrarEn(nav, TELEFONO_ADMIN, 'otra contraseña cualquiera')
+        await nav.esperarTexto(/Escribe tu correo/)
+        await entrarEn(nav, CORREO_ADMIN, 'otra contraseña cualquiera')
         assert.ok((await nav.esperarTexto(/Los datos de acceso no son correctos/)).includes(TEXTO_INTENTOS))
         assert.deepEqual((await guardado()).sesion, [])
         await captura('acceso')
@@ -180,14 +180,14 @@ test('pantallas del administrador en el navegador', (t) =>
         await nav.esperarTexto(/Contacto: 555-2/)
       })
 
-      await paso('6. menú: lo ve, pero no lo cambia', async () => {
+      await paso('6. menú: lo ve, y solo puede quitar un producto de la app', async () => {
         const { id } = await prisma.restaurante.findFirst({ where: { nombre: 'Taquería Lupita' } })
         await prisma.productoMenu.createMany({
           data: [{ restauranteId: id, nombre: 'Guisado', precio: '130.00' }, { restauranteId: id, nombre: 'Agua', precio: '10.00', activo: false }],
         })
         await nav.evaluar('() => { window.dispatchEvent(new Event("online")) }') // pide los datos de nuevo
         await nav.esperarTexto(/El negocio maneja su menú[\s\S]*Guisado\s+\$130\.00[\s\S]*Agua\s+Desactivado/)
-        assert.equal(await nav.evaluar(`() => document.querySelectorAll('[aria-label="Menú"] button').length`), 0)
+        assert.deepEqual(await nav.evaluar(`() => [...document.querySelectorAll('[aria-label="Menú"] button')].map((b) => b.textContent)`), ['Quitar Guisado de la app', 'Quitar Agua de la app'])
         await revisarAncho()
         await captura('restaurante')
       })
@@ -240,9 +240,9 @@ test('pantallas del administrador en el navegador', (t) =>
         const token = url.searchParams.get('text').match(new RegExp(`${URL_VITE}/#/activar/([\\w-]{43})\\s`))[1]
         return { token, telefono: url.pathname.replace('/52', '') }
       }
-      const entrarPorApi = async (telefono, secreto) => {
+      const entrarPorApi = async (correo, secreto) => {
         const r = await fetch(`${URL_API}/api/sesion`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ telefono, secreto }),
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ correo, secreto }),
         })
         return [r.status, await r.json()]
       }
@@ -251,20 +251,29 @@ test('pantallas del administrador en el navegador', (t) =>
         const html = await nav.evaluar('() => document.documentElement.outerHTML')
         assert.ok(![html, ...sesion, ...local, url].join('\n').includes(dato), 'Un dato secreto sigue en la página')
       }
-      /** Abre el enlace como la persona que lo recibió y crea su contraseña. El administrador sigue con su sesión en este equipo. */
-      const crearContrasena = async (token) => {
+      /** Abre el enlace como la persona que lo recibió , verifica su correo y crea su contraseña. Queda dentro; el administrador sigue con su sesión en este equipo. */
+      const crearContrasena = async (token, correo) => {
         await ir(`#/activar/${token}`)
-        await nav.esperarTexto(/Crea tu contraseña/)
+        await nav.esperarTexto(/Elige cómo vas a entrar/)
+        await nav.escribir('#correo-registro', correo)
+        await clic('Enviar código')
+        await nav.esperarTexto(/Escribe el código de 6 dígitos/)
+        await nav.escribir('#codigo', leerCodigo(correo))
+        await clic('Verificar')
+        await nav.esperarTexto(/Correo verificado/)
         await nav.escribir('#contrasena', CLAVE_NUEVA)
         await nav.escribir('#repetida', 'otra distinta')
-        await clic('Guardar contraseña')
+        await clic('Guardar y continuar')
         await nav.esperarTexto(/no coinciden/)
         await revisarAncho()
         await captura('activar')
         await nav.escribir('#repetida', CLAVE_NUEVA)
-        await clic('Guardar contraseña')
+        await clic('Guardar y continuar')
         await nav.esperarTexto(/Crea tu contraseña/, false)
         await revisarSin(token)
+        await nav.evaluar('() => { for (const r of ["repartidor", "restaurante"]) localStorage.removeItem(`pedimo.${r}Sesion`) }')
+        await nav.evaluar('() => { location.hash = "#/admin/pedidos" }')
+        await recargar()
       }
 
       await paso('8b. enlace de acceso: se confirma, se envía por WhatsApp y con él se crea la contraseña', async () => {
@@ -272,10 +281,7 @@ test('pantallas del administrador en el navegador', (t) =>
           await ir(`#/admin/${recurso}/${id}`)
           await nav.esperarTexto(/Todavía no puede entrar/)
           await clic('Enviar enlace de acceso')
-          await nav.esperarTexto(/Su contraseña anterior deja de servir/)
-          await campo('telefonoAcceso', TELEFONO_ADMIN)
-          await clic('Generar enlace')
-          await nav.esperarTexto(/Con ese teléfono ya entra el administrador/)
+          await nav.esperarTexto(/anteriores dejan de servir/)
           const telefono = rol === 'REPARTIDOR' ? '7471112233' : '7474445566'
           await campo('telefonoAcceso', telefono)
           assert.equal(await prisma.credencial.count({ where: { rol } }), 0) // sin confirmar no pasa nada
@@ -285,14 +291,14 @@ test('pantallas del administrador en el navegador', (t) =>
           await revisarAncho()
           await captura(`enlace-${recurso}`)
           await clic('Ya lo envié')
-          await nav.esperarTexto(/Todavía no crea su contraseña/)
+          await nav.esperarTexto(/Todavía no elige cómo entrar/)
           await revisarSin(enlace.token)
 
-          await crearContrasena(enlace.token)
-          const [status, entro] = await entrarPorApi(telefono, CLAVE_NUEVA)
+          await crearContrasena(enlace.token, correoDe(telefono))
+          const [status, entro] = await entrarPorApi(correoDe(telefono), CLAVE_NUEVA)
           assert.deepEqual([status, entro.rol, entro.id], [200, rol, id])
           await ir(`#/admin/${recurso}/${id}`)
-          await nav.esperarTexto(new RegExp(`Entra con el teléfono ${telefono}`))
+          await nav.esperarTexto(new RegExp(`Entra con el correo ${correoDe(telefono)}`))
         }
       })
 
@@ -367,7 +373,7 @@ test('pantallas del administrador en el navegador', (t) =>
         await nav.esperarTexto(/Motivo: Falta la foto del local[\s\S]*Rechazada 2 veces[\s\S]*Avisado por WhatsApp el/)
         await nav.esperarTexto(/Fuera de zona/, false)
 
-        const [status, entro] = await entrarPorApi('7478880001', CLAVE_NUEVA)
+        const [status, entro] = await entrarPorApi(correoDe('7478880001'), CLAVE_NUEVA)
         assert.deepEqual([status, entro.rol], [200, 'REPARTIDOR'])
         await prisma.solicitud.create({ data: { tipo: 'REPARTIDOR', nombre: 'Anterior', telefono: '7478880003' } })
         await mostrar('PENDIENTE')

@@ -21,6 +21,7 @@ const NOMBRES = {
   VEHICULO: "de tu vehículo",
   REPORTE: "del problema",
   DEPOSITO: "del comprobante",
+  SELFIE: "de tu selfie",
 };
 
 /** Para listas: nunca traen el contenido. */

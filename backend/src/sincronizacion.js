@@ -8,17 +8,22 @@
 const crypto = require("node:crypto");
 const { sinSecretos } = require("./claveEntrega");
 const { EstadoPedido } = require("@prisma/client");
+const { esFechaPosible } = require("./entrada");
+const { regresarExistencias } = require("./existencias");
 
 // Clave de entrega: se valida solo en el servidor. Con 3 intentos fallidos se bloquea
 // hasta que el administrador la desbloquee.
 const MAX_INTENTOS_CLAVE = 3;
+const LARGO_MOTIVO = 300; // el mismo que frontend/src/pantallas/FormularioMotivo.jsx
 const RAZON_CLAVE_INCORRECTA = "clave incorrecta";
 const RAZON_CLAVE_BLOQUEADA = "clave bloqueada: avisa a la plataforma";
 const RAZON_FALTA_CLAVE = "falta la clave de entrega";
+const RAZON_FALTA_EDAD = "falta confirmar que viste una identificación de quien lo recibe";
 const CAUSA_IMPAGO = "IMPAGO"; // el cliente no pagó
 const CAUSA_AUSENTE = "AUSENTE"; // no salió a recibirlo, y ya se le esperó
+const CAUSA_MENOR = "MENOR"; // lleva alcohol, y quien lo recibe es menor de edad o no se identificó
 /** Las que puede mandar el repartidor al cancelar. */
-const CAUSAS_REPARTIDOR = Object.freeze([CAUSA_IMPAGO, CAUSA_AUSENTE]);
+const CAUSAS_REPARTIDOR = Object.freeze([CAUSA_IMPAGO, CAUSA_AUSENTE, CAUSA_MENOR]);
 
 const ESTADOS = Object.freeze(Object.values(EstadoPedido));
 
@@ -42,6 +47,9 @@ class ErrorCambioInvalido extends TypeError {
     this.name = "ErrorCambioInvalido";
   }
 }
+
+/** PostgreSQL no acepta el carácter nulo ni un emoji partido, que puede salir del recorte. Un motivo largo se recorta: rechazarlo dejaría atorado un cambio que se hizo sin señal. */
+const limpiarMotivo = (motivo) => motivo.replaceAll("\0", "").trim().slice(0, LARGO_MOTIVO).toWellFormed().trim();
 
 function tieneMotivo(motivo) {
   return typeof motivo === "string" && motivo.trim().length > 0;
@@ -86,6 +94,12 @@ function razonAusente(pedido, { causa }, ahora) {
   return pedido.esperaHasta <= ahora ? null : "Todavía no termina el tiempo de espera";
 }
 
+/** Sin espera y sin bloquear al cliente: solo si el pedido lleva alcohol y ya lo recogió. */
+function razonMenor(pedido, { causa }) {
+  if (causa !== CAUSA_MENOR) return null;
+  return pedido.estado === "RECOGIDO" && pedido.requiereEdad ? null : "Solo se marca en un pedido con alcohol ya recogido";
+}
+
 /** Compara claves en tiempo constante. */
 function claveCoincide(recibida, guardada) {
   const a = Buffer.from(String(recibida).trim());
@@ -99,7 +113,7 @@ function validarCambio(cambio) {
   if (claveEntrega !== undefined && claveEntrega !== null && typeof claveEntrega !== "string") {
     throw new ErrorCambioInvalido("claveEntrega debe ser texto");
   }
-  if (typeof idCambio !== "string" || idCambio.trim() === "" || idCambio.length > 100) {
+  if (typeof idCambio !== "string" || idCambio.trim() === "" || idCambio.length > 100 || idCambio.includes("\0") || !idCambio.isWellFormed()) {
     throw new ErrorCambioInvalido("idCambio debe ser un texto de 1 a 100 caracteres");
   }
   if (!Number.isSafeInteger(pedidoId) || pedidoId <= 0) throw new ErrorCambioInvalido("pedidoId inválido");
@@ -112,7 +126,7 @@ function validarCambio(cambio) {
     throw new ErrorCambioInvalido("causa inválida");
   }
   const fecha = new Date(creadoEnCliente);
-  if (creadoEnCliente === undefined || creadoEnCliente === null || Number.isNaN(fecha.getTime())) {
+  if (creadoEnCliente === undefined || creadoEnCliente === null || !esFechaPosible(fecha)) {
     throw new ErrorCambioInvalido("creadoEnCliente debe ser una fecha válida");
   }
   return fecha;
@@ -170,7 +184,8 @@ async function bloquearPorImpago(tx, { id: pedidoId, clienteId, ausente }, repar
  *
  * @param tx cliente de transacción de Prisma
  * @param {{idCambio:string, pedidoId:number, repartidorId:number, estadoNuevo:string,
- *          motivoCancelacion?:string, causa?:"IMPAGO"|"AUSENTE", claveEntrega?:string, creadoEnCliente:string|Date}} cambio
+ *          motivoCancelacion?:string, causa?:"IMPAGO"|"AUSENTE"|"MENOR", claveEntrega?:string,
+ *          edadConfirmada?:boolean, creadoEnCliente:string|Date}} cambio
  * @param ahora hora del servidor: la del teléfono puede estar mal o ser de hace rato
  * @returns {Promise<{resultado:"APLICADO"|"RECHAZADO", pedido:object, repetido:boolean, razon?:string}>}
  * @throws {ErrorCambioInvalido} si el cambio está mal formado
@@ -179,7 +194,7 @@ async function bloquearPorImpago(tx, { id: pedidoId, clienteId, ausente }, repar
 async function aplicarCambio(tx, cambio, ahora = new Date()) {
   const creadoEnCliente = validarCambio(cambio);
   const { idCambio, pedidoId, repartidorId, estadoNuevo } = cambio;
-  const motivo = tieneMotivo(cambio.motivoCancelacion) ? cambio.motivoCancelacion.trim() : null;
+  const motivo = tieneMotivo(cambio.motivoCancelacion) ? limpiarMotivo(cambio.motivoCancelacion) : null;
 
   // Bloquea la fila del pedido: los cambios concurrentes al mismo pedido se aplican uno por uno,
   // y cada uno se valida contra el estado que dejó el anterior.
@@ -204,7 +219,7 @@ async function aplicarCambio(tx, cambio, ahora = new Date()) {
     creadoEnCliente,
   };
 
-  const razon = razonRechazo(pedido.estado, estadoNuevo, motivo) || razonPropiedad(pedido, estadoNuevo, repartidorId) || razonImpago(pedido, cambio) || razonAusente(pedido, cambio, ahora);
+  const razon = razonRechazo(pedido.estado, estadoNuevo, motivo) || razonPropiedad(pedido, estadoNuevo, repartidorId) || razonImpago(pedido, cambio) || razonAusente(pedido, cambio, ahora) || razonMenor(pedido, cambio);
   if (razon) {
     await tx.cambioSincronizado.create({ data: { ...registro, resultado: "RECHAZADO", razon } });
     return { resultado: "RECHAZADO", pedido, repetido: false, razon };
@@ -213,28 +228,33 @@ async function aplicarCambio(tx, cambio, ahora = new Date()) {
   // Clave de entrega (solo al pasar a ENTREGADO). Se revisa después de la transición
   // para no contar intentos en cambios que de todos modos serían inválidos.
   if (estadoNuevo === "ENTREGADO") {
-    const rechazo = await revisarClave(tx, pedido, cambio.claveEntrega, `repartidor:${repartidorId}`);
+    // La edad va antes que la clave: sin ella no se gasta un intento.
+    const sinEdad = pedido.requiereEdad && cambio.edadConfirmada !== true ? { razon: RAZON_FALTA_EDAD, pedido } : null;
+    const rechazo = sinEdad ?? await revisarClave(tx, pedido, cambio.claveEntrega, `repartidor:${repartidorId}`);
     if (rechazo) {
       await tx.cambioSincronizado.create({ data: { ...registro, resultado: "RECHAZADO", razon: rechazo.razon } });
       return { resultado: "RECHAZADO", pedido: rechazo.pedido, repetido: false, razon: rechazo.razon };
     }
   }
 
-  const datos = { estado: estadoNuevo, confirmarAntesDe: null };
+  const datos = { estado: estadoNuevo, confirmarAntesDe: null, atoradoEn: null };
   const suelta = estadoNuevo === "PENDIENTE";
   // Uno asignado en automático que no confirmó nunca fue suyo: los plazos del cliente no empiezan otra vez (src/repartir.js).
-  if (suelta) Object.assign(datos, { repartidorId: null, ...(pedido.confirmarAntesDe === null ? { soltadoEn: ahora, avisoRepartidorEn: null } : {}) });
+  if (suelta) Object.assign(datos, { repartidorId: null, asignadoEn: null, ...(pedido.confirmarAntesDe === null ? { soltadoEn: ahora, avisoRepartidorEn: null } : {}) });
   if (estadoNuevo === "ASIGNADO") datos.repartidorId = repartidorId;
-  if (estadoNuevo === "ENTREGADO") datos.entregadoEn = ahora;
+  if (estadoNuevo === "RECOGIDO") datos.recogidoEn = ahora;
+  if (estadoNuevo === "ENTREGADO") Object.assign(datos, { entregadoEn: ahora, ...(pedido.requiereEdad ? { edadRevisadaEn: ahora } : {}) });
   if (estadoNuevo === "CANCELADO") {
     datos.motivoCancelacion = motivo;
     // El negocio ya entregó los productos: el administrador decide quién los absorbe (rutas/admin/pedidos.js).
     datos.porResolver = pedido.estado === "RECOGIDO" && pedido.metodoPago === "TARJETA";
     datos.impago = cambio.causa === CAUSA_IMPAGO;
     datos.ausente = cambio.causa === CAUSA_AUSENTE;
+    datos.menor = cambio.causa === CAUSA_MENOR;
   }
 
   const actualizado = await tx.pedido.update({ where: { id: pedidoId }, data: datos });
+  if (estadoNuevo === "CANCELADO" && pedido.estado === "ASIGNADO") await regresarExistencias(tx, pedidoId); // no salió del negocio
 
   await tx.auditoria.create({
     data: {
@@ -260,6 +280,7 @@ module.exports = {
   RAZON_CLAVE_INCORRECTA,
   RAZON_CLAVE_BLOQUEADA,
   RAZON_FALTA_CLAVE,
+  RAZON_FALTA_EDAD,
   CAUSAS_REPARTIDOR,
   transicionValida,
   razonRechazo,

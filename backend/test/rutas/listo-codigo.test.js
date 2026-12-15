@@ -3,7 +3,7 @@
 const { describe, test, before, after, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const { crearApp } = require("../../src/app");
-const { sembrar } = require("../../prisma/seed");
+const { sembrar } = require("../ayudantes/reglas");
 const { crearClientePrueba, verificarBase, limpiarTablas, autorizar, crearPedidoEjemplo } = require("../ayudantes/baseDatos");
 
 describe("pedido listo y código de recogida en pedimo_test", () => {

@@ -3,7 +3,7 @@
 const { describe, test, before, after, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const { crearApp } = require("../../src/app");
-const { sembrar } = require("../../prisma/seed");
+const { sembrar } = require("../ayudantes/reglas");
 const { limpiar } = require("../../src/limpieza");
 const { crearTiempoReal } = require("../../src/tiempoReal");
 const { crearUbicaciones } = require("../../src/ubicaciones");

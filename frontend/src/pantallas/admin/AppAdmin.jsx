@@ -5,11 +5,13 @@ import Encabezado from '../../componentes/Encabezado.jsx'
 import Navegacion from '../../componentes/Navegacion.jsx'
 import { useTiempoReal } from '../../tiempoReal.js'
 import Clientes from './Clientes.jsx'
+import ContactoAdmin from './ContactoAdmin.jsx'
 import Cortes from './Cortes.jsx'
 import Cupones from './Cupones.jsx'
 import DepositosAdmin from './DepositosAdmin.jsx'
 import DetalleRepartidor from './DetalleRepartidor.jsx'
 import DetalleRestaurante from './DetalleRestaurante.jsx'
+import Documentos from './Documentos.jsx'
 import Emergencias from './Emergencias.jsx'
 import FacturasAdmin from './FacturasAdmin.jsx'
 import PedidosAdmin from './PedidosAdmin.jsx'
@@ -27,6 +29,7 @@ const SECCIONES = [
   ['solicitudes', 'Solicitudes'],
   ['restaurantes', 'Negocios'],
   ['repartidores', 'Repartidores'],
+  ['documentos', 'Documentos'],
   ['clientes', 'Clientes'],
   ['tarifas', 'Tarifas'],
   ['reglas', 'Reglas'],
@@ -36,14 +39,16 @@ const SECCIONES = [
   ['facturas', 'Facturas'],
   ['reclamos', 'Reclamos'],
   ['soporte', 'Soporte'],
+  ['contacto', 'Mensajes'],
   ['reportes', 'Reportes'],
 ]
-const TITULOS = { ...Object.fromEntries(SECCIONES), pedidos: 'Pedidos del día', clientes: 'Clientes bloqueados', depositos: 'Comprobantes de repartidores' }
+const TITULOS = { ...Object.fromEntries(SECCIONES), pedidos: 'Pedidos del día', clientes: 'Clientes de la app', documentos: 'Documentos de repartidores', depositos: 'Comprobantes de repartidores', contacto: 'Mensajes de la página' }
 
 function Pantalla({ ruta: { pantalla, id }, api }) {
   if (pantalla === 'restaurantes') return id ? <DetalleRestaurante key={id} api={api} id={id} /> : <Restaurantes api={api} />
   if (pantalla === 'repartidores') return id ? <DetalleRepartidor key={id} api={api} id={id} /> : <Repartidores api={api} />
   if (pantalla === 'solicitudes') return <Solicitudes api={api} />
+  if (pantalla === 'documentos') return <Documentos api={api} />
   if (pantalla === 'clientes') return <Clientes api={api} />
   if (pantalla === 'tarifas') return <Tarifas api={api} />
   if (pantalla === 'reglas') return <Reglas api={api} />
@@ -53,6 +58,7 @@ function Pantalla({ ruta: { pantalla, id }, api }) {
   if (pantalla === 'facturas') return <FacturasAdmin api={api} />
   if (pantalla === 'reclamos') return <ReclamosAdmin api={api} />
   if (pantalla === 'soporte') return <SoporteAdmin api={api} />
+  if (pantalla === 'contacto') return <ContactoAdmin api={api} />
   if (pantalla === 'reportes') return <Reportes api={api} />
   return <PedidosAdmin api={api} />
 }

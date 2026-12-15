@@ -8,7 +8,8 @@
     "pretest": "node test/ayudantes/prepararBase.js",
     "test": "node --test --test-concurrency=1 \"test/**/*.test.js\"",
     "seed": "node prisma/seed.js",
-    "crear-admin": "node scripts/crearAdministrador.js"
+    "crear-admin": "node scripts/crearAdministrador.js",
+    "asignar-correo": "node scripts/asignarCorreo.js"
   },
   "keywords": [],
   "author": "",
@@ -19,9 +20,15 @@
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
+    "google-auth-library": "^11.4.1",
+    "nodemailer": "^10.6.7",
     "pdfkit": "^0.21.0"
   },
   "devDependencies": {
     "prisma": "^6.19.3"
+  },
+  "overrides": {
+    "effect": "^3.22.6",
+    "deepmerge-ts": "^8.0.2"
   }
 }

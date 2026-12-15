@@ -3,7 +3,7 @@
 const { describe, test, before, after, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const { crearApp } = require("../../src/app");
-const { sembrar } = require("../../prisma/seed");
+const { sembrar } = require("../ayudantes/reglas");
 const { leerIne } = require("../../src/ine");
 const { crearRutas } = require("../../src/rutasMapa");
 const { vencerPedidos, MOTIVO_SIN_RESPUESTA, MOTIVO_SIN_PAGO } = require("../../src/vencimientos");
@@ -80,11 +80,21 @@ describe("pedidos de la app del cliente en pedimo_test", () => {
     const r = await comoAna("/cotizar", { cuerpo: { ...carrito(), productos: [{ productoId: taco.id, cantidad: 2, precioCentavos: 1 }, { productoId: agua.id, cantidad: 1 }] } });
     assert.equal(r.status, 200, r.texto);
     assert.deepEqual(r.datos.cotizacion, {
-      abierto: true, horasParaProgramar: [], distanciaKm: "1.45", montoComidaCentavos: 30000, descuentoCentavos: 0, tarifaClienteCentavos: 2500, cuotaServicioCentavos: 500, totalCentavos: 33000,
+      abierto: true, requiereEdad: false, horasParaProgramar: [], avisoHorario: null, distanciaKm: "1.45", montoComidaCentavos: 30000, descuentoCentavos: 0, tarifaClienteCentavos: 2500, cuotaServicioCentavos: 500, totalCentavos: 33000,
       descuentoCuponCentavos: 0, errorCupon: null, cargoPrioridadCentavos: 1000,
       maxPropinaCentavos: 20000, faltaMinimoCentavos: 0, tarjetaDisponible: false, saldoCentavos: 0, minimoTarjetaCentavos: 1000,
       cargoCancelacionPorcentaje: 50, motivoSinEfectivo: null,
     });
+  });
+
+  test("sin teléfono verificado puede cotizar, pero no pedir; la app sabe qué le falta", async () => {
+    await prisma.cliente.update({ where: { id: ana.id }, data: { telefono: null } });
+    assert.equal((await comoAna("/cotizar", { cuerpo: { ...carrito(), cupon: "NADA" } })).status, 200);
+    const r = await pedir();
+    assert.deepEqual([r.status, r.datos.faltaTelefono, /verifica tu teléfono/.test(r.datos.error)], [409, true, true]);
+    assert.equal(await prisma.pedido.count(), 0);
+    await prisma.cliente.update({ where: { id: ana.id }, data: { telefono: "7471112233" } });
+    assert.equal((await pedir()).status, 201);
   });
 
   test("flujo completo: pide, el negocio acepta, el repartidor toma y entrega con la clave", async () => {

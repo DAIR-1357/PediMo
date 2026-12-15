@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { apagarAvisos } from '../../avisos.js'
 import { crearApiCliente } from '../../cliente/api.js'
 import { CARRITO_VACIO, contarProductos, guardarCarrito, leerCarrito } from '../../cliente/carrito.js'
+import { useFavoritos } from '../../cliente/useFavoritos.js'
 import Encabezado from '../../componentes/Encabezado.jsx'
 import EstadoConexion from '../../componentes/EstadoConexion.jsx'
 import Navegacion from '../../componentes/Navegacion.jsx'
@@ -42,7 +43,7 @@ const SECCION_DE = {
   negocio: 'inicio', confirmar: 'carrito', pedido: 'pedidos', 'pago-simulado': 'pedidos', direcciones: 'perfil', soporte: 'perfil', entrar: 'perfil', registro: 'perfil',
 }
 
-/** Pantallas con cuenta. Con token null se siguen viendo: solo falta la contraseña. */
+/** Pantallas con cuenta. Con token null se siguen viendo: solo falta volver a entrar. */
 function ConCuenta({ ruta, sesion, releer, cerrar, carrito, setCarrito, alRearmar }) {
   const [api] = useState(() => crearApiCliente(sesion.id, { alPerderAcceso: releer }))
 
@@ -51,9 +52,9 @@ function ConCuenta({ ruta, sesion, releer, cerrar, carrito, setCarrito, alRearma
     window.dispatchEvent(new Event(EVENTO_ENTRAR))
   }
 
-  function salir() {
+  function salir(ruta = INICIO_CLIENTE) {
     setCarrito(CARRITO_VACIO) // el teléfono puede ser de alguien más
-    irA(INICIO_CLIENTE)
+    irA(ruta)
     cerrar()
     if (esApp()) apagarAvisos().catch(() => {})
   }
@@ -61,7 +62,7 @@ function ConCuenta({ ruta, sesion, releer, cerrar, carrito, setCarrito, alRearma
   return (
     <>
       {sesion.token === null && (
-        <RenovarAcceso rol="cliente" id={sesion.id} aviso="Tu sesión venció. Escribe tu contraseña para continuar." alEntrar={alVolverAEntrar} />
+        <RenovarAcceso rol="cliente" id={sesion.id} aviso="Tu sesión venció. Vuelve a entrar para continuar." alEntrar={alVolverAEntrar} />
       )}
       {ruta.pantalla === 'confirmar' && <Confirmar api={api} carrito={carrito} vaciar={() => setCarrito(CARRITO_VACIO)} />}
       {ruta.pantalla === 'pedidos' && <MisPedidos api={api} carrito={carrito} alRearmar={alRearmar} />}
@@ -72,7 +73,7 @@ function ConCuenta({ ruta, sesion, releer, cerrar, carrito, setCarrito, alRearma
       {ruta.pantalla === 'soporte' && (
         <Soporte key={ruta.id} obtener={api.obtenerReportes} enviar={api.enviarReporte} pedidoId={ruta.id} deCliente />
       )}
-      {ruta.pantalla === 'perfil' && <PerfilCliente api={api} salir={salir} />}
+      {ruta.pantalla === 'perfil' && <PerfilCliente api={api} salir={() => salir()} alEliminar={() => salir('#/cuenta-eliminada')} />}
     </>
   )
 }
@@ -85,6 +86,7 @@ export default function AppCliente({ ruta, sesion, releer, cerrar }) {
   const { pantalla, id } = ruta
   const [carrito, setCarritoLocal] = useState(() => leerCarrito())
   const [avisoCarrito, setAvisoCarrito] = useState(null)
+  const favoritos = useFavoritos(sesion, releer)
   const volver = useRef(INICIO_CLIENTE)
   const pideCuenta = CON_SESION.includes(pantalla)
   const conAcceso = Boolean(sesion?.token)
@@ -132,11 +134,11 @@ export default function AppCliente({ ruta, sesion, releer, cerrar }) {
     <div className="app app-lateral">
       <Encabezado titulo={TITULOS[pantalla]} conexion={<EstadoConexion textoListo="Conexión recuperada" />} />
       <main>
-        {pantalla === 'inicio' && <Inicio />}
-        {pantalla === 'negocio' && <Negocio key={id} negocioId={id} carrito={carrito} setCarrito={setCarrito} />}
+        {pantalla === 'inicio' && <Inicio favoritos={favoritos?.ids} />}
+        {pantalla === 'negocio' && <Negocio key={id} negocioId={id} favoritos={favoritos} carrito={carrito} setCarrito={setCarrito} />}
         {pantalla === 'carrito' && <Carrito carrito={carrito} setCarrito={setCarrito} aviso={avisoCarrito} />}
         {pantalla === 'pago-simulado' && <PagoSimulado idPreferencia={id} />}
-        {pantalla === 'registro' && <Registro paraCliente alTerminar={alEntrar} />}
+        {pantalla === 'registro' && <Registro tipo="cliente" alTerminar={alEntrar} />}
         {(pantalla === 'entrar' || (pideCuenta && sesion === null)) && (
           <>
             <AccesoCliente aviso={pantalla === 'confirmar' ? 'Entra o crea tu cuenta para terminar tu pedido.' : null} alEntrar={alEntrar} />

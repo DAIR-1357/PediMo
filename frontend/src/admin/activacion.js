@@ -7,16 +7,16 @@ export const enlaceActivacion = (token, { origin, pathname }) => `${origin}${pat
 
 export function enlaceWhatsApp({ nombre, telefono, token }, ubicacion) {
   const mensaje =
-    `Hola, ${nombre}. Entra a este enlace para crear tu contraseña de Pedimo: ${enlaceActivacion(token, ubicacion)}\n\n` +
+    `Hola, ${nombre}. Entra a este enlace para elegir cómo entrar a tu cuenta de Pedimo: ${enlaceActivacion(token, ubicacion)}\n\n` +
     'Sirve una sola vez y vence en 48 horas. No lo compartas con nadie.'
   return abrirChat(telefono, mensaje)
 }
 
-/** Aviso de solicitud aprobada. No lleva ningún acceso: entra con la contraseña que ya creó. */
+/** Aviso de solicitud aprobada. No lleva ningún acceso: entra con la cuenta que ya creó. */
 export function enlaceAprobada({ nombre, telefono }, { origin, pathname }) {
   const mensaje =
     `Hola, ${nombre}. Tu solicitud para unirte a Pedimo se aprobó.\n\n` +
-    `Entra con tu teléfono y la contraseña que creaste: ${origin}${pathname}`
+    `Entra igual que cuando creaste tu cuenta, con Google o con tu correo: ${origin}${pathname}`
   return abrirChat(telefono, mensaje)
 }
 
@@ -25,6 +25,6 @@ export function enlaceRechazo({ nombre, telefono, motivo }, { origin, pathname }
   const mensaje =
     `Hola, ${nombre}. Revisamos tu solicitud para unirte a Pedimo y por ahora no podemos aprobarla.\n\n` +
     `Motivo: ${motivo.trim()}\n\n` +
-    `Si puedes corregirlo, entra con tu teléfono y envíala otra vez: ${origin}${pathname}#/solicitud`
+    `Si puedes corregirlo, entra a tu cuenta y envíala otra vez: ${origin}${pathname}#/solicitud`
   return abrirChat(telefono, mensaje)
 }

@@ -4,6 +4,10 @@
 
 const { ErrorEntrada, leerId, leerTexto } = require("../entrada");
 const { pedidoCliente } = require("../avisos/destinos");
+const { aPesos } = require("../calculos/dinero");
+const { montosPedido } = require("../calculos/montosPedido");
+const { regresarExistencias } = require("../existencias");
+const { leerQuitar, quitarAgotados } = require("../quitarAgotados");
 const { esRecoger } = require("../recoger");
 const { datosAlAceptar, estaApartado, textoHora } = require("../programados");
 
@@ -19,6 +23,7 @@ async function rechazarPedidoApp(tx, { pedidoId, restauranteId, motivo, usuario 
   const where = { id: pedidoId, estado: "POR_CONFIRMAR", ...(restauranteId ? { restauranteId } : {}) };
   const { count } = await tx.pedido.updateMany({ where, data: { estado: "RECHAZADO", motivoRechazo: motivo } });
   if (count === 0) return null;
+  await regresarExistencias(tx, pedidoId);
   await tx.auditoria.create({
     data: { entidad: "Pedido", entidadId: String(pedidoId), accion: "RECHAZADO", valorNuevo: { motivo }, usuario },
   });
@@ -31,9 +36,11 @@ function registrarPedidosApp(router, prisma, { ahora, reparto, tiempoReal, envia
     avisarCuenta(prisma, enviarAviso, { clienteId: pedido.clienteId }, { titulo: `Tu pedido de ${pedido.restaurante?.nombre ?? "Pedimo"}`, texto, ...pedidoCliente(pedido.id) }, { ahora: ahora() });
 
   // minutos: en cuánto estará listo. Uno programado no los usa: debe estar listo para su hora.
+  // quitar: los renglones agotados, si el cliente permitió mandar lo demás (src/quitarAgotados.js).
   router.post("/pedidos/:id/aceptar", async (req, res) => {
     const pedidoId = leerId(req.params.id, "del pedido");
     const minutos = req.body?.minutos;
+    const quitar = leerQuitar(req.body?.quitar);
     const restauranteId = req.restaurante.id;
     const instante = ahora();
     const previo = await prisma.pedido.findFirst({ where: { id: pedidoId, restauranteId }, select: { programadoPara: true } });
@@ -52,14 +59,17 @@ function registrarPedidosApp(router, prisma, { ahora, reparto, tiempoReal, envia
       await tx.auditoria.create({
         data: { entidad: "Pedido", entidadId: String(pedidoId), accion: "ACEPTADO", valorNuevo: programadoPara ? { programadoPara } : { minutos }, usuario: req.usuario },
       });
+      if (quitar.length > 0) await quitarAgotados(tx, { pedidoId, ids: quitar, usuario: req.usuario });
       return tx.pedido.findUnique({ where: { id: pedidoId }, include: { ...incluir, restaurante: { select: { nombre: true } } } });
     });
+    if (pagos && pedido.quitados?.aTarjetaCentavos > 0) await pagos.devolverQuitado(pedidoId);
     res.json({ ok: true, pedido: presentar(pedido, req) });
     // El apartado se ofrece después (src/vencimientos.js). El que recoge el cliente, nunca.
     const ofrecido = !estaApartado(pedido) && !esRecoger(pedido);
     tiempoReal.avisarPedido(pedido, { disponibles: ofrecido });
     if (ofrecido) reparto.ofrecer({ pedido, negocio: req.restaurante.nombre, ahora: instante });
-    avisarCliente(pedido, programadoPara ? `El negocio aceptó tu pedido para las ${textoHora(programadoPara)}` : `El negocio aceptó tu pedido. Estará listo en unos ${minutos} minutos`);
+    const cuando = programadoPara ? `El negocio aceptó tu pedido para las ${textoHora(programadoPara)}` : `El negocio aceptó tu pedido. Estará listo en unos ${minutos} minutos`;
+    avisarCliente(pedido, pedido.quitados ? `${cuando}. Se agotó ${pedido.quitados.productos.map((p) => p.nombre).join(", ")}: ahora son $${aPesos(montosPedido(pedido).totalClienteCentavos)}` : cuando);
   });
 
   router.post("/pedidos/:id/rechazar", async (req, res) => {

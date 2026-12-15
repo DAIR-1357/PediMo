@@ -11,9 +11,12 @@ const { promediosPublicos } = require("../calificaciones");
 const { INCLUIR_GRUPOS, presentarGrupos } = require("../opciones");
 const { cargarParametros } = require("../configuracion");
 const { estaAbierto, horasParaProgramar, proximaApertura } = require("../horario");
+const { crearLimiteIp } = require("../limiteIp");
 const { MINUTOS_TRASLADO } = require("../limites");
 const { urlImagen } = require("../imagenes");
 const { buscarEn } = require("../busqueda");
+const { fueraDeHorario, quedanPocos } = require("../existencias");
+const { productosVisibles } = require("../productosApp");
 
 const MAX_BUSQUEDA = 60;
 const MAX_RESULTADOS = 30;
@@ -57,40 +60,48 @@ function presentarNegocio(r, instante, { envio, promociones, promedios, conTarje
   };
 }
 
-/** precioCentavos es lo que paga: con promoción, precioListaCentavos trae el precio sin descuento. */
-function presentarProducto(p, promociones) {
+/**
+ * precioCentavos es lo que paga: con promoción, precioListaCentavos trae el precio sin descuento.
+ * @param cuando { instante, horas }: ahora, y las horas de hoy para las que el negocio acepta pedidos programados
+ */
+function presentarProducto(p, promociones, { instante, horas }) {
   return {
     id: p.id,
     nombre: p.nombre,
     descripcion: p.descripcion,
     ...precioVigente({ productoId: p.id, precioCentavos: aCentavos(p.precio) }, promociones),
     imagen: urlImagen(p.imagenId),
+    esAlcohol: p.esAlcohol === true, // solo para mayores de edad
+    quedan: quedanPocos(p), // null: hay suficientes
+    fueraDeHorario: fueraDeHorario(p, instante, horas), // null: se vende ahora
   };
 }
 
 /** Agrupa por sección respetando el orden del negocio; las secciones salen en el orden de su primer producto. */
-function agruparMenu(productos, promociones = []) {
+function agruparMenu(productos, promociones = [], cuando) {
   const secciones = new Map();
   for (const p of productos) {
     const nombre = p.seccion ?? SECCION_SIN_NOMBRE;
     if (!secciones.has(nombre)) secciones.set(nombre, []);
-    secciones.get(nombre).push({ ...presentarProducto(p, promociones), grupos: presentarGrupos(p) });
+    secciones.get(nombre).push({ ...presentarProducto(p, promociones, cuando), grupos: presentarGrupos(p) });
   }
   return [...secciones].map(([nombre, lista]) => ({ nombre, productos: lista }));
 }
 
 const ORDEN_PRODUCTOS = [{ orden: "asc" }, { nombre: "asc" }, { id: "asc" }];
 
-function crearRutasCatalogo(prisma, { ahora, conTarjeta = false }) {
+/** @param limiteBusqueda búsquedas por IP (src/limiteIp.js): cada una compara todo el catálogo */
+function crearRutasCatalogo(prisma, { ahora, conTarjeta = false, limiteBusqueda }) {
   const router = express.Router();
+  const busquedas = crearLimiteIp({ ...limiteBusqueda, ahora });
 
-  /** Envío más barato vigente: "Envío desde $20". Sin tarifas configuradas, null. */
-  async function envioDesde(instante) {
+  /** envio: el más barato vigente ("Envío desde $20"); sin tarifas configuradas, null. visibles: filtro de los productos que se muestran. */
+  async function leerReglas(instante) {
     try {
-      const { tramos } = await cargarParametros(prisma, instante);
-      return aCentavos(tramos[0].tarifaCliente);
+      const parametros = await cargarParametros(prisma, instante);
+      return { envio: aCentavos(parametros.tramos[0].tarifaCliente), visibles: productosVisibles(parametros) };
     } catch {
-      return null;
+      return { envio: null, visibles: productosVisibles({ ventaAlcohol: false }) };
     }
   }
 
@@ -111,12 +122,13 @@ function crearRutasCatalogo(prisma, { ahora, conTarjeta = false }) {
   router.get("/negocios", async (req, res) => {
     const categoriaId = req.query.categoria === undefined ? null : leerId(String(req.query.categoria), "de la categoría");
     const q = leerBusqueda(req.query.q);
+    if (q) busquedas.contar(req.ip);
     const instante = ahora();
     const visibles = await prisma.restaurante.findMany({ where: { ...VISIBLE, ...(categoriaId ? { categoriaId } : {}) }, include: { categoria: true } });
     const negocios = q ? buscarEn(q, visibles.map(negocioBuscable))[0].map((e) => e.negocio) : visibles;
     const ids = negocios.map((r) => r.id);
-    const [envio, promociones, promedios] = await Promise.all([
-      envioDesde(instante), promocionesVigentes(prisma, ids, instante), promediosPublicos(prisma, ids),
+    const [{ envio }, promociones, promedios] = await Promise.all([
+      leerReglas(instante), promocionesVigentes(prisma, ids, instante), promediosPublicos(prisma, ids),
     ]);
     res.json({ ok: true, negocios: ordenar(negocios.map((r) => presentarNegocio(r, instante, { envio, promociones, promedios, conTarjeta }))) });
   });
@@ -124,19 +136,20 @@ function crearRutasCatalogo(prisma, { ahora, conTarjeta = false }) {
   router.get("/negocios/:id", async (req, res) => {
     const id = leerId(req.params.id, "del negocio");
     const instante = ahora();
+    const { envio, visibles } = await leerReglas(instante);
     const r = await prisma.restaurante.findFirst({
       where: { id, ...VISIBLE },
-      include: { categoria: true, productos: { where: { activo: true }, orderBy: ORDEN_PRODUCTOS, include: INCLUIR_GRUPOS } },
+      include: { categoria: true, productos: { where: visibles, orderBy: ORDEN_PRODUCTOS, include: INCLUIR_GRUPOS } },
     });
     if (!r) throw new ErrorEntrada("Este negocio no está disponible", 404);
     const [promociones, promedios] = await Promise.all([promocionesVigentes(prisma, [r.id], instante), promediosPublicos(prisma, [r.id])]);
     res.json({
       ok: true,
       negocio: {
-        ...presentarNegocio(r, instante, { envio: await envioDesde(instante), promociones, promedios, conTarjeta }),
+        ...presentarNegocio(r, instante, { envio, promociones, promedios, conTarjeta }),
         direccion: r.direccion,
         horario: r.horario,
-        secciones: agruparMenu(r.productos, promociones.get(r.id)),
+        secciones: agruparMenu(r.productos, promociones.get(r.id), { instante, horas: horasParaProgramar(r, instante) }),
       },
     });
   });
@@ -144,11 +157,12 @@ function crearRutasCatalogo(prisma, { ahora, conTarjeta = false }) {
   router.get("/buscar", async (req, res) => {
     const q = leerBusqueda(req.query.q);
     if (!q) return res.json({ ok: true, negocios: [], productos: [] });
+    busquedas.contar(req.ip);
     const instante = ahora();
-    const [visibles, menu, envio] = await Promise.all([
+    const { envio, visibles: productosEnApp } = await leerReglas(instante);
+    const [visibles, menu] = await Promise.all([
       prisma.restaurante.findMany({ where: VISIBLE, include: { categoria: true } }),
-      prisma.productoMenu.findMany({ where: { activo: true, restaurante: VISIBLE }, select: { id: true, nombre: true, descripcion: true }, orderBy: ORDEN_PRODUCTOS }),
-      envioDesde(instante),
+      prisma.productoMenu.findMany({ where: { ...productosEnApp, restaurante: VISIBLE }, select: { id: true, nombre: true, descripcion: true }, orderBy: ORDEN_PRODUCTOS }),
     ]);
     const [porNegocio, porProducto] = buscarEn(q, visibles.map(negocioBuscable), menu.map((p) => ({ id: p.id, nombre: p.nombre, otros: [p.descripcion] })));
     const negocios = porNegocio.slice(0, MAX_RESULTADOS).map((e) => e.negocio);
@@ -156,7 +170,7 @@ function crearRutasCatalogo(prisma, { ahora, conTarjeta = false }) {
     const completos = new Map(
       (await prisma.productoMenu.findMany({
         where: { id: { in: idsProductos } },
-        include: { restaurante: { select: { id: true, nombre: true, abierto: true, horario: true, fechasEspeciales: true, pausadoHasta: true } } },
+        include: { restaurante: { select: { id: true, nombre: true, abierto: true, horario: true, fechasEspeciales: true, pausadoHasta: true, tiempoPreparacionMin: true } } },
       })).map((p) => [p.id, p])
     );
     const productos = idsProductos.map((id) => completos.get(id)).filter(Boolean); // uno pudo borrarse entre las dos consultas
@@ -171,7 +185,7 @@ function crearRutasCatalogo(prisma, { ahora, conTarjeta = false }) {
         .map((r) => presentarNegocio(r, instante, { envio, promociones, promedios, conTarjeta }))
         .sort((a, b) => Number(b.abierto) - Number(a.abierto)),
       productos: productos.map((p) => ({
-        ...presentarProducto(p, promociones.get(p.restauranteId) ?? []),
+        ...presentarProducto(p, promociones.get(p.restauranteId) ?? [], { instante, horas: horasParaProgramar(p.restaurante, instante) }),
         negocio: { id: p.restaurante.id, nombre: p.restaurante.nombre, abierto: estaAbierto(p.restaurante, instante) },
       })),
     });

@@ -11,12 +11,13 @@ import MenuCuenta from './componentes/MenuCuenta.jsx'
 import Navegacion from './componentes/Navegacion.jsx'
 import Vacio from './componentes/Vacio.jsx'
 import { AccesoUnico, RenovarAcceso } from './pantallas/Acceso.jsx'
-import Activar from './pantallas/Activar.jsx'
 import AppSolicitante from './pantallas/AppSolicitante.jsx'
 import Cierre from './pantallas/Cierre.jsx'
 import Demanda from './pantallas/Demanda.jsx'
 import Seguro from './pantallas/Seguro.jsx'
 import CuentaBancaria from './pantallas/CuentaBancaria.jsx'
+import Documentos from './pantallas/Documentos.jsx'
+import PaginaEliminarCuenta, { CuentaEliminada, SolicitarEliminacion } from './pantallas/EliminarCuenta.jsx'
 import Invitar from './pantallas/Invitar.jsx'
 import Detalle from './pantallas/Detalle.jsx'
 import Disponibles from './pantallas/Disponibles.jsx'
@@ -166,12 +167,12 @@ function AppRepartidor({ sesion, ruta, releer, cerrar }) {
         </MenuCuenta>
       </Encabezado>
       <main>
-        {/* Los pedidos siguen a la vista y se pueden registrar cambios: la cola se envía al escribir la contraseña. */}
+        {/* Los pedidos siguen a la vista y se pueden registrar cambios: la cola se envía al volver a entrar. */}
         {sinSesion && (
           <RenovarAcceso
             rol="repartidor"
             id={repartidorId}
-            aviso="Tu sesión venció. Escribe tu contraseña para enviar tus cambios y recibir pedidos."
+            aviso="Tu sesión venció. Vuelve a entrar para enviar tus cambios y recibir pedidos."
             alEntrar={alVolverAEntrar}
           />
         )}
@@ -195,9 +196,14 @@ function AppRepartidor({ sesion, ruta, releer, cerrar }) {
           perfil ? (
             <>
               <Perfil perfil={perfil} resumen={resumen} guardar={guardarPerfil} obtenerFoto={acciones.obtenerFoto} />
+              {perfil.tipoVehiculo === 'MOTOCICLETA' && <Documentos perfil={perfil} obtener={acciones.obtenerRevisiones} enviar={acciones.enviarRevision} />}
               <Seguro obtener={acciones.obtenerSeguro} />
               <CuentaBancaria obtener={acciones.obtenerClabe} guardar={acciones.guardarClabe} />
               <Invitar obtener={acciones.obtenerInvitacion} />
+              <SolicitarEliminacion
+                obtener={acciones.obtenerEliminacion} pedir={acciones.pedirEliminacion} retirar={acciones.retirarEliminacion}
+                borra="Borramos tu nombre, teléfono, INE, documentos, fotos, vehículo y CLABE."
+              />
             </>
           ) : (
             <p className="nota">Tu perfil se muestra cuando hay señal.</p>
@@ -209,6 +215,7 @@ function AppRepartidor({ sesion, ruta, releer, cerrar }) {
                 consulta={disponibilidad}
                 cambiar={acciones.cambiarDisponibilidad}
                 cambiarAutomatico={acciones.cambiarAutomatico}
+                enviarSelfie={acciones.enviarRevision}
                 bloqueado={estado.sinConexion || sinSesion}
               />
             )}
@@ -249,16 +256,11 @@ export default function App() {
     if (esRutaVacia(hash)) reemplazarRuta(RUTA_ENTRAR) // si no, se abriría el catálogo
   }
 
-  /** Reemplaza la ruta para que el token del enlace no quede en el historial. */
-  function alCrearContrasena() {
-    setAviso('Tu contraseña quedó guardada. Ya puedes entrar.')
-    reemplazarRuta(RUTA_ENTRAR)
-  }
-
-  function alCrearCuenta() {
+  /** Ya quedó dentro, con el rol de su cuenta. Reemplaza la ruta para que el token del enlace no quede en el historial. */
+  function alCrearCuenta(rolNuevo) {
     setAviso(null)
     releer()
-    reemplazarRuta(INICIO_POR_ROL.solicitante)
+    reemplazarRuta(INICIO_POR_ROL[rolNuevo])
   }
 
   if (publica !== null) {
@@ -266,10 +268,12 @@ export default function App() {
       <div className="app">
         <header className="encabezado"><h1>Pedimo</h1></header>
         <main>
-          {publica.pantalla === 'activar' && <Activar key={publica.token} token={publica.token} alTerminar={alCrearContrasena} />}
+          {publica.pantalla === 'activar' && <Registro key={publica.token} tipo="activar" enlace={publica.token} alTerminar={alCrearCuenta} />}
           {publica.pantalla === 'pedido' && <PedidoCliente key={publica.token} token={publica.token} />}
-          {publica.pantalla === 'registro' && <Registro alTerminar={alCrearCuenta} />}
+          {publica.pantalla === 'registro' && <Registro tipo="unirse" alTerminar={alCrearCuenta} />}
           {publica.pantalla === 'privacidad' && <Privacidad />}
+          {publica.pantalla === 'eliminar-cuenta' && <PaginaEliminarCuenta />}
+          {publica.pantalla === 'cuenta-eliminada' && <CuentaEliminada />}
           {['activar', 'registro'].includes(publica.pantalla) && <ContactoSoporte className="tarjeta acceso" />}
         </main>
       </div>

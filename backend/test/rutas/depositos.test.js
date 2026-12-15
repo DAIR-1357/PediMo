@@ -8,7 +8,7 @@ const { limpiar } = require("../../src/limpieza");
 const { crearPagos } = require("../../src/pagos");
 const { crearMercadoPago } = require("../../src/pagos/mercadoPago");
 const { crearSimulado } = require("../../src/pagos/simulado");
-const { sembrar } = require("../../prisma/seed");
+const { sembrar } = require("../ayudantes/reglas");
 const { crearClientePrueba, verificarBase, limpiarTablas, autorizar, crearPedidoEjemplo, crearPedido } = require("../ayudantes/baseDatos");
 const { imagen } = require("../ayudantes/solicitudes");
 

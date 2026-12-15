@@ -4,7 +4,8 @@
 
 const express = require("express");
 const { bloquearRecurso } = require("../bloqueos");
-const { bloquearCredencial } = require("../credenciales");
+const { bloquearCredencial, formasDeEntrar } = require("../credenciales");
+const { eliminarSolicitante } = require("../eliminarCuenta");
 const { ErrorEntrada, leerTexto, leerUuid } = require("../entrada");
 const { INCLUIR_FOTOS, leerFotos } = require("../fotos");
 const { limiteFotos } = require("../limpieza");
@@ -69,7 +70,7 @@ function presentarPropia(s, ahora) {
   };
 }
 
-function crearRutasSolicitudes(prisma, { ahora }) {
+function crearRutasSolicitudes(prisma, { ahora, google = null }) {
   const router = express.Router();
 
   router.use(async (req, res, next) => {
@@ -86,7 +87,9 @@ function crearRutasSolicitudes(prisma, { ahora }) {
     const ultima = await buscarUltima(prisma, req.credencialId);
     // Sin bono por invitar, el formulario no pide el código.
     const pideCodigo = (await leerReferidos(prisma, ahora())) !== null;
-    res.json({ ok: true, telefono: telefonoAcceso, pideCodigo, solicitud: ultima && presentarPropia(ultima, ahora()) });
+    const formas = await formasDeEntrar(prisma, { id: req.credencialId });
+    // telefono null: falta verificarlo (/api/telefono) para poder enviar la solicitud.
+    res.json({ ok: true, ...formas, telefono: telefonoAcceso, pideCodigo, solicitud: ultima && presentarPropia(ultima, ahora()) });
   });
 
   // Repetirla mientras está en revisión no es un error ni la cambia: la respuesta anterior pudo perderse.
@@ -106,6 +109,7 @@ function crearRutasSolicitudes(prisma, { ahora }) {
       await bloquearRecurso(tx, "solicitudes"); // dos envíos a la vez no dejan dos pendientes
       const credencial = await bloquearCredencial(tx, credencialId);
       if (credencial?.rol !== "SOLICITANTE") throw new ErrorEntrada("Tu cuenta ya se aprobó. Vuelve a entrar", 409);
+      if (credencial.telefonoAcceso === null) throw new ErrorEntrada("Antes de enviar tu solicitud, verifica tu teléfono", 409, { faltaTelefono: true });
       if (await tx.solicitud.findFirst({ where: { credencialId, estado: "PENDIENTE" }, select: { id: true } })) return;
       if ((await tx.solicitud.count({ where: { estado: "PENDIENTE" } })) >= MAX_PENDIENTES) {
         throw new ErrorEntrada("Por ahora no podemos recibir más solicitudes. Intenta otro día", 429);
@@ -123,8 +127,14 @@ function crearRutasSolicitudes(prisma, { ahora }) {
     res.status(202).json({ ok: true });
   });
 
+  // Al momento, con sus solicitudes y sus fotos.
+  router.delete("/cuenta", async (req, res) => {
+    await eliminarSolicitante(prisma, google, req.credencialId, req.body ?? {}, ahora());
+    res.json({ ok: true });
+  });
+
   router.use((error, req, res, next) => {
-    if (error instanceof ErrorEntrada) return res.status(error.status).json({ ok: false, error: error.message });
+    if (error instanceof ErrorEntrada) return res.status(error.status).json({ ok: false, error: error.message, ...error.datos });
     next(error);
   });
 

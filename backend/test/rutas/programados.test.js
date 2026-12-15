@@ -3,7 +3,7 @@
 const { describe, test, before, after, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const { crearApp } = require("../../src/app");
-const { sembrar } = require("../../prisma/seed");
+const { sembrar } = require("../ayudantes/reglas");
 const { crearRutas } = require("../../src/rutasMapa");
 const { crearPagos } = require("../../src/pagos");
 const { crearSimulado } = require("../../src/pagos/simulado");
@@ -42,7 +42,8 @@ describe("pedidos programados en pedimo_test", () => {
   });
   async function restaurarParametros() {
     await prisma.parametros.deleteMany();
-    await sembrar(prisma);
+    await prisma.tarifa.deleteMany();
+    await sembrar(prisma, { ahora: new Date("2026-01-01T06:00:00Z") }); // antes del reloj fijo de la prueba, sin importar el día en que se corra
   }
   after(async () => {
     if (servidor) await new Promise((r) => servidor.close(r));

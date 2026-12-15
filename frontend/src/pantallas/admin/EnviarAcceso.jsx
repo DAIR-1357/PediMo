@@ -5,8 +5,8 @@ import EnlaceWhatsApp from './EnlaceWhatsApp.jsx'
 import FormularioDatos from './FormularioDatos.jsx'
 
 /**
- * Asigna el teléfono con el que entra un repartidor o restaurante y genera el enlace para que cree su contraseña.
- * @param cuenta el repartidor o restaurante, con telefonoAcceso y enlaceVence
+ * Asigna el teléfono de un repartidor o restaurante y genera el enlace para que elija con qué entra.
+ * @param cuenta el repartidor o restaurante, con telefonoAcceso, correoAcceso, conGoogle y enlaceVence
  * @param generar recibe el teléfono y devuelve { token, telefono, venceEn }
  * @param alTerminar se llama hasta que se envió: recargar antes podría quitar el enlace de la pantalla
  */
@@ -22,7 +22,7 @@ export default function EnviarAcceso({ cuenta, generar, alTerminar }) {
     } catch (e) {
       if (e.tipo === 'PETICION' || e.tipo === 'ACCESO') throw e
       // Se pudo generar sin que llegara la respuesta, y ese enlace ya no se puede ver.
-      throw new Error('No se recibió el enlace y la contraseña anterior pudo dejar de servir. Genera otro cuando tengas señal.', { cause: e })
+      throw new Error('No se recibió el enlace y su acceso anterior pudo dejar de servir. Genera otro cuando tengas señal.', { cause: e })
     }
   }
 
@@ -41,7 +41,7 @@ export default function EnviarAcceso({ cuenta, generar, alTerminar }) {
           <p className="nota">{textoAcceso(cuenta)}</p>
           {abierto ? (
             <>
-              <p>Su contraseña anterior deja de servir y se cierran sus sesiones abiertas.</p>
+              <p>Su correo, su contraseña y su Google anteriores dejan de servir, y se cierran sus sesiones abiertas.</p>
               <FormularioDatos
                 campos={camposAcceso(cuenta)}
                 textoGuardar="Generar enlace"

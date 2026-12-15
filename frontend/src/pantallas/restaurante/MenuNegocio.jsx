@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { camposProducto, prepararProducto, soloCambios } from '../../admin/datos.js'
+import Aviso from '../../componentes/Aviso.jsx'
 import BarraAccion from '../../componentes/BarraAccion.jsx'
 import Estado from '../../componentes/Estado.jsx'
 import Icono from '../../componentes/Icono.jsx'
@@ -12,11 +13,13 @@ import ConConsulta from '../admin/ConConsulta.jsx'
 import Confirmacion from '../admin/Confirmacion.jsx'
 import FormularioDatos from '../admin/FormularioDatos.jsx'
 import FotoCatalogo from './FotoCatalogo.jsx'
+import Horario from './Horario.jsx'
 import OpcionesProducto from './OpcionesProducto.jsx'
 
 function Producto({ producto: p, editar, cambiarFoto, cambiarOpciones, esEmpleado }) {
   const [editando, setEditando] = useState(false)
   const [conOpciones, setConOpciones] = useState(false)
+  const [conHorario, setConHorario] = useState(false)
 
   if (editando) {
     return (
@@ -42,6 +45,26 @@ function Producto({ producto: p, editar, cambiarFoto, cambiarOpciones, esEmplead
       </li>
     )
   }
+  if (conHorario) {
+    return (
+      <li className="tarjeta">
+        <Horario
+          className="formulario"
+          inicial={p.horario}
+          textos={{
+            titulo: `Horario de ${p.nombre}`,
+            activar: 'Venderlo solo a ciertas horas',
+            sinHorario: 'Sin horario, se vende en la app siempre que tu tienda esté abierta.',
+          }}
+          guardar={async (horario) => {
+            await editar(p.id, { horario })
+            setConHorario(false)
+          }}
+        />
+        <Boton clase="boton-secundario" onClick={() => setConHorario(false)}>Volver</Boton>
+      </li>
+    )
+  }
   return (
     <li className="tarjeta">
       <div className="fila">
@@ -51,9 +74,14 @@ function Producto({ producto: p, editar, cambiarFoto, cambiarOpciones, esEmplead
       </div>
       {p.seccion && <p className="nota">{p.seccion}</p>}
       {p.descripcion && <p>{p.descripcion}</p>}
+      {p.esAlcohol && <p className="nota">Es alcohol: solo para mayores de 18 años</p>}
+      {p.existencias > 0 && <p className="nota">{p.existencias === 1 ? 'Queda 1' : `Quedan ${p.existencias}`} para la app</p>}
+      {p.horario && <p className="nota">En la app solo se vende a ciertas horas</p>}
+      {p.noVisible && <Aviso>{p.noVisible}</Aviso>}
       {p.grupos.length > 0 && <p className="nota">Se elige: {p.grupos.map((g) => g.nombre).join(', ')}</p>}
       {!esEmpleado && <Boton clase="boton-secundario" onClick={() => setEditando(true)}>Editar {p.nombre}</Boton>}
       {!esEmpleado && <Boton clase="boton-secundario" onClick={() => setConOpciones(true)}>Opciones de {p.nombre}</Boton>}
+      {!esEmpleado && <Boton clase="boton-secundario" onClick={() => setConHorario(true)}>Horario de {p.nombre}</Boton>}
       <Confirmacion
         key={String(p.activo)} // se cierra cuando el cambio ya se ve
         textoAbrir={`${p.activo ? 'Desactivar' : 'Activar'} ${p.nombre}`}

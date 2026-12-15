@@ -3,6 +3,7 @@ import { catalogo } from '../../cliente/api.js'
 import { agregar, ahorroCentavos, cambiarCantidad, cantidadDe, claveDe, contarProductos, esDeOtroNegocio, MAX_CANTIDAD, subtotalCentavos } from '../../cliente/carrito.js'
 import Aviso from '../../componentes/Aviso.jsx'
 import BarraAccion from '../../componentes/BarraAccion.jsx'
+import BotonFavorito from '../../componentes/BotonFavorito.jsx'
 import Calificacion from '../../componentes/Calificacion.jsx'
 import Cantidad from '../../componentes/Cantidad.jsx'
 import FotoCatalogo from '../../componentes/FotoCatalogo.jsx'
@@ -24,7 +25,8 @@ function Producto({ producto: p, negocio, carrito, setCarrito }) {
   const ajeno = esDeOtroNegocio(carrito, negocio.id)
   const cantidad = ajeno ? 0 : cantidadDe(carrito, p.id)
   const conOpciones = p.grupos.length > 0
-  const sePuedePedir = negocio.abierto || negocio.programable
+  const sePuedePedir = p.fueraDeHorario ? p.fueraDeHorario.programable : negocio.abierto || negocio.programable
+  const maximo = Math.min(MAX_CANTIDAD, p.quedan ?? MAX_CANTIDAD)
   const confirmando = porAgregar !== null && ajeno
 
   function sumar(opciones) {
@@ -44,6 +46,9 @@ function Producto({ producto: p, negocio, carrito, setCarrito }) {
         <div className="producto-datos">
           <h3>{p.nombre}</h3>
           {p.descripcion && <p className="nota">{p.descripcion}</p>}
+          {p.esAlcohol && <p className="nota">Solo mayores de 18 años</p>}
+          {p.fueraDeHorario && <p className="nota">{p.fueraDeHorario.texto}{p.fueraDeHorario.programable && '. Puedes programarlo'}</p>}
+          {p.quedan !== null && <p className="nota">{p.quedan === 1 ? 'Queda 1' : `Quedan ${p.quedan}`}</p>}
           <Precio {...p} />
         </div>
         {p.imagen && <FotoCatalogo ruta={p.imagen} className="miniatura" />}
@@ -60,9 +65,9 @@ function Producto({ producto: p, negocio, carrito, setCarrito }) {
       {sePuedePedir && eligiendo && <ElegirOpciones producto={p} alElegir={elegir} alCancelar={() => setEligiendo(false)} />}
       {conOpciones && cantidad > 0 && <p className="nota">En tu carrito: {cantidad}</p>}
       {sePuedePedir && !conOpciones && cantidad > 0 && (
-        <Cantidad nombre={p.nombre} valor={cantidad} maximo={MAX_CANTIDAD} alCambiar={(n) => setCarrito(cambiarCantidad(carrito, claveDe(p), n))} />
+        <Cantidad nombre={p.nombre} valor={cantidad} maximo={maximo} alCambiar={(n) => setCarrito(cambiarCantidad(carrito, claveDe(p), n))} />
       )}
-      {sePuedePedir && (conOpciones || cantidad === 0) && !confirmando && !eligiendo && (
+      {sePuedePedir && (conOpciones ? cantidad < maximo : cantidad === 0) && !confirmando && !eligiendo && (
         <button
           type="button"
           className="boton boton-secundario"
@@ -76,8 +81,8 @@ function Producto({ producto: p, negocio, carrito, setCarrito }) {
   )
 }
 
-/** Menú de un negocio. Cerrado se puede ver, y pedir solo si hoy todavía se puede programar. */
-export default function Negocio({ negocioId, carrito, setCarrito }) {
+/** Menú de un negocio. Cerrado se puede ver, y pedir solo si hoy todavía se puede programar. @param favoritos de useFavoritos(), o null */
+export default function Negocio({ negocioId, favoritos, carrito, setCarrito }) {
   const consulta = useConsulta(useCallback(() => catalogo.obtenerNegocio(negocioId), [negocioId]))
   const n = consulta.datos
   const conProductos = carrito.negocio?.id === negocioId
@@ -100,6 +105,7 @@ export default function Negocio({ negocioId, carrito, setCarrito }) {
             <Anuncio negocio={n} />
             <Condiciones negocio={n} />
             <p className="nota">{n.direccion}</p>
+            {favoritos && <BotonFavorito negocio={n} favoritos={favoritos} />}
             {!n.abierto && (
               <Aviso>
                 {n.programable ? `Ahora está cerrado. ${textoApertura(n.abre) ?? ''}. Puedes programar tu pedido para hoy.` : <>Ahora no recibe pedidos. {textoApertura(n.abre)}</>}

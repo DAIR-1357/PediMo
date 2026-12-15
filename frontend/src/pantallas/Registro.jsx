@@ -1,88 +1,80 @@
-import { useEffect, useRef, useState } from 'react'
-import { crearCuenta, pedirCodigo, verificarCodigo } from '../acceso.js'
+import { useRef, useState } from 'react'
+import { activarCuenta, crearCuenta, entrarConGoogle, pedirCodigo, verificarCodigo } from '../acceso.js'
 import Aviso from '../componentes/Aviso.jsx'
+import BotonGoogle from '../componentes/BotonGoogle.jsx'
 import Campo from '../componentes/Campo.jsx'
 import { consultarPlataforma, enlacePrivacidad } from '../plataforma.js'
 import { useConsulta } from '../restaurante/useConsulta.js'
 import { RUTA_ENTRAR } from '../rutas.js'
-import { leerUltimoTelefono } from '../sesion.js'
+import { leerUltimoCorreo } from '../sesion.js'
 import CamposContrasena from './CamposContrasena.jsx'
-import { useAccion } from './useAccion.js'
+import { Paso, PasoCodigo } from './PasosCodigo.jsx'
 
-const ESPERA_REENVIO_MS = 60_000
-
-const TEXTOS_UNIRSE = {
-  telefono: 'Para unirte como repartidor o negocio, primero comprobamos tu teléfono. Después te pediremos tus datos.',
-  contrasena: 'La usarás con tu teléfono para entrar a Pedimo. No se la digas a nadie, tampoco al administrador.',
-  cerrado: 'Por ahora no se pueden crear cuentas desde aquí. Si quieres unirte, comunícate con Pedimo.',
-  rutaEntrar: RUTA_ENTRAR,
-}
-const TEXTOS_CLIENTE = {
-  telefono: 'Para pedir, primero comprobamos tu teléfono. También sirve si olvidaste tu contraseña.',
-  contrasena: 'La usarás con tu teléfono para entrar a Pedimo. No se la digas a nadie.',
-  cerrado: 'Por ahora no se pueden crear cuentas. Intenta más tarde.',
-  rutaEntrar: '#/c/entrar',
-}
-
-/**
- * Un paso del registro.
- * @param enviar al tocar el botón principal; si falla, lanza el error que se muestra
- * @param pie recibe { ocupado, ejecutar } y devuelve los demás botones
- */
-function Paso({ titulo, texto, enviar, pie, children }) {
-  const { ocupado, error, ejecutar } = useAccion()
-
-  function alEnviar(evento) {
-    evento.preventDefault()
-    ejecutar(enviar)
-  }
-
-  return (
-    <form className="tarjeta acceso" aria-label={titulo} onSubmit={alEnviar} noValidate>
-      <h2>{titulo}</h2>
-      {children}
-      {error && <Aviso tipo="error" role="alert">{error}</Aviso>}
-      <button type="submit" className="boton" disabled={ocupado}>{ocupado ? 'Un momento…' : texto}</button>
-      {pie({ ocupado, ejecutar })}
-    </form>
-  )
+const TEXTOS = {
+  unirse: {
+    titulo: 'Crea tu cuenta',
+    inicio: 'Para unirte como repartidor o negocio, primero crea tu cuenta. Después te pediremos tu teléfono y tus datos. También sirve si olvidaste tu contraseña.',
+    contrasena: 'La usarás con tu correo para entrar a Pedimo. No se la digas a nadie, tampoco al administrador.',
+    recuperada: 'Ya tenías cuenta: crea una contraseña nueva y conservarás tu información.',
+    cerrado: 'Por ahora no se pueden crear cuentas desde aquí. Si quieres unirte, comunícate con Pedimo.',
+    rutaEntrar: RUTA_ENTRAR,
+  },
+  cliente: {
+    titulo: 'Crea tu cuenta',
+    inicio: 'Usa tu correo para pedir. También sirve si olvidaste tu contraseña.',
+    contrasena: 'La usarás con tu correo para entrar a Pedimo. No se la digas a nadie.',
+    recuperada: 'Ya tenías cuenta: crea una contraseña nueva y conservarás tu información.',
+    cerrado: 'Por ahora no se pueden crear cuentas. Intenta más tarde.',
+    rutaEntrar: '#/c/entrar',
+  },
+  activar: {
+    titulo: 'Elige cómo vas a entrar',
+    inicio: 'Tu cuenta ya está lista. Elige con qué vas a entrar a Pedimo de ahora en adelante.',
+    contrasena: 'La usarás con tu correo para entrar a Pedimo. No se la digas a nadie, tampoco al administrador.',
+    cerrado: 'Por ahora no se puede terminar aquí. Intenta más tarde con el mismo enlace.',
+    rutaEntrar: RUTA_ENTRAR,
+  },
 }
 
-/** alSeguir recibe el teléfono y si se acaba de enviar el código. */
-function PasoTelefono({ textos, inicial, alSeguir }) {
-  const telefono = useRef(null)
+/** alSeguir recibe el correo y si se acaba de enviar el código. */
+function PasoCorreo({ textos, correoAbierto, inicial, conGoogle, alSeguir }) {
+  const correo = useRef(null)
 
   function usarCodigo() {
-    const numero = telefono.current.value.trim()
-    if (numero === '') throw new Error('Escribe el teléfono al que te llegó el código')
-    alSeguir(numero, false)
+    const escrito = correo.current.value.trim()
+    if (escrito === '') throw new Error('Escribe el correo al que te llegó el código')
+    alSeguir(escrito, false)
   }
 
   return (
     <Paso
-      titulo="Crea tu cuenta"
-      texto="Enviar código"
-      enviar={async () => alSeguir(await pedirCodigo(telefono.current.value), true)}
+      titulo={textos.titulo}
+      texto={correoAbierto ? 'Enviar código' : null}
+      enviar={async () => alSeguir(await pedirCodigo(correo.current.value), true)}
+      antes={(accion) => (
+        <>
+          <p>{textos.inicio}</p>
+          <BotonGoogle {...accion} usar={conGoogle} separador={correoAbierto ? undefined : null} />
+        </>
+      )}
       pie={({ ocupado, ejecutar }) => (
         <>
-          {/* Al abrir WhatsApp, algunos teléfonos vuelven a cargar esta página. */}
-          <button type="button" className="boton boton-secundario" disabled={ocupado} onClick={() => ejecutar(usarCodigo)}>
-            Ya tengo un código
-          </button>
+          {/* Al abrir el correo, algunos teléfonos vuelven a cargar esta página. */}
+          {correoAbierto && (
+            <button type="button" className="boton boton-secundario" disabled={ocupado} onClick={() => ejecutar(usarCodigo)}>
+              Ya tengo un código
+            </button>
+          )}
           <a className="volver" href={textos.rutaEntrar}>Ya tengo cuenta</a>
         </>
       )}
     >
-      <p>{textos.telefono}</p>
-      <Campo
-        id="telefono-registro"
-        etiqueta="Teléfono con WhatsApp"
-        ayuda="10 dígitos. Te enviaremos un código, y con este número entrarás a Pedimo"
-        ref={telefono}
-        type="tel"
-        autoComplete="tel-national"
-        defaultValue={inicial}
-      />
+      {correoAbierto && (
+        <Campo
+          id="correo-registro" etiqueta="Correo electrónico" ayuda="Te enviaremos un código para comprobar que es tuyo"
+          ref={correo} type="email" autoComplete="email" autoCapitalize="none" defaultValue={inicial}
+        />
+      )}
       <p className="nota">
         Consulta cómo usamos tus datos en el <a href={enlacePrivacidad()} target="_blank" rel="noreferrer">aviso de privacidad</a>.
       </p>
@@ -90,67 +82,24 @@ function PasoTelefono({ textos, inicial, alSeguir }) {
   )
 }
 
-function PasoCodigo({ paraCliente, telefono, recienEnviado, alSeguir, alCambiar }) {
-  const codigo = useRef(null)
-  const [esperando, setEsperando] = useState(recienEnviado)
-
-  useEffect(() => {
-    if (!esperando) return undefined
-    const espera = setTimeout(() => setEsperando(false), ESPERA_REENVIO_MS)
-    return () => clearTimeout(espera)
-  }, [esperando])
-
-  async function reenviar() {
-    await pedirCodigo(telefono)
-    setEsperando(true)
-  }
-
-  return (
-    <Paso
-      titulo="Escribe el código"
-      texto="Verificar"
-      enviar={async () => alSeguir(await verificarCodigo(telefono, codigo.current.value, { paraCliente }))}
-      pie={({ ocupado, ejecutar }) => (
-        <>
-          <p className="nota">¿No llegó? Revisa que el número sea correcto y tenga WhatsApp. Puedes pedir otro después de un minuto.</p>
-          <button type="button" className="boton boton-secundario" disabled={ocupado || esperando} onClick={() => ejecutar(reenviar)}>
-            Enviar otro código
-          </button>
-          <button type="button" className="boton boton-secundario" disabled={ocupado} onClick={alCambiar}>Cambiar número</button>
-        </>
-      )}
-    >
-      <p>Escribe el código de 6 dígitos que enviamos al WhatsApp {telefono}. Sirve durante 10 minutos. No lo compartas con nadie.</p>
-      <Campo id="codigo" etiqueta="Código" ref={codigo} type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={7} autoFocus />
-    </Paso>
-  )
-}
-
-function PasoContrasena({ paraCliente, textos, verificado: { registro, recuperada }, alTerminar, alReiniciar }) {
+/** guardar recibe { registro, contrasena, repetida, nombre }; nombre es undefined si no se pidió. */
+function PasoContrasena({ textos, pideNombre, verificado: { registro, recuperada }, guardar, alReiniciar }) {
   const nombre = useRef(null)
   const contrasena = useRef(null)
   const repetida = useRef(null)
-
-  async function guardar() {
-    // El nombre solo se pide en una cuenta nueva: si ya existía, conserva el suyo.
-    const cliente = paraCliente ? { nombre: nombre.current?.value } : null
-    await crearCuenta(registro, contrasena.current.value, repetida.current.value, { cliente })
-    alTerminar()
-  }
 
   return (
     <Paso
       titulo="Crea tu contraseña"
       texto="Guardar y continuar"
-      enviar={guardar}
+      enviar={() => guardar({ registro, contrasena: contrasena.current.value, repetida: repetida.current.value, nombre: nombre.current?.value })}
       pie={({ ocupado }) => (
         <button type="button" className="boton boton-secundario" disabled={ocupado} onClick={alReiniciar}>Empezar de nuevo</button>
       )}
     >
-      <Aviso role="status">
-        Teléfono verificado.{recuperada && ' Ya tenías cuenta: crea una contraseña nueva y conservarás tu información.'}
-      </Aviso>
-      {paraCliente && !recuperada && (
+      <Aviso role="status">Correo verificado.{recuperada && ` ${textos.recuperada}`}</Aviso>
+      {/* El nombre solo se pide en una cuenta nueva: si ya existía, conserva el suyo. */}
+      {pideNombre && !recuperada && (
         <Campo id="nombre-registro" etiqueta="Tu nombre" ayuda="Lo ven el negocio y el repartidor" ref={nombre} autoComplete="name" maxLength={80} />
       )}
       <p>{textos.contrasena}</p>
@@ -160,17 +109,37 @@ function PasoContrasena({ paraCliente, textos, verificado: { registro, recuperad
 }
 
 /**
- * Cuenta nueva, o contraseña nueva para una que ya existe: teléfono, código por WhatsApp y contraseña.
- * @param paraCliente cuenta de cliente; sin él, de quien quiere unirse
- * @param alTerminar la sesión ya quedó guardada
+ * Cuenta nueva, o contraseña nueva para una que ya existe: con Google, o correo, código y contraseña.
+ * @param tipo 'cliente'; 'unirse', quien quiere ser repartidor o negocio; 'activar', quien abrió el enlace que le enviaron
+ * @param enlace el token de ese enlace
+ * @param alTerminar la sesión ya quedó guardada. Recibe su rol
  */
-export default function Registro({ paraCliente = false, alTerminar }) {
-  const textos = paraCliente ? TEXTOS_CLIENTE : TEXTOS_UNIRSE
+export default function Registro({ tipo, enlace, alTerminar }) {
+  const textos = TEXTOS[tipo]
+  const paraCliente = tipo === 'cliente'
   // Sin señal no se sabe y se muestra el formulario: el servidor responde si está cerrado.
   const { datos: plataforma } = useConsulta(consultarPlataforma)
-  const [telefono, setTelefono] = useState(() => leerUltimoTelefono())
-  const [paso, setPaso] = useState({ nombre: 'telefono' })
-  const reiniciar = () => setPaso({ nombre: 'telefono' })
+  const [correo, setCorreo] = useState(() => leerUltimoCorreo())
+  const [paso, setPaso] = useState({ nombre: 'correo' })
+  const reiniciar = () => setPaso({ nombre: 'correo' })
+
+  async function conGoogle(credencial) {
+    alTerminar(tipo === 'activar' ? await activarCuenta(enlace, { credencialGoogle: credencial }) : await entrarConGoogle(credencial, { paraCliente, crear: !paraCliente }))
+  }
+
+  async function verificar(codigo) {
+    const verificado = await verificarCodigo(correo, codigo, { paraCliente })
+    if (tipo === 'activar' && verificado.recuperada) throw new Error('Ese correo ya abre otra cuenta de Pedimo. Cambia de correo.')
+    setPaso({ nombre: 'contrasena', verificado })
+  }
+
+  async function guardar({ registro, contrasena, repetida, nombre }) {
+    alTerminar(
+      tipo === 'activar'
+        ? await activarCuenta(enlace, { registro, contrasena, repetida })
+        : await crearCuenta(registro, contrasena, repetida, { cliente: paraCliente ? { nombre } : null }),
+    )
+  }
 
   if (plataforma?.registroAbierto === false) {
     return (
@@ -184,31 +153,27 @@ export default function Registro({ paraCliente = false, alTerminar }) {
   if (paso.nombre === 'codigo') {
     return (
       <PasoCodigo
-        paraCliente={paraCliente}
-        telefono={telefono}
+        enviadoA={`al correo ${correo}`}
+        ayuda="Revisa que el correo esté bien escrito y busca en correo no deseado."
+        textoCambiar="Cambiar correo"
         recienEnviado={paso.recienEnviado}
-        alSeguir={(verificado) => setPaso({ nombre: 'contrasena', verificado })}
+        verificar={verificar}
+        reenviar={() => pedirCodigo(correo)}
         alCambiar={reiniciar}
       />
     )
   }
   if (paso.nombre === 'contrasena') {
-    return (
-      <PasoContrasena
-        paraCliente={paraCliente}
-        textos={textos}
-        verificado={paso.verificado}
-        alTerminar={alTerminar}
-        alReiniciar={reiniciar}
-      />
-    )
+    return <PasoContrasena textos={textos} pideNombre={paraCliente} verificado={paso.verificado} guardar={guardar} alReiniciar={reiniciar} />
   }
   return (
-    <PasoTelefono
+    <PasoCorreo
       textos={textos}
-      inicial={telefono}
-      alSeguir={(numero, recienEnviado) => {
-        setTelefono(numero)
+      correoAbierto={plataforma?.correoAbierto !== false}
+      inicial={correo}
+      conGoogle={conGoogle}
+      alSeguir={(escrito, recienEnviado) => {
+        setCorreo(escrito)
         setPaso({ nombre: 'codigo', recienEnviado })
       }}
     />

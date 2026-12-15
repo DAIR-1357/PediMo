@@ -20,12 +20,15 @@ function Grupo({ nombre, fotos, obtener }) {
   )
 }
 
-/** @param fotos [{ id, tipo }] de una solicitud, un repartidor o un negocio */
-export default function Fotos({ fotos, api }) {
+/**
+ * @param fotos [{ id, tipo }] de una solicitud, un repartidor o un negocio
+ * @param nombre cómo se llama el botón de las que no son documentos
+ */
+export default function Fotos({ fotos, api, nombre = 'fotos' }) {
   return (
     <>
       <Grupo nombre="documentos" fotos={fotos.filter(esDocumento)} obtener={api.obtenerFoto} />
-      <Grupo nombre="fotos" fotos={fotos.filter((f) => !esDocumento(f))} obtener={api.obtenerFoto} />
+      <Grupo nombre={nombre} fotos={fotos.filter((f) => !esDocumento(f))} obtener={api.obtenerFoto} />
     </>
   )
 }

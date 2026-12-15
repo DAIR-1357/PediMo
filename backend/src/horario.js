@@ -213,5 +213,5 @@ function inicioDeRespuesta(negocio, instante) {
 }
 
 module.exports = {
-  DIAS, dentroDeHorario, estaAbierto, estaPausado, finDePausa, horasParaProgramar, inicioDeRespuesta, leerFechasEspeciales, leerHorario, momentoMexico, proximaApertura,
+  DIAS, dentroDeHorario, estaAbierto, estaPausado, finDePausa, horasParaProgramar, inicioDeRespuesta, leerFechasEspeciales, leerHorario, momentoMexico, proximaApertura, rangosDelDia,
 };

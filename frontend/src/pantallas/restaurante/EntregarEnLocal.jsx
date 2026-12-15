@@ -20,7 +20,15 @@ export default function EntregarEnLocal({ pedido: p, avisarListo, entregar, noRe
       )}
       {p.claveBloqueada
         ? <Aviso tipo="error" role="alert">Clave bloqueada por intentos fallidos: {esEmpleado ? 'avisa al dueño del negocio' : <a href={`#/restaurante/soporte/${p.id}`}>avisa a soporte</a>}.</Aviso>
-        : p.listoEn && <FormularioClave alEntregar={entregar} />}
+        : p.listoEn && <FormularioClave requiereEdad={p.requiereEdad} alEntregar={entregar} />}
+      {p.requiereEdad && (
+        <Confirmacion
+          textoAbrir="Es menor de edad o no trae identificación"
+          pregunta="No se lo entregues. El pedido se cancela y Pedimo revisa qué pasó. Si no fue falla del negocio, lo cobras en tu corte."
+          textoConfirmar="Cancelar por la edad"
+          alConfirmar={() => noRecogido(true)}
+        />
+      )}
       {p.listoEn && (
         <>
           <p className="nota">Guárdalo hasta las {formatoHora(p.noRecogidoDesde)} y, si nadie llegó, repórtalo: Pedimo revisa qué pasó y te lo paga, salvo que haya sido falla del negocio.</p>
@@ -28,7 +36,7 @@ export default function EntregarEnLocal({ pedido: p, avisarListo, entregar, noRe
             textoAbrir="Nadie pasó por él"
             pregunta="El pedido se cancela y Pedimo revisa qué pasó. Si no fue falla del negocio, lo cobras en tu corte."
             textoConfirmar="Confirmar que nadie llegó"
-            alConfirmar={noRecogido}
+            alConfirmar={() => noRecogido(false)}
           />
         </>
       )}

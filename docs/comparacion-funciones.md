@@ -63,7 +63,7 @@ En Pedimo, la tarjeta solo se ha probado simulada, y WhatsApp espera la cuenta d
 |---|---|---|---|---|
 | Alta en línea | Sí, la revisa el administrador | Sí [U8] | Sí [R6] | Sí, con IA [D11] |
 | Menú, precios, secciones y fotos | Sí | Sí [U8] | Sí [R4] | Sí [D2] |
-| Desactivar un producto agotado | Sí, se reactiva a mano | Sí [U9] | Sí [R3] | Sin dato |
+| Desactivar un producto agotado | Sí, a mano, o solo al llegar a 0 sus existencias | Sí [U9] | Sí [R3] | Sin dato |
 | Horario semanal | Sí | Sí [U8] | Sí [R3] | Parcial: fuente de Colombia [D16] |
 | Horarios de días festivos | Sí, por fecha: cerrado u otro horario | Sin dato | Sí [R3] | Sin dato |
 | Cerrar o pausar la tienda | Sí: 15, 30 o 60 min, o por hoy, y se abre sola | Sin dato | Sí, por un rato o todo el día [R7] | Parcial: 10 min, fuente de Colombia [D16] |
@@ -144,6 +144,25 @@ Las plataformas no publican sus paneles internos: no se puede comparar.
 - **Reglas:** tarifas, cuota, plazos y tope de cliente nuevo, con historial.
 - **Control:** clientes bloqueados, soporte, emergencias y auditoría.
 
+### Validaciones
+
+De las otras tampoco se buscaron fuentes para esta tabla.
+
+| Validación | Pedimo |
+|---|---|
+| Licencia y seguro vigentes | Sí, en motocicleta: vencidos, no toma pedidos |
+| Que quien trabaja sea el dueño de la cuenta | Parcial: selfie que compara una persona, apagada |
+| Pedido que un repartidor tomó y no avanza | Sí: se avisa y el administrador lo destraba |
+| Pedido propio del repartidor | Sí, por teléfono igual |
+| Límite de intentos para entrar y pedir códigos | Sí, por cuenta y por IP |
+| Bloquear a un cliente | Sí, por no pagar o a mano |
+| Edad para comprar alcohol | Sí, al pedir y al entregar; venta apagada |
+| Medicamentos con receta | No se venden: lo acepta el negocio y el administrador los quita |
+| No vender más de lo que hay | Sí, si el negocio captura sus existencias |
+| Producto agotado después de pedir | Sí: el cliente elige entre quitarlo o cancelar |
+| Eliminar la cuenta | Sí, en la app y en la web |
+| Cancelaciones del negocio ya aceptado el pedido | No hay límite ni consecuencia |
+
 ## 6. Lo que no se encontró en las otras
 
 No prueba que no exista: solo que no lo publican.
@@ -172,6 +191,8 @@ Funciones del negocio, hechas el 13 de diciembre de 2026: las 11 de [plan-negoci
 Funciones del repartidor, hechas el 13 de diciembre de 2026: las 13 de [plan-repartidor.md](plan-repartidor.md). Auto, niveles y pago anticipado: no.
 
 Funciones de dinero, hechas el 13 de diciembre de 2026: las 6 de [plan-dinero.md](plan-dinero.md). Cuota variable, envío según la demanda y planes de comisión: no.
+
+Validaciones, favoritos, existencias y eliminar la cuenta, hechas el 13 de diciembre de 2026: las 13 de [plan-validaciones.md](plan-validaciones.md).
 
 Cupones: hecho el 13 de diciembre de 2026. Programar para el mismo día: hecho el 13 de diciembre de 2026. Recoger en el local y que lo reciba otra persona, solo con tarjeta: hecho el 13 de diciembre de 2026. Cancelar con cargo después de aceptado, y buscar con errores al escribir: hecho el 13 de diciembre de 2026. Por ahora no: pedidos grupales, dos tiendas con un solo envío, anuncios, niveles ni IA. Mandados y membresías siguen descartados.
 

@@ -89,3 +89,8 @@ test('leerRutaAdmin: pantallas, detalles y rutas que no son del administrador', 
   }
   for (const hash of ['', '#/pedidos', '#/administrador', '#/restaurante/pedidos']) assert.equal(leerRutaAdmin(hash), null, hash)
 })
+
+test('eliminar la cuenta tiene página pública, sin sesión', () => {
+  assert.deepEqual(leerRutaPublica('#/eliminar-cuenta'), { pantalla: 'eliminar-cuenta' })
+  assert.deepEqual(leerRutaPublica('#/cuenta-eliminada'), { pantalla: 'cuenta-eliminada' })
+})

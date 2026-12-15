@@ -12,6 +12,7 @@ const { revisarClave } = require("./sincronizacion");
 const MINUTOS_PARA_RECOGER = 60;
 const DIRECCION_RECOGER = "Recoge en el local"; // va en clienteDireccion, que es obligatoria
 const MOTIVO_NO_RECOGIDO = "Nadie pasó por el pedido";
+const MOTIVO_MENOR = "Quien pasó por él es menor de edad o no se identificó";
 
 const esRecoger = (p) => p.tipoEntrega === "RECOGER";
 
@@ -64,20 +65,26 @@ async function entregarEnLocal(tx, datos) {
   const pedido = await buscarPorRecoger(tx, datos);
   if (pedido.estado === "ENTREGADO") return { repetido: true };
   exigirPendiente(pedido);
+  if (pedido.requiereEdad && !datos.edadConfirmada) throw new ErrorEntrada("Lleva alcohol: revisa su identificación y confirma que es mayor de edad", 409);
   const rechazo = await revisarClave(tx, pedido, datos.claveEntrega, datos.usuario ?? `restaurante:${datos.restauranteId}`);
   if (rechazo) return { repetido: false, razon: rechazo.razon };
-  await cambiar(tx, pedido, { estado: "ENTREGADO", entregadoEn: datos.ahora, listoEn: pedido.listoEn ?? datos.ahora }, "CAMBIO_ESTADO PENDIENTE → ENTREGADO", datos);
+  await cambiar(tx, pedido, { estado: "ENTREGADO", entregadoEn: datos.ahora, listoEn: pedido.listoEn ?? datos.ahora, ...(pedido.requiereEdad ? { edadRevisadaEn: datos.ahora } : {}) }, "CAMBIO_ESTADO PENDIENTE → ENTREGADO", datos);
   return { repetido: false };
 }
 
+/** @param datos.menor llegó, pero es menor de edad o no se identificó: no hay que esperar */
 async function reportarNoRecogido(tx, datos) {
   const pedido = await buscarPorRecoger(tx, datos);
   if (pedido.porResolver || (pedido.causaCancelacion !== null && !desistio(pedido))) return { repetido: true };
   exigirPendiente(pedido);
-  const limite = limiteRecoger(pedido);
-  if (limite === null) throw new ErrorEntrada("Primero avisa que el pedido está listo", 409);
-  if (datos.ahora < limite) throw new ErrorEntrada(`Espera al cliente ${MINUTOS_PARA_RECOGER} minutos desde que avisaste que está listo`, 409);
-  await cambiar(tx, pedido, { estado: "CANCELADO", motivoCancelacion: MOTIVO_NO_RECOGIDO, porResolver: true }, "CAMBIO_ESTADO PENDIENTE → CANCELADO", datos);
+  const menor = datos.menor === true;
+  if (menor && !pedido.requiereEdad) throw new ErrorEntrada("Este pedido no lleva alcohol", 409);
+  if (!menor) {
+    const limite = limiteRecoger(pedido);
+    if (limite === null) throw new ErrorEntrada("Primero avisa que el pedido está listo", 409);
+    if (datos.ahora < limite) throw new ErrorEntrada(`Espera al cliente ${MINUTOS_PARA_RECOGER} minutos desde que avisaste que está listo`, 409);
+  }
+  await cambiar(tx, pedido, { estado: "CANCELADO", motivoCancelacion: menor ? MOTIVO_MENOR : MOTIVO_NO_RECOGIDO, menor, porResolver: true }, "CAMBIO_ESTADO PENDIENTE → CANCELADO", datos);
   return { repetido: false };
 }
 

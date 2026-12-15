@@ -12,6 +12,7 @@ export function activarTelefonos({ sinMovimiento }) {
 
   function mostrar(n) {
     for (const [i, p] of [...telefono.children].entries()) p.classList.toggle('activa', i === n)
+    for (const [i, p] of pasos.entries()) p.classList.toggle('leyendo', i === n)
     if (sinMovimiento) return
     telefono.style.setProperty('--giro-y', `${[16, -12, 10, -16][n]}deg`)
     telefono.style.setProperty('--giro-x', `${[4, 3, 6, 2][n]}deg`)
@@ -23,7 +24,7 @@ export function activarTelefonos({ sinMovimiento }) {
   let actual = null
   function revisar() {
     pendiente = false
-    const linea = innerHeight * (angosto.matches ? 0.86 : 0.6)
+    const linea = innerHeight * (angosto.matches ? 0.9 : 0.8)
     const n = Math.max(0, pasos.findLastIndex((p) => p.firstElementChild.getBoundingClientRect().top < linea))
     if (n !== actual) mostrar((actual = n))
   }

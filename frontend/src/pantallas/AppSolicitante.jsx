@@ -1,21 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { enviarSolicitud, obtenerSolicitud } from '../acceso.js'
+import { eliminarSolicitante, enviarSolicitud, obtenerSolicitud, pedirCodigoTelefono, verificarTelefono } from '../acceso.js'
 import Aviso from '../componentes/Aviso.jsx'
 import ContactoSoporte from '../componentes/ContactoSoporte.jsx'
 import Encabezado from '../componentes/Encabezado.jsx'
 import { formatoFechaHora } from '../formato.js'
 import { useConsulta } from '../restaurante/useConsulta.js'
+import { irA } from '../rutas.js'
+import { EliminarSolicitante } from './EliminarCuenta.jsx'
 import Solicitud from './Solicitud.jsx'
+import VerificarTelefono from './VerificarTelefono.jsx'
 
-const VOLVER_A_ENTRAR = 'Vuelve a entrar con tu teléfono y contraseña. Si tu solicitud ya se aprobó, verás tu cuenta.'
+const VOLVER_A_ENTRAR = 'Vuelve a entrar. Si tu solicitud ya se aprobó, verás tu cuenta.'
 
 function EnRevision({ solicitud }) {
   return (
     <section className="tarjeta" role="status">
       <h2>Tu solicitud está en revisión</h2>
       <p>
-        El administrador revisará tus datos y documentos, y te avisará el resultado por WhatsApp. También puedes verlo aquí, con tu
-        teléfono y contraseña.
+        El administrador revisará tus datos y documentos, y te avisará el resultado por WhatsApp. También puedes verlo aquí.
       </p>
       <p className="nota">{solicitud.nombre}. Enviada el {formatoFechaHora(solicitud.enviadaEn)}</p>
     </section>
@@ -70,8 +72,24 @@ export default function AppSolicitante({ sesion: { token }, cerrar }) {
         {!datos && !error && <p className="nota">Cargando…</p>}
         {enRevision && <EnRevision solicitud={solicitud} />}
         {solicitud !== null && !enRevision && !corrigiendo && <Rechazada solicitud={solicitud} alCorregir={() => setCorrigiendo(true)} />}
-        {llenando && <Solicitud telefono={datos.telefono} pideCodigo={datos.pideCodigo} anterior={solicitud} enviar={enviar} />}
+        {llenando && datos.telefono === null && (
+          <VerificarTelefono
+            motivo="Antes de tu solicitud, comprobamos tu teléfono. Ahí te avisamos el resultado."
+            pedirCodigo={(telefono) => vigilar(pedirCodigoTelefono(token, telefono))}
+            verificar={(telefono, codigo) => vigilar(verificarTelefono(token, telefono, codigo))}
+            alTerminar={recargar}
+          />
+        )}
+        {llenando && datos.telefono !== null && <Solicitud telefono={datos.telefono} pideCodigo={datos.pideCodigo} anterior={solicitud} enviar={enviar} />}
         <ContactoSoporte className="tarjeta acceso" />
+        {datos && <EliminarSolicitante
+          formas={datos}
+          eliminar={(identidad) => vigilar(eliminarSolicitante(token, identidad))}
+          alTerminar={() => {
+            irA('#/cuenta-eliminada')
+            cerrar()
+          }}
+        />}
       </main>
     </div>
   )

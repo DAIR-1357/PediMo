@@ -49,12 +49,19 @@ function auditar(tx, { entidad, entidadId, accion, valorAnterior, valorNuevo, us
   });
 }
 
-/** Para consultar junto con el dueño con qué teléfono entra y si tiene un enlace sin usar, y nada más de su credencial. */
-const INCLUIR_ACCESO = { credencial: { select: { telefonoAcceso: true, activacionVence: true } } };
+/** Para consultar junto con el dueño su teléfono verificado, con qué entra y si tiene un enlace sin usar, y nada más de su credencial. */
+const INCLUIR_ACCESO = { credencial: { select: { telefonoAcceso: true, correo: true, googleSub: true, activacionVence: true } } };
 const leerAcceso = ({ credencial }) => ({
   telefonoAcceso: credencial?.telefonoAcceso ?? null,
+  correoAcceso: credencial?.correo ?? null,
+  conGoogle: Boolean(credencial?.googleSub),
   enlaceVence: credencial?.activacionVence?.toISOString() ?? null, // null: no hay enlace pendiente
 });
+
+/** Lanza 409 si se eliminó a petición de su dueño (src/cierreCuentas.js): no se reactiva, edita ni se le da acceso. */
+function exigirNoEliminada({ eliminadaEn }) {
+  if (eliminadaEn) throw new ErrorEntrada("Esta cuenta se eliminó a petición de su dueño y no se puede recuperar", 409);
+}
 
 /** Bloquea la fila y la devuelve. Lanza 404 si no existe. */
 async function bloquearRestaurante(tx, id) {
@@ -81,6 +88,7 @@ module.exports = {
   auditar,
   INCLUIR_ACCESO,
   leerAcceso,
+  exigirNoEliminada,
   bloquearRecurso,
   bloquearRestaurante,
   bloquearRepartidor,

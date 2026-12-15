@@ -1,13 +1,18 @@
 // Menú que maneja el propio negocio: /api/restaurante/productos. El administrador solo lo consulta.
 
+const { Prisma } = require("@prisma/client");
 const { ErrorEntrada, ID_MAXIMO, leerId, leerTexto } = require("../entrada");
 const { aCentavos, aPesos } = require("../calculos/dinero");
 const { leerCentavos, leerCambios, auditar, bloquearRestaurante } = require("./admin/comun");
 const { INCLUIR_GRUPOS, presentarGrupos } = require("../opciones");
 const { guardarImagen, borrarSiHuerfana, urlImagen } = require("../imagenes");
+const { leerVigentes } = require("../configuracion");
+const { leerHorario } = require("../horario");
+const { motivoNoVisible } = require("../productosApp");
 
 const MAX_GRUPOS = 10;
 const MAX_OPCIONES = 30; // por grupo
+const MAX_EXISTENCIAS = 9999;
 const MAX_EXTRA_CENTAVOS = 1_000_000; // $10,000
 
 /** Texto opcional: null o "" lo borran. */
@@ -23,6 +28,17 @@ const LECTORES = {
     if (typeof v !== "boolean") throw new ErrorEntrada("activo debe ser verdadero o falso");
     return { activo: v };
   },
+  esAlcohol: (v) => {
+    if (typeof v !== "boolean") throw new ErrorEntrada("esAlcohol debe ser verdadero o falso");
+    return { esAlcohol: v };
+  },
+  // Cuántos quedan para la app. null: sin límite.
+  existencias: (v) => {
+    if (v !== null && (!Number.isInteger(v) || v < 0 || v > MAX_EXISTENCIAS)) throw new ErrorEntrada(`Cuántos quedan debe ser un entero de 0 a ${MAX_EXISTENCIAS}`);
+    return { existencias: v };
+  },
+  // Cuándo se vende en la app. null: siempre que el negocio esté abierto.
+  horario: (v) => ({ horario: leerHorario(v) ?? Prisma.DbNull }),
   // Lo que ve el cliente en la app.
   descripcion: (v) => ({ descripcion: leerOpcional(v, "la descripción", 300) }),
   seccion: (v) => ({ seccion: leerOpcional(v, "la sección", 40) }),
@@ -99,7 +115,7 @@ async function guardarGrupos(tx, productoId, grupos, actuales) {
 }
 
 /** Campos opcionales que se pueden mandar al crear. */
-const OPCIONALES_ALTA = ["descripcion", "seccion", "orden"];
+const OPCIONALES_ALTA = ["descripcion", "seccion", "orden", "esAlcohol", "existencias", "horario"];
 
 /** Menú completo, con los desactivados al final. */
 const ORDEN_MENU = [{ activo: "desc" }, { nombre: "asc" }, { id: "asc" }];
@@ -114,6 +130,10 @@ function presentarProducto(p) {
     seccion: p.seccion ?? null,
     orden: p.orden ?? 0,
     imagen: urlImagen(p.imagenId ?? null),
+    esAlcohol: p.esAlcohol === true,
+    ocultoMotivo: p.ocultoMotivo ?? null, // lo quitó el administrador de la app
+    existencias: p.existencias ?? null,
+    horario: p.horario ?? null,
     ...(p.grupos ? { grupos: presentarGrupos(p) } : {}), // solo si se consultaron
   };
 }
@@ -128,10 +148,15 @@ async function rechazarProductoRepetido(tx, restauranteId, nombre, exceptoId) {
 }
 
 /** El router ya debe tener identificarRestaurante: el negocio siempre es req.restaurante. */
-function registrarMenu(router, prisma) {
+function registrarMenu(router, prisma, { ahora }) {
   router.get("/productos", async (req, res) => {
-    const productos = await prisma.productoMenu.findMany({ where: { restauranteId: req.restaurante.id }, orderBy: ORDEN_MENU, include: INCLUIR_GRUPOS });
-    res.json({ ok: true, productos: productos.map(presentarProducto) });
+    const [productos, parametros, restaurante] = await Promise.all([
+      prisma.productoMenu.findMany({ where: { restauranteId: req.restaurante.id }, orderBy: ORDEN_MENU, include: INCLUIR_GRUPOS }),
+      leerVigentes(prisma, ahora()),
+      prisma.restaurante.findUnique({ where: { id: req.restaurante.id }, select: { alcoholAutorizado: true } }),
+    ]);
+    const conAlcohol = parametros?.ventaAlcohol === true && restaurante.alcoholAutorizado;
+    res.json({ ok: true, productos: productos.map((p) => ({ ...presentarProducto(p), noVisible: motivoNoVisible(p, conAlcohol) })) });
   });
 
   router.post("/productos", async (req, res) => {

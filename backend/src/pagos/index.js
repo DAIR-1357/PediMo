@@ -33,16 +33,27 @@ function crearPagos(config, prisma, { procesador = null, alAprobar = () => {}, r
     }
   }
 
+  // Las de un mismo pago van una por una: dos a la vez leerían lo devuelto antes de que la otra termine.
+  const enTurno = new Map();
+
   /** Deja devuelto ese total acumulado. Primero ve cuánto va: si se perdió la respuesta anterior, no la repite. */
   async function devolverHasta(idPago, centavos) {
-    const { devueltoCentavos } = await p.consultarPago(idPago);
-    if (devueltoCentavos < centavos) await p.reembolsar(idPago, centavos - devueltoCentavos, centavos);
+    const turno = (enTurno.get(idPago) ?? Promise.resolve()).catch(() => {}).then(async () => {
+      const { devueltoCentavos } = await p.consultarPago(idPago);
+      if (devueltoCentavos < centavos) await p.reembolsar(idPago, centavos - devueltoCentavos, centavos);
+    });
+    enTurno.set(idPago, turno);
+    try {
+      await turno;
+    } finally {
+      if (enTurno.get(idPago) === turno) enTurno.delete(idPago);
+    }
   }
 
   /** El cliente canceló con cargo: el pago sigue APROBADO y se anota lo que se le devolvió. */
-  async function devolverDesistido({ id, idPago, pedido }) {
+  async function devolverDesistido({ id, idPago, quitado, pedido }) {
     const { aTarjetaCentavos: devolucionCentavos } = cargoDe(pedido); // lo demás regresó a su saldo
-    await devolverHasta(idPago, devolucionCentavos);
+    await devolverHasta(idPago, aCentavos(quitado) + devolucionCentavos);
     const { count } = await prisma.pago.updateMany({ where: { id, montoDevuelto: null }, data: { montoDevuelto: aPesos(devolucionCentavos) } });
     if (count === 0) return; // Otro intento a la vez ya lo guardó
     await prisma.auditoria.create({
@@ -143,7 +154,9 @@ function crearPagos(config, prisma, { procesador = null, alAprobar = () => {}, r
           if (pago.montoDevuelto === null) await devolverDesistido(pago);
           return true;
         }
-        await devolver(pago.idPago);
+        // Si ya se le devolvió una parte por lo que se agotó, solo falta lo demás.
+        if (aCentavos(pago.quitado) > 0) await devolverHasta(pago.idPago, aCentavos(pago.monto));
+        else await devolver(pago.idPago);
         const { count } = await prisma.pago.updateMany({ where: { id: pago.id, estado: "APROBADO" }, data: { estado: "REEMBOLSADO" } });
         if (count === 0) return true; // Otro intento a la vez ya lo guardó
         await prisma.auditoria.create({
@@ -156,6 +169,22 @@ function crearPagos(config, prisma, { procesador = null, alAprobar = () => {}, r
       }
     },
 
+    /** Devuelve a la tarjeta lo de los productos que el negocio quitó al aceptar (src/quitarAgotados.js). Nunca lanza: si falla, se reintenta. */
+    async devolverQuitado(pedidoId) {
+      try {
+        const pago = await prisma.pago.findUnique({ where: { pedidoId } });
+        if (!pago?.idPago || pago.quitadoDevueltoEn !== null || aCentavos(pago.quitado) === 0) return;
+        await devolverHasta(pago.idPago, aCentavos(pago.quitado));
+        const { count } = await prisma.pago.updateMany({ where: { id: pago.id, quitadoDevueltoEn: null }, data: { quitadoDevueltoEn: new Date() } });
+        if (count === 0) return;
+        await prisma.auditoria.create({
+          data: { entidad: "Pago", entidadId: String(pago.id), accion: "REEMBOLSO POR AGOTADOS", valorNuevo: { pedidoId, idPago: pago.idPago, devolucionCentavos: aCentavos(pago.quitado) }, usuario: "sistema" },
+        });
+      } catch (error) {
+        registrarError(`Reembolso por agotados del pedido ${pedidoId}: ${error.message}`);
+      }
+    },
+
     /** Devuelve lo cobrado de los pedidos que no se harán y que no se pudo devolver en su momento. */
     async reintentarReembolsos() {
       const pendientes = await prisma.pago.findMany({
@@ -164,6 +193,8 @@ function crearPagos(config, prisma, { procesador = null, alAprobar = () => {}, r
         orderBy: { id: "asc" },
       });
       for (const pago of pendientes) if (debeReembolsarse(pago.pedido, pago)) await this.reembolsarPedido(pago.pedidoId);
+      const quitados = await prisma.pago.findMany({ where: { quitado: { gt: 0 }, quitadoDevueltoEn: null, idPago: { not: null } }, select: { pedidoId: true }, orderBy: { id: "asc" } });
+      for (const { pedidoId } of quitados) await this.devolverQuitado(pedidoId);
       await reembolsos.reintentar();
     },
   };

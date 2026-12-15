@@ -60,6 +60,16 @@ test('impago: solo en efectivo y ya recogido, aunque recogerlo siga en la cola',
   assert.equal(puedeMarcarImpago({ estado: 'RECOGIDO' }), true)
 })
 
+test('alcohol: no se entrega sin confirmar la edad, y se cancela por menor solo ya recogido', () => {
+  const conAlcohol = { ...pedido, estado: 'RECOGIDO', requiereEdad: true }
+  assert.throws(() => prepararCambio(conAlcohol, [], { a: 'ENTREGADO', claveEntrega: '0042', edadConfirmada: false }), /mayor de edad/)
+  assert.equal(aCambioApi(prepararCambio(conAlcohol, [], { a: 'ENTREGADO', claveEntrega: '0042', edadConfirmada: true })).edadConfirmada, true)
+  assert.equal('edadConfirmada' in prepararCambio({ ...conAlcohol, requiereEdad: false }, [], { a: 'ENTREGADO', claveEntrega: '0042', edadConfirmada: false }), false)
+  const menor = { a: 'CANCELADO', motivo: 'No trae INE', causa: 'MENOR' }
+  assert.equal(prepararCambio(conAlcohol, [], menor).causa, 'MENOR')
+  for (const otro of [{ ...conAlcohol, estado: 'ASIGNADO' }, { ...conAlcohol, requiereEdad: undefined }]) assert.throws(() => prepararCambio(otro, [], menor), ErrorCambio)
+})
+
 test('aCambioApi: solo los campos que espera el servidor', () => {
   const c = { orden: 7, repartidorId: 2, estado: 'PENDIENTE', idCambio: 'x', pedidoId: 1, a: 'ENTREGADO', claveEntrega: '0042', horaTelefono: 'h' }
   assert.deepEqual(JSON.parse(JSON.stringify(aCambioApi(c))), { idCambio: 'x', pedidoId: 1, a: 'ENTREGADO', claveEntrega: '0042', horaTelefono: 'h' })

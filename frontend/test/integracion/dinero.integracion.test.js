@@ -6,12 +6,11 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import process from 'node:process'
 import test from 'node:test'
-import { conServidores, CONTRASENA_ADMIN, crearAdministrador, darPin, entrarConPin, entrarEn, TELEFONO_ADMIN, URL_VITE } from './arnes.js'
+import { conServidores, correoDe, CONTRASENA_ADMIN, crearAdministrador, darCliente, darPin, entrarConPin, entrarEn, CORREO_ADMIN, URL_VITE } from './arnes.js'
 import { abrirNavegador } from './navegador.js'
 
 const require = createRequire(import.meta.url)
 const { sembrar } = require('../../../backend/prisma/seed.js')
-const { hashSecreto } = require('../../../backend/src/secretos.js')
 
 test('reembolso, saldo, reglas de dinero y corte', { timeout: 180_000 }, (t) =>
   conServidores(t, async (prisma, ayudantes) => {
@@ -27,7 +26,7 @@ test('reembolso, saldo, reglas de dinero y corte', { timeout: 180_000 }, (t) =>
     await prisma.productoMenu.create({ data: { restauranteId: restaurante.id, nombre: 'Hamburguesa', precio: '300.00' } })
     const ana = await prisma.cliente.create({ data: { nombre: 'Ana', telefono: '7471112233' } })
     await prisma.direccionCliente.create({ data: { clienteId: ana.id, etiqueta: 'Casa', direccion: 'Calle 5', latitud: 17.6795, longitud: -99.38 } })
-    await prisma.credencial.create({ data: { rol: 'CLIENTE', clienteId: ana.id, telefonoCliente: ana.telefono, secretoHash: await hashSecreto('clave de ana') } })
+    await darCliente(prisma, ana, 'clave de ana')
     await darPin(prisma, { restauranteId: restaurante.id })
     await darPin(prisma, { repartidorId: repartidor.id })
     await crearAdministrador(prisma)
@@ -60,7 +59,7 @@ test('reembolso, saldo, reglas de dinero y corte', { timeout: 180_000 }, (t) =>
       const cliente = await abrir()
       await llenarCarrito(cliente)
       await cliente.esperarTexto(/Crear mi cuenta/)
-      await cliente.escribir('form input[type=tel], form input[inputmode=numeric], form input[autocomplete=username]', ana.telefono)
+      await cliente.escribir('#correo', correoDe(ana.telefono))
       await cliente.escribir('form input[type=password]', 'clave de ana')
       await cliente.clic('Entrar')
       await cliente.esperarTexto(/Total\s+\$335\.00/)
@@ -72,7 +71,7 @@ test('reembolso, saldo, reglas de dinero y corte', { timeout: 180_000 }, (t) =>
       await prisma.reporteSoporte.create({ data: { clienteId: ana.id, pedidoId: primero.id, categoria: 'FALTA_PRODUCTO', descripcion: 'Faltó el refresco', idRegistro: 'r-1' } })
 
       const admin = await abrir()
-      await entrarEn(admin, TELEFONO_ADMIN, CONTRASENA_ADMIN)
+      await entrarEn(admin, CORREO_ADMIN, CONTRASENA_ADMIN)
       await admin.esperarTexto(/Pedidos/)
       await ir(admin, '#/admin/soporte')
       await admin.esperarTexto(/Faltó el refresco[\s\S]*Devolverle dinero[\s\S]*Hasta \$330\.00/)

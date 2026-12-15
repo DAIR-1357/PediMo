@@ -1,6 +1,7 @@
 // Cambios de estado que hace el restaurante. Los del repartidor están en sincronizacion.js.
 
 const { sinSecretos } = require("./claveEntrega");
+const { regresarExistencias } = require("./existencias");
 
 const ESTADOS_CANCELABLES = Object.freeze(["PENDIENTE", "ASIGNADO"]);
 
@@ -29,6 +30,7 @@ async function cancelarPedido(tx, { pedidoId, restauranteId, motivo, usuario = `
     where: { id: pedidoId },
     data: { estado: "CANCELADO", motivoCancelacion: motivo, confirmarAntesDe: null },
   });
+  await regresarExistencias(tx, pedidoId);
   await tx.auditoria.create({
     data: {
       entidad: "Pedido",

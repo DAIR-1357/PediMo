@@ -37,10 +37,10 @@ function registrarRecoger(router, prisma, { ahora, tiempoReal, enviarAviso, avis
   router.post("/pedidos/:id/entregar", (req, res) => {
     const claveEntrega = req.body?.claveEntrega;
     if (typeof claveEntrega !== "string" || !/^\d{4}$/.test(claveEntrega.trim())) throw new ErrorEntrada("Escribe los 4 dígitos de la clave del cliente");
-    return atender(req, res, entregarEnLocal, "ENTREGADO", { claveEntrega });
+    return atender(req, res, entregarEnLocal, "ENTREGADO", { claveEntrega, edadConfirmada: req.body.edadConfirmada === true });
   });
 
-  router.post("/pedidos/:id/no-recogido", (req, res) => atender(req, res, reportarNoRecogido, "CANCELADO"));
+  router.post("/pedidos/:id/no-recogido", (req, res) => atender(req, res, reportarNoRecogido, "CANCELADO", { menor: req.body?.menor === true }));
 }
 
 module.exports = { registrarRecoger };

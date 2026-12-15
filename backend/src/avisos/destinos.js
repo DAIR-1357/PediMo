@@ -8,12 +8,15 @@ const pedidoCliente = (id) => ({ etiqueta: `pedido-${id}`, ruta: `#/c/pedido/${i
 const pedidoNegocio = (id) => ({ etiqueta: `pedido-${id}`, ruta: `#/restaurante/pedidos/${id}` });
 const pedidoRepartidor = (id) => ({ etiqueta: `pedido-${id}`, ruta: `#/pedidos/${id}` });
 const TIENDA = Object.freeze({ etiqueta: "tienda", ruta: "#/restaurante/tienda" });
+const MENU = Object.freeze({ etiqueta: "menu", ruta: "#/restaurante/menu" });
 const FACTURAS = Object.freeze({ etiqueta: "factura", ruta: "#/restaurante/facturas" });
 const CUENTA_REPARTIDOR = Object.freeze({ etiqueta: "cuenta", ruta: "#/cierre" });
+/** Perfil del repartidor: ahí renueva sus documentos. */
+const PERFIL = Object.freeze({ etiqueta: "perfil", ruta: "#/perfil" });
 const SOPORTE_CLIENTE = Object.freeze({ etiqueta: "soporte", ruta: "#/c/soporte" });
 
 /** Aparte del aviso del pedido: uno no debe tapar al otro. */
 const chatCliente = (id) => ({ etiqueta: `chat-${id}`, ruta: `#/c/pedido/${id}` });
 const chatRepartidor = (id) => ({ etiqueta: `chat-${id}`, ruta: `#/pedidos/${id}` });
 
-module.exports = { CUENTA_REPARTIDOR, DISPONIBLES, FACTURAS, SOPORTE_CLIENTE, TIENDA, chatCliente, chatRepartidor, pedidoCliente, pedidoNegocio, pedidoRepartidor };
+module.exports = { CUENTA_REPARTIDOR, DISPONIBLES, FACTURAS, MENU, PERFIL, SOPORTE_CLIENTE, TIENDA, chatCliente, chatRepartidor, pedidoCliente, pedidoNegocio, pedidoRepartidor };

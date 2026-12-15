@@ -48,6 +48,17 @@ const DEVOLUCION = {
 const regresoSuSaldo = (p) =>
   p.saldoUsadoCentavos > 0 && SIN_ENTREGAR.includes(p.estado) && p.cargo === null && !['EN_REVISION', 'NO_APLICA'].includes(p.devolucion)
 
+/** Lo que el negocio quitó al aceptar. Los montos del resumen ya son sin eso. */
+function Agotado({ quitados: q }) {
+  const partes = [[q.aTarjetaCentavos, 'a tu tarjeta'], [q.aSaldoCentavos, 'a tu saldo']].filter(([centavos]) => centavos > 0).map(([centavos, destino]) => `${formatoPesos(centavos)} ${destino}`)
+  return (
+    <Aviso role="status">
+      Se agotó: {q.productos.map((p) => `${p.cantidad} × ${p.nombre}`).join(', ')}. El negocio te manda lo demás y tu pedido cuesta {formatoPesos(q.diferenciaCentavos)} menos.
+      {partes.length > 0 && ` ${q.devuelto ? 'Te devolvimos' : 'Te estamos devolviendo'} ${partes.join(' y ')}.`}
+    </Aviso>
+  )
+}
+
 /** Por qué cuesta cancelar. Solo si el negocio ya lo aceptó y se pagó con tarjeta. */
 const textoCargo = ({ estado, cancelacionConCargo, sinConfirmar }) =>
   `El negocio ya aceptó tu pedido. Cancelarlo cuesta ${formatoPesos(cancelacionConCargo.cargoCentavos)}: una parte de los productos${estado === 'ASIGNADO' && !sinConfirmar ? ', el envío, porque el repartidor ya va en camino,' : ''} y la cuota de servicio.`
@@ -84,6 +95,7 @@ function Clave({ pedido }) {
     <section className="tarjeta" aria-label="Tu clave de entrega">
       <h2>Tu clave de entrega</h2>
       <p className="clave">{claveEntrega}</p>
+      {pedido.requiereEdad && <p><strong>Lleva alcohol: quien lo reciba debe mostrar una identificación.</strong></p>}
       {receptor
         ? <p><strong>Compártesela a {receptor.nombre}.</strong> Se la da al repartidor solo cuando tenga el pedido en las manos. No la compartas con nadie más.</p>
         : <p>Dásela {esRecoger(pedido) ? 'al negocio' : 'al repartidor'} solo cuando tengas tu pedido en las manos. No la compartas con nadie más.</p>}
@@ -203,6 +215,7 @@ export default function PedidoDetalle({ api, pedidoId, token, carrito, alRearmar
               {p.programadoPara ? 'Si el negocio está cerrado, responderá cuando abra.' : ''} Si no responde pronto, el pedido se rechaza solo.
             </Aviso>
           )}
+          {p.quitados && <Agotado quitados={p.quitados} />}
           {p.sinRepartidor && (
             <Aviso role="status">
               Todavía no hay repartidor para tu pedido. Seguimos buscando: si nadie lo toma pronto, se cancela solo

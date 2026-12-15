@@ -15,6 +15,7 @@ const {
   auditar,
   INCLUIR_ACCESO,
   leerAcceso,
+  exigirNoEliminada,
   bloquearRecurso,
   bloquearRepartidor,
 } = require("./comun");
@@ -125,6 +126,7 @@ function registrarRepartidores(router, prisma, { ahora }) {
     const repartidor = await prisma.$transaction(async (tx) => {
       await bloquearRecurso(tx, "repartidores");
       const anterior = await bloquearRepartidor(tx, id);
+      exigirNoEliminada(anterior);
       if (anterior.tipoVehiculo !== "MOTOCICLETA" && Object.keys(LECTORES_MOTOCICLETA).some((campo) => campo in cambios)) {
         throw new ErrorEntrada("Placas, licencia y seguro son solo de quien reparte en motocicleta");
       }
@@ -150,6 +152,7 @@ function registrarRepartidores(router, prisma, { ahora }) {
     const { estado, motivo } = leerCambioEstado(req.body);
     const repartidor = await prisma.$transaction(async (tx) => {
       const anterior = await bloquearRepartidor(tx, id);
+      exigirNoEliminada(anterior);
       if (anterior.estado === estado) return anterior;
       if (estado !== "ACTIVO") {
         const activos = await tx.pedido.count({ where: { repartidorId: id, estado: { in: ["ASIGNADO", "RECOGIDO"] } } });

@@ -299,7 +299,7 @@ El envío público, el enlace al aprobar y el borrado de fotos al rechazar se re
 - Cada consulta de un documento en el panel queda en Auditoría ("DOCUMENTO CONSULTADO").
 - El nombre en el encabezado abre un menú con "Mi perfil" y "Cerrar sesión". El perfil (`#/perfil` y `#/restaurante/perfil`, antes `configuracion`) se divide en secciones; mapa y fotos se descargan al abrir la suya.
 - Al entrar por primera vez, el repartidor completa su perfil (rostro, vehículo y características). Antes no ve ni toma pedidos. No aplica a los repartidores anteriores ni a las altas manuales.
-- Licencia o seguro vencidos después del alta se avisan en el detalle del repartidor, pero no lo bloquean.
+- Licencia o seguro vencidos después del alta se avisan en el detalle del repartidor. Desde el 13 de diciembre de 2026 también lo bloquean (docs/plan-validaciones.md).
 - Puede unirse cualquier negocio, con la misma comisión. Solo cambiaron los textos: tablas, rutas y rol siguen como `restaurante`.
 - Mapa con Leaflet y OpenStreetMap, sin llave. Necesita señal. "Usar mi ubicación" necesita HTTPS.
 
@@ -555,6 +555,14 @@ Fase 7 y última de las funciones del cliente, 13 de diciembre de 2026. Las dos 
 - No se puede programar la hora de recoger: es lo antes posible, con el negocio abierto.
 - Otra persona: el repartidor ve el nombre y el teléfono de quien recibe después de tomar el pedido. El negocio no los ve. El cliente conserva la clave, y la pantalla le recuerda compartirla.
 
+## Validaciones, identidad y funciones que faltaban
+
+Cuatro fases, 13 de diciembre de 2026. Reglas, archivos y pendientes externos en docs/plan-validaciones.md.
+
+- Migraciones `validaciones_pedidos_documentos`, `eliminar_cuenta`, `productos_restringidos_selfie` y `favoritos_existencias_agotados`. Solo agregan.
+- Al quitar lo agotado, los montos del pedido se guardan ya sin eso y `pedidos.quitados` conserva qué se quitó. Lo que toca de la tarjeta va en `pagos.quitado`, aparte de `montoDevuelto`: una cancelación o un reembolso posteriores suman las dos y no devuelven de más.
+- Las devoluciones parciales de un mismo pago van una por una, en memoria: otro motivo para usar un solo proceso de Node.
+
 ## Pendientes antes del piloto
 
 - **Antes de encender Mercado Pago:** que los repartidores acepten por escrito el descuento de productos por una falla suya, y que un abogado revise ese texto y el aviso de no devolución que ve el cliente al pagar con tarjeta. Mientras no esté, usar "Accidente o causa sin aclarar" en lugar de "Falla del repartidor".
@@ -569,12 +577,17 @@ Fase 7 y última de las funciones del cliente, 13 de diciembre de 2026. Las dos 
 - Decidir si la comida pagada por anticipado genera comisión del restaurante. Hoy la genera igual que las demás.
 - El pago anticipado solo se puede marcar por la API: la pantalla del restaurante no lo ofrece.
 - Seguimiento: enviar la ubicación con la pantalla apagada requiere un servicio en primer plano en Android (plugin de Capacitor); hoy solo con la app abierta.
-- Límite de intentos por IP en el inicio de sesión (`POST /api/sesion`). El bloqueo es por credencial: quien conozca el teléfono del administrador, o el teléfono o número de otra cuenta, puede impedir que entre con 5 fallos cada 15 minutos.
-  - Decidir antes cómo se obtiene la IP detrás del proxy del hosting (`trust proxy` de Express). Sin configurarlo, todos comparten la IP del proxy y el límite los bloquearía juntos; si se confía de más en `X-Forwarded-For`, se puede falsificar para evadirlo.
-- El mismo límite por IP en `POST /api/registro/codigo`: hoy alguien puede gastar los 100 códigos del día, con su costo, y nadie más podría registrarse. Con cuentas verificadas también podría llenar el tope de 100 solicitudes pendientes. Con fotos, ese tope ocupa hasta 250 MB.
+- Límite por IP al entrar y al pedir códigos: hecho. Falta poner en `PEDIMO_PROXIES` cuántos proxies hay en el hosting. Con menos de los reales, todos comparten un solo límite; con más, se puede falsificar la IP para evadirlo.
+  - Desde el 14 de diciembre de 2026, 5 fallos bloquean la cuenta 15 minutos solo para esa conexión; para todas, a los 20. Desde 4 conexiones todavía se puede impedir que alguien entre.
+  - Códigos de WhatsApp: 30 al día por conexión, además de 10 por hora. El máximo de 100 al día para todos se agota con 4 conexiones.
+- Textos y fechas: un emoji partido al recortar, un año fuera de 1000 a 2199, un id mayor al máximo o una dirección mal escrita ya no dan error 500 (`backend/src/entrada.js`, `sincronizacion.js`, `app.js`). Un texto nuevo se lee con `leerTexto` y una fecha con `leerDia`.
+- Dependencias: `overrides` en los dos `package.json` para las versiones corregidas de `effect`, `deepmerge-ts` y `tar`. Quitarlos cuando Prisma y Capacitor ya las pidan.
+- Firebase: limitar en Google Cloud la clave de `google-services.json` a `com.pedimo.app`.
+- Con cuentas verificadas podría llenar el tope de 100 solicitudes pendientes. Con fotos, ese tope ocupa hasta 250 MB.
 - Aviso de privacidad (`#/privacidad`): es un borrador. Falta la revisión del abogado y el nombre, domicilio y contacto del responsable. No recibir documentos reales antes.
-- Decidir si se excluyen giros, como alcohol o medicamentos con receta. Hoy lo decide el administrador al aprobar.
-- Cambiar de bicicleta a motocicleta, o renovar la foto de la licencia o la póliza, no se puede desde la app.
+- Alcohol: apagado en Reglas hasta que lo revise el abogado. Antes de encenderlo, subir `PEDIMO_APP_VERSION_MINIMA`. Los medicamentos con receta no se venden.
+- Google Play: poner la dirección de `#/eliminar-cuenta` en el formulario de seguridad de datos.
+- Cambiar de bicicleta a motocicleta no se puede desde la app.
 - Decidir cuánto tiempo se guardan las solicitudes rechazadas y las cuentas que nunca envían una. Hoy solo se borran las fotos: los datos escritos, el teléfono y el motivo se conservan.
 - Editar los porcentajes generales y el pago mínimo (documento, sección 5.3).
 - Probar en un teléfono real con HTTPS, que el service worker necesita. Incluye enviar un enlace de acceso por WhatsApp: con `localhost` no abre en otro teléfono.

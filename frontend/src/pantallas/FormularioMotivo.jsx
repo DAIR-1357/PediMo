@@ -28,7 +28,7 @@ export default function FormularioMotivo({ textoAbrir, pregunta, nota = null, te
     <form className="formulario" onSubmit={confirmar}>
       {nota && <p>{nota}</p>}
       <label htmlFor={id}>{pregunta}</label>
-      <textarea id={id} ref={campo} rows={2} autoFocus aria-invalid={error !== null} />
+      <textarea id={id} ref={campo} rows={2} maxLength={300} autoFocus aria-invalid={error !== null} />
       {error && <p className="texto-error" role="alert">{error}</p>}
       <div className="botones">
         <button type="button" className="boton boton-secundario" onClick={() => setAbierto(false)}>Volver</button>

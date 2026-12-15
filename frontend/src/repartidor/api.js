@@ -31,16 +31,16 @@ function esPasajero(status) {
 export function crearApi({ fetch = (...args) => globalThis.fetch(...args), almacenamiento, alPerderAcceso = () => {} } = {}) {
   function sinAcceso() {
     alPerderAcceso()
-    return new ErrorApi('ACCESO', 'Tu sesión venció. Escribe tu contraseña para continuar.')
+    return new ErrorApi('ACCESO', 'Tu sesión venció. Vuelve a entrar para continuar.')
   }
 
-  async function pedir(repartidorId, ruta, cuerpo, espera = ESPERA_MAXIMA_MS) {
+  async function pedir(repartidorId, ruta, cuerpo, espera = ESPERA_MAXIMA_MS, metodo = cuerpo ? 'POST' : 'GET') {
     // La sesión debe ser de quien hizo el cambio: la cola de uno nunca sale con el token de otro.
     const sesion = leerSesion('repartidor', almacenamiento)
     if (sesion?.id !== repartidorId || sesion.token === null) throw sinAcceso()
 
     const opciones = {
-      method: cuerpo ? 'POST' : 'GET',
+      method: metodo,
       cache: 'no-store',
       headers: {
         Authorization: `Bearer ${sesion.token}`,
@@ -83,9 +83,9 @@ export function crearApi({ fetch = (...args) => globalThis.fetch(...args), almac
   }
 
   async function pedirDisponibilidad(repartidorId, cuerpo, ruta = '/disponibilidad') {
-    const { disponibleHasta, aceptaAutomatico } = await pedir(repartidorId, ruta, cuerpo)
+    const { disponibleHasta, aceptaAutomatico, documentosVencidos, selfie, selfieRechazada } = await pedir(repartidorId, ruta, cuerpo)
     if (disponibleHasta !== null && typeof disponibleHasta !== 'string') throw new ErrorApi('SERVIDOR', 'Respuesta inesperada del servidor')
-    return { disponibleHasta, aceptaAutomatico: aceptaAutomatico === true }
+    return { disponibleHasta, aceptaAutomatico: aceptaAutomatico === true, documentosVencidos: documentosVencidos ?? null, selfie: selfie ?? null, selfieRechazada: selfieRechazada === true }
   }
 
   return {
@@ -160,6 +160,17 @@ export function crearApi({ fetch = (...args) => globalThis.fetch(...args), almac
     obtenerPerfil: async (repartidorId) => (await pedir(repartidorId, '/perfil')).perfil,
     guardarPerfil: async (repartidorId, datos) => (await pedir(repartidorId, '/perfil', datos, ESPERA_FOTOS_MS)).perfil,
     obtenerFoto: async (repartidorId, tipo) => (await pedir(repartidorId, `/perfil/fotos/${tipo}`, undefined, ESPERA_FOTOS_MS)).imagen,
+    /** @returns { solicitadaEn } cuándo pidió eliminar su cuenta, o null */
+    obtenerEliminacion: (repartidorId) => pedir(repartidorId, '/eliminacion'),
+    /** @param identidad { contrasena } o { credencialGoogle } */
+    pedirEliminacion: (repartidorId, identidad) => pedir(repartidorId, '/eliminacion', identidad),
+    retirarEliminacion: (repartidorId) => pedir(repartidorId, '/eliminacion', undefined, undefined, 'DELETE'),
+    async obtenerRevisiones(repartidorId) {
+      const datos = await pedir(repartidorId, '/revisiones')
+      if (!Array.isArray(datos.revisiones)) throw new ErrorApi('SERVIDOR', 'Respuesta inesperada del servidor')
+      return datos.revisiones
+    },
+    enviarRevision: (repartidorId, revision) => pedir(repartidorId, '/revisiones', revision, ESPERA_FOTOS_MS),
     async obtenerReportes(repartidorId) {
       const datos = await pedir(repartidorId, '/soporte')
       if (!Array.isArray(datos.reportes)) throw new ErrorApi('SERVIDOR', 'Respuesta inesperada del servidor')

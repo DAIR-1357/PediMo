@@ -45,6 +45,7 @@ export default function DetalleRestaurante({ api, id }) {
               <p>Contacto: {r.contacto}</p>
               <p>Comisión: {r.comisionPorcentaje}%</p>
               <p>{r.preciosConIva ? 'Sus precios incluyen IVA' : 'Sus precios no llevan IVA'}</p>
+              <p>{r.alcoholAutorizado ? 'Autorizado para vender alcohol' : 'Sin autorización para vender alcohol'}</p>
               <p className="nota">Número de negocio: {r.id}</p>
               <Fotos fotos={r.fotos} api={api} />
             </DatosAlta>
@@ -65,7 +66,13 @@ export default function DetalleRestaurante({ api, id }) {
               cambiar={cambiarEstado}
             />
             <Calificaciones api={api} tipo="restaurantes" id={id} />
-            <Menu productos={productos} />
+            <Menu
+              productos={productos}
+              ocultar={async (productoId, motivo) => {
+                await api.ocultarProducto(id, productoId, motivo)
+                recargar()
+              }}
+            />
           </>
         )}
       </ConConsulta>

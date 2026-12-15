@@ -79,6 +79,7 @@ function Pedido({ pedido, alCancelar, mensaje, responder, enLocal, obtenerUbicac
             </li>
           ))}
         </ul>
+        {pedido.quitados.length > 0 && <p className="nota">Quitaste por agotado: {pedido.quitados.map((q) => `${q.cantidad} × ${q.nombre}`).join(', ')}</p>}
         {pedido.notas && <p className="texto-libre"><strong>Notas:</strong> {pedido.notas}</p>}
         <div>
           <h3>Cliente</h3>
@@ -132,7 +133,7 @@ function Pedido({ pedido, alCancelar, mensaje, responder, enLocal, obtenerUbicac
           {deApp ? ' Si nadie lo toma, se cancela solo.' : ' Si ya no quieres esperar, cancélalo y avísale a tu cliente.'}
         </Aviso>
       )}
-      {pedido.estado === 'POR_CONFIRMAR' && <ResponderPedido {...responder} programadoPara={pedido.programadoPara} />}
+      {pedido.estado === 'POR_CONFIRMAR' && <ResponderPedido {...responder} pedido={pedido} />}
       {conTarjeta && cancelable && <Aviso role="status">Si cancelas, se devuelve el pago al cliente.</Aviso>}
       {!esEmpleado && <a className="volver" href={`#/restaurante/soporte/${pedido.id}`}><Icono nombre="soporte" />Reportar un problema</a>}
       {cancelable && (
@@ -157,8 +158,8 @@ export default function DetallePedido({ api, pedidoId, esEmpleado }) {
   }
 
   const responder = {
-    aceptar: async (minutos) => {
-      await api.aceptarPedido(pedidoId, minutos)
+    aceptar: async (minutos, quitar) => {
+      await api.aceptarPedido(pedidoId, minutos, quitar)
       consulta.recargar()
     },
     rechazar: async (motivo) => {
@@ -173,15 +174,15 @@ export default function DetallePedido({ api, pedidoId, esEmpleado }) {
       await api.avisarListo(pedidoId)
       consulta.recargar()
     },
-    entregar: async (clave) => {
+    entregar: async (clave, edadConfirmada) => {
       try {
-        await api.entregarPedido(pedidoId, clave)
+        await api.entregarPedido(pedidoId, clave, edadConfirmada)
       } finally {
         consulta.recargar() // con 3 intentos fallidos se ve que quedó bloqueada
       }
     },
-    noRecogido: async () => {
-      await api.reportarNoRecogido(pedidoId)
+    noRecogido: async (menor) => {
+      await api.reportarNoRecogido(pedidoId, menor)
       consulta.recargar()
     },
   }

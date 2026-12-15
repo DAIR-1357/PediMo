@@ -6,7 +6,7 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import process from 'node:process'
 import test from 'node:test'
-import { conServidores, darPin, entrarConPin, PIN, telefonoDe, TEXTO_INTENTOS, URL_VITE } from './arnes.js'
+import { conServidores, correoDe, darPin, entrarConPin, PIN, telefonoDe, TEXTO_INTENTOS, URL_VITE } from './arnes.js'
 import { abrirNavegador } from './navegador.js'
 
 const { prepararActivacion } = createRequire(import.meta.url)('../../../backend/src/credenciales.js')
@@ -68,7 +68,7 @@ const BUSCAR_EN_PAGINA = `(texto) => {
 }`
 
 test('pantallas del repartidor en el navegador', (t) =>
-  conServidores(t, async (prisma, ayudantes) => {
+  conServidores(t, async (prisma, ayudantes, { leerCodigo }) => {
     const { limpiarTablas, crearPedidoEjemplo, crearPedido, CLAVE_PRUEBA } = ayudantes
     const nav = await abrirNavegador()
     const leerLocal = () => nav.evaluar(LEER_INDEXEDDB)
@@ -344,7 +344,7 @@ test('pantallas del repartidor en el navegador', (t) =>
         await nav.clic('Marcar entregado')
         await nav.esperarTexto(/2 cambios por enviar/)
 
-        assert.equal(await nav.evaluar('() => document.querySelector("#telefono")'), null) // solo pide la contraseña
+        assert.equal(await nav.evaluar('() => document.querySelector("#correo")'), null) // solo pide la contraseña
         await nav.escribir('#secreto', PIN)
         await nav.clic('Entrar')
         await nav.esperarTexto(/No tienes pedidos asignados/)
@@ -353,7 +353,7 @@ test('pantallas del repartidor en el navegador', (t) =>
         assert.equal((await leerLocal()).cola.length, 0)
       },
 
-      'contraseña olvidada: el enlace nuevo se usa en el mismo teléfono y no se pierden los cambios por enviar': async () => {
+      'acceso perdido: el enlace nuevo se usa en el mismo teléfono y no se pierden los cambios por enviar': async () => {
         const { pedidos: [pedido], repartidor } = await empezar(['ASIGNADO'])
         await recogerSinSenal()
         const { token } = await prisma.$transaction((tx) =>
@@ -361,13 +361,17 @@ test('pantallas del repartidor en el navegador', (t) =>
         await nav.sinSenal(false)
         await nav.esperarTexto(/Tu sesión venció/)
         await nav.evaluar('(h) => { location.hash = h }', `#/activar/${token}`)
-        await nav.esperarTexto(/Crea tu contraseña/)
-        for (const campo of ['#contrasena', '#repetida']) await nav.escribir(campo, 'mi clave nueva')
-        await nav.clic('Guardar contraseña')
-        await nav.esperarTexto(/Tu sesión venció[\s\S]*Pedido 1/)
+        await nav.esperarTexto(/Elige cómo vas a entrar/)
         assert.equal((await leerLocal()).cola.length, 1)
-        await nav.escribir('#secreto', 'mi clave nueva')
-        await nav.clic('Entrar')
+        await nav.escribir('#correo-registro', 'nuevo@prueba.test')
+        await nav.clic('Enviar código')
+        await nav.esperarTexto(/al correo nuevo@prueba\.test/)
+        await nav.escribir('#codigo', leerCodigo('nuevo@prueba.test'))
+        await nav.clic('Verificar')
+        await nav.esperarTexto(/Correo verificado/)
+        for (const campo of ['#contrasena', '#repetida']) await nav.escribir(campo, 'mi clave nueva')
+        await nav.clic('Guardar y continuar')
+        await nav.esperarTexto(/Pedido 1/) // ya quedó dentro
         await nav.esperarTexto(/Tu sesión venció|por enviar/, false)
         assert.equal(await estadoEnServidor(pedido), 'RECOGIDO')
         assert.equal((await leerLocal()).cola.length, 0)
@@ -396,7 +400,7 @@ test('pantallas del repartidor en el navegador', (t) =>
         assert.deepEqual([conCola.pedidos.length, conCola.cola.length], [1, 1])
 
         await nav.sinSenal(false)
-        assert.equal(await nav.evaluar('() => document.querySelector("#telefono").value'), telefonoDe('repartidor', repartidor.id))
+        assert.equal(await nav.evaluar('() => document.querySelector("#correo").value'), correoDe(telefonoDe('repartidor', repartidor.id)))
         await entrarConPin(nav, 'repartidor', repartidor.id)
         await nav.esperarTexto(/Pedido 1\s+Recogido/)
         await nav.esperarTexto(/por enviar/, false)

@@ -9,11 +9,11 @@ import { borrarToken, guardarToken, leerToken } from '../../src/admin/sesion.js'
 const json = (cuerpo, status = 200) => async () => new Response(JSON.stringify(cuerpo), { status })
 
 test('prepararParametros: centavos y enteros; rechaza lo que no es un número', () => {
-  assert.deepEqual(prepararParametros({ cuota: '5', prioridad: '10', cancelar: '50', tope: '250.50', pedidos: ' 3 ', minutos: '15', repartidor: '25', espera: '12', compensacion: '35', deuda: '300', metaBono: '100', metaEntregas: '30', referidoBono: '50', referidoEntregas: '20', referidoDias: '30' }), {
-    cuotaServicioCentavos: 500, cargoPrioridadCentavos: 1000, cargoCancelacionPorcentaje: 50, topeEfectivoNuevoCentavos: 25050, pedidosParaConfianza: 3, minutosRespuestaNegocio: 15, minutosSinRepartidor: 25, minutosEsperaCliente: 12, compensacionPorcentaje: 35, topeDeudaRepartidorCentavos: 30000, bonoMetaCentavos: 10000, metaEntregas: 30, bonoReferidoCentavos: 5000, referidoEntregas: 20, referidoDias: 30,
+  assert.deepEqual(prepararParametros({ cuota: '5', prioridad: '10', cancelar: '50', tope: '250.50', selfie: '7', alcohol: 'SI', sinRecoger: '30', sinEntregar: '60', pedidos: ' 3 ', minutos: '15', repartidor: '25', espera: '12', compensacion: '35', deuda: '300', metaBono: '100', metaEntregas: '30', referidoBono: '50', referidoEntregas: '20', referidoDias: '30' }), {
+    cuotaServicioCentavos: 500, cargoPrioridadCentavos: 1000, cargoCancelacionPorcentaje: 50, topeEfectivoNuevoCentavos: 25050, pedidosParaConfianza: 3, minutosRespuestaNegocio: 15, minutosSinRepartidor: 25, minutosEsperaCliente: 12, diasSelfie: 7, ventaAlcohol: true, minutosSinRecoger: 30, minutosSinEntregar: 60, compensacionPorcentaje: 35, topeDeudaRepartidorCentavos: 30000, bonoMetaCentavos: 10000, metaEntregas: 30, bonoReferidoCentavos: 5000, referidoEntregas: 20, referidoDias: 30,
   })
-  for (const mal of [{ cuota: '' }, { prioridad: '' }, { cancelar: '50%' }, { tope: 'x' }, { pedidos: '1.5' }, { minutos: '' }, { repartidor: 'x' }, { espera: '' }, { compensacion: '35%' }, { deuda: '' }, { metaBono: '' }, { referidoDias: '1.5' }]) {
-    assert.throws(() => prepararParametros({ cuota: '5', prioridad: '10', cancelar: '50', tope: '300', pedidos: '2', minutos: '10', repartidor: '20', espera: '10', compensacion: '0', deuda: '300', metaBono: '100', metaEntregas: '30', referidoBono: '50', referidoEntregas: '20', referidoDias: '30', ...mal }))
+  for (const mal of [{ cuota: '' }, { prioridad: '' }, { cancelar: '50%' }, { tope: 'x' }, { pedidos: '1.5' }, { minutos: '' }, { selfie: 'x' }, { sinRecoger: '' }, { sinEntregar: 'x' }, { repartidor: 'x' }, { espera: '' }, { compensacion: '35%' }, { deuda: '' }, { metaBono: '' }, { referidoDias: '1.5' }]) {
+    assert.throws(() => prepararParametros({ cuota: '5', prioridad: '10', cancelar: '50', tope: '300', selfie: '7', alcohol: 'SI', sinRecoger: '30', sinEntregar: '60', pedidos: '2', minutos: '10', repartidor: '20', espera: '10', compensacion: '0', deuda: '300', metaBono: '100', metaEntregas: '30', referidoBono: '50', referidoEntregas: '20', referidoDias: '30', ...mal }))
   }
 })
 
@@ -85,22 +85,24 @@ test('enlaceRechazo: abre el chat de ese número con el motivo y el enlace para 
   assert.ok(mensaje.endsWith('https://pedimo.mx/#/solicitud'))
 })
 
-test('enlaceAprobada: invita a entrar con la contraseña que ya creó, sin ningún token', () => {
+test('enlaceAprobada: invita a entrar con la cuenta que ya creó, sin ningún token', () => {
   const url = new URL(enlaceAprobada({ nombre: 'Ana', telefono: '7470000001' }, { origin: 'https://pedimo.mx', pathname: '/' }))
   assert.equal(url.pathname, '/527470000001')
-  assert.ok(url.searchParams.get('text').endsWith('la contraseña que creaste: https://pedimo.mx/'))
+  assert.ok(url.searchParams.get('text').endsWith('con Google o con tu correo: https://pedimo.mx/'))
 })
 
-test('textoAcceso: sin acceso, con contraseña, enlace vigente y enlace vencido', () => {
+test('textoAcceso: sin acceso, con correo o Google, enlace vigente y enlace vencido', () => {
   const ahora = new Date('2026-12-06T18:00:00Z')
-  const texto = (enlaceVence, telefonoAcceso = '7470000001') => textoAcceso({ telefonoAcceso, enlaceVence }, ahora)
+  const texto = (enlaceVence, telefonoAcceso = '7470000001', mas = {}) => textoAcceso({ telefonoAcceso, enlaceVence, ...mas }, ahora)
   assert.match(texto(null, null), /Todavía no puede entrar/)
-  assert.match(texto(null), /Entra con el teléfono 7470000001/)
-  assert.match(texto('2026-12-07T18:00:00Z'), /Todavía no crea su contraseña/)
+  assert.match(texto(null), /Todavía no puede entrar/) // cuenta anterior, sin correo
+  assert.match(texto(null, undefined, { correoAcceso: 'ana@prueba.test' }), /Entra con el correo ana@prueba.test. Su teléfono es 7470000001/)
+  assert.match(texto(null, undefined, { correoAcceso: 'ana@prueba.test', conGoogle: true }), /Entra con Google o el correo ana@prueba.test/)
+  assert.match(texto('2026-12-07T18:00:00Z'), /Todavía no elige cómo entrar/)
   assert.match(texto('2026-12-06T18:00:00Z'), /ya venció/)
 })
 
-test('camposAcceso: propone el teléfono con el que ya entra o el de contacto si lleva 10 dígitos', () => {
+test('camposAcceso: propone el teléfono que ya verificó o el de contacto si lleva 10 dígitos', () => {
   const propuesto = (cuenta) => camposAcceso({ telefonoAcceso: null, ...cuenta })[0].inicial
   assert.equal(propuesto({ telefonoAcceso: '7470000001', telefono: '747 999 9999' }), '7470000001')
   assert.equal(propuesto({ telefono: '747 999 9999' }), '7479999999')
@@ -170,6 +172,9 @@ test('prepararRestaurante y prepararRepartidor: limpian y omiten lo opcional vac
   assert.deepEqual(prepararProducto({ nombre: 'Taco', precio: '15.50', descripcion: ' Con piña ', seccion: ' ' }), {
     nombre: 'Taco', precioCentavos: 1550, descripcion: 'Con piña', seccion: null,
   })
+  const existencias = (texto) => prepararProducto({ nombre: 'Taco', precio: '1', existencias: texto }).existencias
+  assert.deepEqual([existencias(' 12 '), existencias('0'), existencias('')], [12, 0, null])
+  for (const malo of ['-1', '1.5', 'diez']) assert.throws(() => existencias(malo), /cuántos quedan/)
 })
 
 test('camposRepartidor: al editar, el campo de la INE empieza vacío', () => {

@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { entrarConTelefono, renovar } from '../src/acceso.js'
+import { entrarConCorreo, renovar } from '../src/acceso.js'
 import { enlaceActivacion } from '../src/admin/activacion.js'
 import { consultarPlataforma, esApp, leerEnlaceApp, ubicacionWeb } from '../src/plataforma.js'
 
@@ -18,8 +18,8 @@ test('solo la app dice su origen, al entrar y al renovar', async () => {
       return json({ ok: true, token: 't'.repeat(43), rol: 'REPARTIDOR', id: 2 })
     }
     const opciones = { fetch, app, almacenamiento: almacenamiento() }
-    await entrarConTelefono('7470000001', '048213', opciones)
-    await renovar('repartidor', 2, '048213', opciones)
+    await entrarConCorreo('ana@prueba.test', '048213', opciones)
+    await renovar('repartidor', 2, { secreto: '048213' }, opciones)
     assert.deepEqual(cuerpos.map((c) => c.origen), app ? ['APP', 'APP'] : [undefined, undefined])
   }
 })
@@ -35,11 +35,12 @@ test('consultarPlataforma: el límite es de la web y la actualización, de la ap
   const pedir = (datos, instalada) =>
     consultarPlataforma({ fetch: async () => json({ ok: true, versionMinima: 3, ...datos }), version: async () => instalada })
   const consultar = async (soloApp, instalada) => {
-    const { registroAbierto, ...resto } = await pedir({ soloApp }, instalada)
-    assert.equal(registroAbierto, false)
+    const { registroAbierto, correoAbierto, googleClienteId, ...resto } = await pedir({ soloApp }, instalada)
+    assert.deepEqual([registroAbierto, correoAbierto, googleClienteId], [false, false, null])
     return resto
   }
-  assert.equal((await pedir({ registroAbierto: true }, null)).registroAbierto, true)
+  const abierto = await pedir({ registroAbierto: true, correoAbierto: true, googleClienteId: 'id' }, null)
+  assert.deepEqual([abierto.registroAbierto, abierto.correoAbierto, abierto.googleClienteId], [true, true, 'id'])
   assert.deepEqual(await consultar(true, null), { soloApp: true, actualizar: false })
   assert.deepEqual(await consultar(false, null), { soloApp: false, actualizar: false })
   assert.deepEqual(await consultar(true, 2), { soloApp: false, actualizar: true })

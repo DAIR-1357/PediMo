@@ -2,6 +2,7 @@
 
 const { descuentoCupon, razonSinCupon } = require("./calculos/cupon");
 const { aCentavos, aPesos } = require("./calculos/dinero");
+const { hashTelefono } = require("./ine");
 const { ESTADOS_SIN_COBRO } = require("./pagos");
 const { diaMexico } = require("./semana");
 
@@ -29,6 +30,24 @@ function textoSinCupon(razon, { minimoCentavos, usosPorCliente }) {
   return "Ese cupón no existe o ya no está vigente";
 }
 
+/** Al eliminar la cuenta: los de cupones que no han terminado, por la huella de su teléfono. En la transacción que la elimina. */
+async function guardarUsosEliminados(tx, { clienteId, telefono, ahora }) {
+  const usados = await tx.pedido.groupBy({ by: ["cuponId"], where: { clienteId, cupon: { fin: { gte: diaMexico(ahora) } }, ...GASTA_USO }, _count: { _all: true } });
+  const hash = hashTelefono(telefono);
+  for (const { cuponId, _count } of usados) {
+    const usos = _count._all;
+    await tx.usoCuponEliminado.upsert({ where: { hash_cuponId: { hash, cuponId } }, create: { hash, cuponId, usos }, update: { usos: { increment: usos } } });
+  }
+}
+
+/** Los que hizo con cuentas que ya eliminó. */
+async function usosEliminados(cliente, { clienteId, cuponId }) {
+  const { telefono } = await cliente.cliente.findUnique({ where: { id: clienteId }, select: { telefono: true } });
+  if (telefono === null) return 0; // al cotizar todavía puede no tenerlo; para pedir sí
+  const anterior = await cliente.usoCuponEliminado.findUnique({ where: { hash_cuponId: { hash: hashTelefono(telefono), cuponId } } });
+  return anterior?.usos ?? 0;
+}
+
 /**
  * @param cliente prisma o una transacción. En la transacción del pedido, con bloquear: dos clientes a la vez no comparten
  *   el último uso.
@@ -41,11 +60,12 @@ async function aplicarCupon(cliente, { codigo, clienteId, montoComidaCentavos, p
   if (!guardado) return { error: textoSinCupon("NO_VIGENTE", {}) };
   const cupon = paraCalculo(guardado);
   const usados = await cliente.pedido.count({ where: { cuponId: guardado.id, ...GASTA_USO } });
-  const usadosCliente = await cliente.pedido.count({ where: { cuponId: guardado.id, clienteId, ...GASTA_USO } });
+  const usadosCliente =
+    (await cliente.pedido.count({ where: { cuponId: guardado.id, clienteId, ...GASTA_USO } })) + (await usosEliminados(cliente, { clienteId, cuponId: guardado.id }));
   const razon = razonSinCupon(cupon, { hoy: diaMexico(instante), usados, usadosCliente, subtotalCentavos: montoComidaCentavos + promocionCentavos });
   if (razon !== null) return { error: textoSinCupon(razon, cupon) };
   const descuentoCentavos = descuentoCupon({ ...cupon, montoComidaCentavos, tarifaClienteCentavos });
   return descuentoCentavos === 0 ? { error: "El envío ya es gratis: no necesitas el cupón" } : { id: guardado.id, descuentoCentavos };
 }
 
-module.exports = { GASTA_USO, aplicarCupon, paraCalculo };
+module.exports = { GASTA_USO, aplicarCupon, guardarUsosEliminados, paraCalculo };

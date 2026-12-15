@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import Aviso from '../../componentes/Aviso.jsx'
 import {
   agregarRango, cambiarHora, copiarATodos, DIAS, horarioInicial, MAX_RANGOS, prepararHorario, quitarRango, rangosDe,
@@ -32,19 +32,26 @@ function Dia({ clave, nombre, horario, setHorario }) {
   )
 }
 
-/** @param inicial horario guardado, o null: entonces solo manda el interruptor de abrir y cerrar */
-export default function Horario({ inicial, guardar }) {
+const DE_LA_TIENDA = {
+  titulo: 'Horario',
+  activar: 'Cerrar y abrir solo, según mi horario',
+  sinHorario: 'Sin horario, recibes pedidos a cualquier hora mientras la tienda esté abierta.',
+}
+
+/** @param inicial horario guardado, o null: entonces no hay límite de horas. textos: los de la tienda, o los de un producto */
+export default function Horario({ inicial, guardar, textos = DE_LA_TIENDA, className = 'tarjeta' }) {
+  const idTitulo = useId()
   const [horario, setHorario] = useState(inicial)
   const { ocupado, error, ejecutar } = useAccion()
   return (
-    <section className="tarjeta" aria-labelledby="titulo-horario">
-      <h2 id="titulo-horario">Horario</h2>
+    <section className={className} aria-labelledby={idTitulo}>
+      <h2 id={idTitulo}>{textos.titulo}</h2>
       <label className="casilla">
         <input type="checkbox" checked={horario !== null} onChange={(e) => setHorario(e.target.checked ? (inicial ?? horarioInicial()) : null)} />
-        <span>Cerrar y abrir solo, según mi horario</span>
+        <span>{textos.activar}</span>
       </label>
       {horario === null ? (
-        <p className="nota">Sin horario, recibes pedidos a cualquier hora mientras la tienda esté abierta.</p>
+        <p className="nota">{textos.sinHorario}</p>
       ) : (
         <>
           <p className="nota">Si cierras después de la medianoche, escribe la hora tal cual: de 18:00 a 02:00.</p>

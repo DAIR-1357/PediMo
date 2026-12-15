@@ -141,12 +141,12 @@ test('funciones del negocio en el navegador', (t) =>
       const enlace = await nav.evaluar('() => decodeURIComponent([...document.querySelectorAll("a")].find((a) => a.href.includes("activar")).href)')
       const [, token] = /#\/activar\/([\w-]+)/.exec(enlace)
       const activado = await fetch(`${URL_API}/api/sesion/activar`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, contrasena: 'contraseña de Luis' }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, registro: await ayudantes.correoVerificado(prisma, 'luis@prueba.test'), contrasena: 'contraseña de Luis' }),
       })
       assert.equal(activado.status, 200)
       await nav.evaluar(`() => document.querySelector('.boton-cuenta').click()`)
       await nav.clic('Cerrar sesión')
-      await entrarEn(nav, '7471234567', 'contraseña de Luis')
+      await entrarEn(nav, 'luis@prueba.test', 'contraseña de Luis')
       const texto = await nav.esperarTexto(/Pedidos del día/)
       assert.doesNotMatch(texto, /Ventas|Reclamos/)
       await ir(`pedidos/${enCurso.id}`)

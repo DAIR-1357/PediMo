@@ -33,18 +33,20 @@ async function leerVersion() {
 
 /**
  * Lo que el servidor pide a la web y a la app.
- * @returns { soloApp, actualizar, registroAbierto } soloApp: la web no muestra pedidos nuevos. actualizar: esta app ya es vieja.
- * registroAbierto: se pueden crear cuentas para unirse.
+ * @returns { soloApp, actualizar, registroAbierto, correoAbierto, googleClienteId } soloApp: la web no muestra pedidos nuevos. actualizar: esta app ya es vieja.
+ * registroAbierto: se pueden crear cuentas. correoAbierto: también con correo. googleClienteId: con qué se pide entrar con Google, o null.
  */
 export async function consultarPlataforma({ fetch = (...args) => globalThis.fetch(...args), version = leerVersion } = {}) {
   const respuesta = await fetch(ORIGEN + '/api/app', { cache: 'no-store', signal: AbortSignal.timeout(ESPERA_MAXIMA_MS) })
-  const { ok, soloApp, versionMinima, registroAbierto } = await respuesta.json()
+  const { ok, soloApp, versionMinima, registroAbierto, correoAbierto, googleClienteId } = await respuesta.json()
   if (ok !== true) throw new Error('Respuesta inesperada del servidor')
   const instalada = await version()
   return {
     soloApp: soloApp === true && instalada === null,
     actualizar: instalada !== null && instalada < versionMinima,
     registroAbierto: registroAbierto === true,
+    correoAbierto: correoAbierto === true,
+    googleClienteId: typeof googleClienteId === 'string' ? googleClienteId : null,
   }
 }
 

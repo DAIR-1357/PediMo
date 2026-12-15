@@ -8,7 +8,7 @@ import process from 'node:process'
 import test from 'node:test'
 import { diaLocal } from '../../src/cierre.js'
 import {
-  conServidores, CONTRASENA_ADMIN, crearAdministrador, darPin, entrarConPin, entrarEn, PIN, TELEFONO_ADMIN, TEXTO_INTENTOS, URL_VITE,
+  conServidores, CONTRASENA_ADMIN, crearAdministrador, darPin, entrarConPin, entrarEn, PIN, CORREO_ADMIN, TEXTO_INTENTOS, URL_VITE,
 } from './arnes.js'
 import { abrirNavegador } from './navegador.js'
 
@@ -62,7 +62,7 @@ test('recorrido del restaurante en el navegador', (t) =>
         await nav.comando('Page.navigate', { url: `${URL_VITE}/#/restaurante/ventas` })
         assert.ok((await nav.esperarTexto(/Quiero unirme/)).includes(TEXTO_INTENTOS))
         await nav.clic('Entrar')
-        await nav.esperarTexto(/Escribe tu teléfono/)
+        await nav.esperarTexto(/Escribe tu correo/)
         await entrarConPin(nav, 'restaurante', a.id, '111111')
         assert.ok((await nav.esperarTexto(/Los datos de acceso no son correctos/)).includes(TEXTO_INTENTOS))
         assert.deepEqual(await nav.evaluar('() => ({ ...localStorage })'), {})
@@ -357,7 +357,7 @@ test('recorrido del restaurante en el navegador', (t) =>
 
         await nav.clic(repartidor.nombre)
         await nav.clic('Cerrar sesión')
-        await entrarEn(nav, TELEFONO_ADMIN, CONTRASENA_ADMIN)
+        await entrarEn(nav, CORREO_ADMIN, CONTRASENA_ADMIN)
         await nav.esperarTexto(/Pedidos del día[\s\S]*Salir/)
         assert.equal(await hash(), '#/admin/pedidos')
 

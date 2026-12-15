@@ -10,7 +10,7 @@ function identificarCliente(prisma, { ahora }) {
 
     const cliente = await prisma.cliente.findUnique({
       where: { id: credencial.clienteId },
-      select: { id: true, nombre: true, telefono: true, estado: true, bloqueadoPorImpago: true },
+      select: { id: true, nombre: true, telefono: true, estado: true, bloqueadoPorImpago: true, motivoBloqueo: true },
     });
     if (cliente?.estado !== "ACTIVO") {
       return res.status(403).json({ ok: false, error: "Tu cuenta está suspendida. Escríbenos a soporte" });

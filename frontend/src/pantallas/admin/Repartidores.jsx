@@ -5,6 +5,7 @@ import Vacio from '../../componentes/Vacio.jsx'
 import { useConsulta } from '../../restaurante/useConsulta.js'
 import { irA } from '../../rutas.js'
 import ConConsulta from './ConConsulta.jsx'
+import Eliminaciones from './Eliminaciones.jsx'
 import FormularioDatos from './FormularioDatos.jsx'
 
 export default function Repartidores({ api }) {
@@ -32,6 +33,7 @@ export default function Repartidores({ api }) {
       ) : (
         <button type="button" className="boton" onClick={() => setAlta(true)}>Nuevo repartidor</button>
       )}
+      <Eliminaciones api={api} recurso="repartidores" />
       <ConConsulta consulta={consulta}>
         {(repartidores) => (
           <>

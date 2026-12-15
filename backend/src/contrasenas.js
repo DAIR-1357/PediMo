@@ -13,8 +13,8 @@ const COMUNES = new Set([
   "atliaca1", "atliaca123", "repartidor", "restaurante",
 ]);
 
-/** @param telefono con el que entra, para rechazarlo como contraseña */
-function leerContrasena(valor, telefono) {
+/** @param suyos { correo, telefono } de la cuenta, para rechazarlos como contraseña */
+function leerContrasena(valor, { correo, telefono } = {}) {
   if (typeof valor !== "string" || valor.trim().length < LARGO_MINIMO) {
     throw new ErrorEntrada(`La contraseña debe tener al menos ${LARGO_MINIMO} caracteres`);
   }
@@ -22,6 +22,7 @@ function leerContrasena(valor, telefono) {
   const simple = valor.trim().normalize("NFC").toLowerCase();
   if (COMUNES.has(simple) || /^(.)\1*$/u.test(simple)) throw new ErrorEntrada("Esa contraseña es muy fácil de adivinar. Escribe otra");
   if (telefono && simple.replace(/[\s().+-]/g, "").endsWith(telefono)) throw new ErrorEntrada("No uses tu teléfono como contraseña");
+  if (correo && [correo, correo.split("@")[0]].includes(simple)) throw new ErrorEntrada("No uses tu correo como contraseña");
   return valor;
 }
 

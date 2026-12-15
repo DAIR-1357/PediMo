@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import test from 'node:test'
 import { diaLocal } from '../../src/cierre.js'
-import { conServidores, CONTRASENA_ADMIN, crearAdministrador, darPin, entrarConPin, entrarEn, PIN, TELEFONO_ADMIN, telefonoDe, URL_API, URL_VITE } from './arnes.js'
+import { conServidores, correoDe, CONTRASENA_ADMIN, crearAdministrador, darPin, entrarConPin, entrarEn, PIN, CORREO_ADMIN, telefonoDe, URL_API, URL_VITE } from './arnes.js'
 import { abrirNavegador } from './navegador.js'
 
 const TOKEN = 'a'.repeat(43)
@@ -23,7 +23,7 @@ test('los cambios se ven sin recargar', (t) =>
       const r = await fetch(URL_API + '/api/sesion', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ telefono: telefonoDe(rol, id), secreto: PIN }),
+        body: JSON.stringify({ correo: correoDe(telefonoDe(rol, id)), secreto: PIN }),
       })
       return (await r.json()).token
     }
@@ -56,7 +56,7 @@ test('los cambios se ven sin recargar', (t) =>
       await entrarConPin(negocio, 'restaurante', restaurante.id)
       await negocio.esperarTexto(/Sin repartidor/)
       const admin = await abrir()
-      await entrarEn(admin, TELEFONO_ADMIN, CONTRASENA_ADMIN)
+      await entrarEn(admin, CORREO_ADMIN, CONTRASENA_ADMIN)
       await admin.esperarTexto(/Sin repartidor/)
       const cliente = await abrir(`#/pedido/${TOKEN}`)
       await cliente.esperarTexto(/Buscando repartidor/)

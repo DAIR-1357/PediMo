@@ -41,7 +41,7 @@ function leerReembolso(valor) {
 }
 
 /** Columnas del pedido y de sus reembolsos que usa maximosReembolso(). */
-const INCLUIR_REEMBOLSABLE = { reembolsos: true, pago: { select: { estado: true, idPago: true, monto: true } } };
+const INCLUIR_REEMBOLSABLE = { reembolsos: true, pago: { select: { estado: true, idPago: true, monto: true, quitado: true } } };
 
 /**
  * Dentro de la transacción que resuelve el reporte. Con el cliente bloqueado: dos reembolsos del mismo pedido van uno por uno.
@@ -61,7 +61,7 @@ async function crearReembolso(tx, { reporte, montoCentavos, responsable, ahora }
   const maximo = maximosReembolso(pedido)[responsable];
   if (montoCentavos > maximo) throw new ErrorEntrada(`Lo más que se puede devolver es $${aPesos(maximo)}`);
 
-  const enTarjeta = pedido.pago?.estado === "APROBADO" && pedido.pago.idPago !== null ? aCentavos(pedido.pago.monto) - sumar(pedido.reembolsos, "montoTarjeta") : 0;
+  const enTarjeta = pedido.pago?.estado === "APROBADO" && pedido.pago.idPago !== null ? aCentavos(pedido.pago.monto) - aCentavos(pedido.pago.quitado) - sumar(pedido.reembolsos, "montoTarjeta") : 0;
   const { aTarjetaCentavos, aSaldoCentavos } = repartirDevolucion({ devolucionCentavos: montoCentavos, tarjetaCentavos: enTarjeta });
   return tx.reembolso.create({
     data: {

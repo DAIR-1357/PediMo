@@ -22,16 +22,26 @@ export const PIN = '048213'
 export const CONTRASENA_ADMIN = 'una contraseña de prueba'
 export const TEXTO_INTENTOS = 'Después de 5 intentos fallidos, espera 15 minutos antes de volver a intentar.'
 
-export const TELEFONO_ADMIN = '7470000000'
+/** Correo de prueba de la cuenta de ese teléfono. */
+export const correoDe = (telefono) => `c${telefono.replace(/\D/g, '')}@prueba.test`
+export const CORREO_ADMIN = 'admin@prueba.test'
 /** Teléfono de prueba, distinto para cada cuenta aunque un repartidor y un restaurante tengan el mismo número. */
 export const telefonoDe = (rol, id) => `747${rol === 'repartidor' ? 1 : 2}${String(id).padStart(6, '0')}`
 
-/** Da el teléfono y el PIN de prueba a un repartidor o restaurante: { repartidorId } o { restauranteId }. */
+/** Da el teléfono, el correo y el PIN de prueba a un repartidor o restaurante: { repartidorId } o { restauranteId }. */
 export async function darPin(prisma, dueno) {
   const { hashSecreto } = require('../../../backend/src/secretos.js')
   const rol = dueno.repartidorId ? 'REPARTIDOR' : 'RESTAURANTE'
   const telefonoAcceso = telefonoDe(rol.toLowerCase(), dueno.repartidorId ?? dueno.restauranteId)
-  await prisma.credencial.create({ data: { rol, ...dueno, telefonoAcceso, secretoHash: await hashSecreto(PIN) } })
+  await prisma.credencial.create({ data: { rol, ...dueno, telefonoAcceso, correo: correoDe(telefonoAcceso), secretoHash: await hashSecreto(PIN) } })
+}
+
+/** Da a un cliente su cuenta, con el teléfono ya verificado. */
+export async function darCliente(prisma, { id, telefono }, contrasena) {
+  const { hashSecreto } = require('../../../backend/src/secretos.js')
+  await prisma.credencial.create({
+    data: { rol: 'CLIENTE', ambito: 'CLIENTE', clienteId: id, telefonoCliente: telefono, correo: correoDe(telefono), secretoHash: await hashSecreto(contrasena) },
+  })
 }
 
 /** Cuenta de solicitante con sesión, sin pasar por el código. Devuelve su token. Si ya existe, abre otra sesión. */
@@ -40,7 +50,7 @@ export async function darSolicitante(prisma, telefono, contrasena) {
   const { crearSesion } = require('../../../backend/src/sesiones.js')
   const credencial = await prisma.credencial.upsert({
     where: { telefonoAcceso: telefono },
-    create: { rol: 'SOLICITANTE', telefonoAcceso: telefono, secretoHash: await hashSecreto(contrasena) },
+    create: { rol: 'SOLICITANTE', telefonoAcceso: telefono, correo: correoDe(telefono), secretoHash: await hashSecreto(contrasena) },
     update: {},
   })
   return (await crearSesion(prisma, credencial)).token
@@ -48,19 +58,19 @@ export async function darSolicitante(prisma, telefono, contrasena) {
 
 export const crearAdministrador = (prisma) =>
   require('../../../backend/scripts/crearAdministrador.js').guardarAdministrador(prisma, {
-    telefono: TELEFONO_ADMIN, contrasena: CONTRASENA_ADMIN,
+    correo: CORREO_ADMIN, contrasena: CONTRASENA_ADMIN,
   })
 
 /** Llena la pantalla de acceso de repartidores, negocios y administrador, como una persona. Desde el catálogo, primero va a ella. */
-export async function entrarEn(nav, telefono, secreto) {
+export async function entrarEn(nav, correo, secreto) {
   if (/Soy repartidor o negocio/.test(await nav.esperarTexto(/Quiero unirme|Soy repartidor o negocio/))) await nav.clic('Soy repartidor o negocio')
   await nav.esperarTexto(/Quiero unirme/)
-  await nav.escribir('#telefono', telefono)
+  await nav.escribir('#correo', correo)
   await nav.escribir('#secreto', secreto)
   await nav.clic('Entrar')
 }
 
-export const entrarConPin = (nav, rol, id, pin = PIN) => entrarEn(nav, telefonoDe(rol, id), pin)
+export const entrarConPin = (nav, rol, id, pin = PIN) => entrarEn(nav, correoDe(telefonoDe(rol, id)), pin)
 
 function responde(puerto, host) {
   return new Promise((resolve) => {
@@ -118,10 +128,11 @@ async function detener({ hijo, terminado }) {
  * Con produccion = true sirve el build (vite build y vite preview) en lugar del servidor de desarrollo.
  * soloApp: los pedidos nuevos no se ven ni se toman desde la web.
  * mensajes y pagos: 'apagado' o 'simulado'; nunca envían ni cobran de verdad.
- * servidores.leerCodigo(telefono): último código de verificación que el backend simuló enviar.
+ * correos: 'simulado' o 'apagado'; con Google siempre apagado, sin correos el registro queda cerrado.
+ * servidores.leerCodigo(destino): último código que el backend simuló enviar a ese correo o teléfono.
  * servidores.apagar() y servidores.encender() permiten cortar la red de verdad a media prueba.
  */
-export async function conServidores(t, flujo, { produccion = false, mensajes = 'apagado', pagos = 'apagado', soloApp = false } = {}) {
+export async function conServidores(t, flujo, { produccion = false, mensajes = 'apagado', correos = 'simulado', pagos = 'apagado', soloApp = false } = {}) {
   // Carga .env.test y lanza si no apunta a pedimo_test. Va antes de arrancar cualquier cosa.
   const { urlBasePrueba } = require('../../../backend/test/ayudantes/entornoPrueba.js')
   const DATABASE_URL = urlBasePrueba()
@@ -129,12 +140,14 @@ export async function conServidores(t, flujo, { produccion = false, mensajes = '
   assert.deepEqual(await puertosOcupados(), [], 'Puertos ocupados antes de empezar')
 
   const ayudantes = require('../../../backend/test/ayudantes/baseDatos.js')
+  const { restaurarReglas } = require('../../../backend/test/ayudantes/reglas.js')
   const prisma = ayudantes.crearClientePrueba()
   let procesos = []
   const problemas = []
   let fallo = null
   try {
     await ayudantes.limpiarTablas(prisma)
+    await restaurarReglas(prisma)
 
     // El proxy de Vite apunta a este backend y no al de desarrollo (3000).
     const envVite = { ...process.env, PEDIMO_PROXY_API: URL_API }
@@ -159,6 +172,8 @@ export async function conServidores(t, flujo, { produccion = false, mensajes = '
         PEDIMO_CLAVE_FOTOS: ayudantes.CLAVE_FOTOS_PRUEBA,
         // Definidas aquí para no tomar las de backend/.env
         PEDIMO_WHATSAPP: mensajes,
+        PEDIMO_CORREO: correos,
+        PEDIMO_GOOGLE_CLIENTE_ID: '',
         PEDIMO_SOLO_APP: soloApp ? 'si' : 'no',
         PEDIMO_APP_VERSION_MINIMA: '1',
         PEDIMO_FIREBASE_CLAVE: '',
@@ -183,9 +198,9 @@ export async function conServidores(t, flujo, { produccion = false, mensajes = '
 
     await encender()
     t.diagnostic(`Servidores arriba: backend ${PUERTO_API}, Vite ${PUERTO_VITE}${produccion ? ' (build)' : ''}`)
-    const leerCodigo = (telefono) => {
+    const leerCodigo = (destino) => {
       const log = procesos.find((p) => p.nombre === 'Backend').log
-      return [...log.matchAll(new RegExp(`Código para ${telefono}: (\\d{6})`, 'g'))].at(-1)?.[1]
+      return [...log.matchAll(new RegExp(`Código para ${destino.replaceAll('.', '\\.')}: (\\d{6})`, 'g'))].at(-1)?.[1]
     }
     await flujo(prisma, ayudantes, { encender, apagar, leerCodigo })
   } catch (error) {
@@ -196,6 +211,7 @@ export async function conServidores(t, flujo, { produccion = false, mensajes = '
     for (const proceso of procesos) await intentar(() => detener(proceso))
     await intentar(async () => assert.deepEqual(await puertosOcupados(), [], 'Puertos ocupados al terminar'))
     await intentar(() => ayudantes.limpiarTablas(prisma))
+    await intentar(() => ayudantes.verificarBase(prisma).then(() => restaurarReglas(prisma))) // otra prueba no debe heredar las que cambió esta
     await intentar(() => prisma.$disconnect())
   }
   for (const p of problemas) t.diagnostic(`Limpieza: ${p}`)

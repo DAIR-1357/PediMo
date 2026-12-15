@@ -6,7 +6,7 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import process from 'node:process'
 import test from 'node:test'
-import { CONTRASENA_ADMIN, conServidores, crearAdministrador, darPin, entrarConPin, entrarEn, TELEFONO_ADMIN, URL_VITE } from './arnes.js'
+import { CONTRASENA_ADMIN, conServidores, crearAdministrador, darPin, entrarConPin, entrarEn, CORREO_ADMIN, URL_VITE } from './arnes.js'
 import { abrirNavegador } from './navegador.js'
 
 const require = createRequire(import.meta.url)
@@ -14,6 +14,7 @@ const { sembrar } = require('../../../backend/prisma/seed.js')
 const { leerIne } = require('../../../backend/src/ine.js')
 
 const TELEFONO = '7471112233'
+const CORREO = 'ana@prueba.test'
 const CLAVE = 'mi clave de prueba'
 // Al norte del centro del mapa, que es donde se marca la casa: 0.79 km en línea recta × 1.30, tramo de $25.
 const NEGOCIO = { latitud: '17.660000', longitud: '-99.373100' }
@@ -107,6 +108,7 @@ test('pedido desde la app del cliente', { timeout: 240_000 }, (t) =>
         await negocio.clic('Tienda')
         await negocio.esperarTexto(/no aparece en la app/)
         await negocio.clic('Aparecer en la app')
+        await negocio.clic('Acepto y quiero aparecer')
         await negocio.esperarTexto(/Cambios guardados/)
         const { abierto } = await prisma.restaurante.findUnique({ where: { id: fonda.id } })
         if (!abierto) await negocio.clic('Abrir')
@@ -158,11 +160,11 @@ test('pedido desde la app del cliente', { timeout: 240_000 }, (t) =>
         await cliente.esperarTexto(/Entra o crea tu cuenta/)
         await revisar(cliente, 'entrar')
         await cliente.clic('Crear mi cuenta')
-        await cliente.esperarTexto(/Para pedir, primero comprobamos/)
-        await cliente.escribir('#telefono-registro', TELEFONO)
+        await cliente.esperarTexto(/Usa tu correo para pedir/)
+        await cliente.escribir('#correo-registro', CORREO)
         await cliente.clic('Enviar código')
         await cliente.esperarTexto(/Escribe el código/)
-        await cliente.escribir('#codigo', leerCodigo(TELEFONO))
+        await cliente.escribir('#codigo', leerCodigo(CORREO))
         await cliente.clic('Verificar')
         await cliente.esperarTexto(/Tu nombre/)
         await cliente.escribir('#nombre-registro', 'Ana López')
@@ -185,9 +187,20 @@ test('pedido desde la app del cliente', { timeout: 240_000 }, (t) =>
         await prisma.restaurante.update({ where: { id: fonda.id }, data: { pedidoMinimo: '100.00' } })
         await ir(cliente, '#/c/carrito')
         await cliente.clic('Continuar')
-        await cliente.esperarTexto(/Cuota de servicio\s+\$5\.00\s+Total\s+\$330\.00\s+Pedir \$330\.00/)
+        await cliente.esperarTexto(/Cuota de servicio\s+\$5\.00\s+Total\s+\$330\.00[\s\S]*Para pedir, primero verifica tu teléfono\.\s+Pedir \$330\.00/)
         assert.doesNotMatch(await cliente.evaluar('() => document.body.innerText'), /Cambió el precio/)
+        // Antes del primer pedido verifica su teléfono, sin perder lo que ya llenó.
         await cliente.escribir('#notas', 'Toca fuerte')
+        assert.equal(await cliente.evaluar('() => document.querySelector(".barra-accion button").disabled'), true)
+        await cliente.escribir('#telefono-verificar', TELEFONO)
+        await revisar(cliente, 'verificar-telefono')
+        await cliente.clic('Enviar código')
+        await cliente.esperarTexto(/al WhatsApp 747/)
+        await cliente.escribir('#codigo', leerCodigo(TELEFONO))
+        await cliente.clic('Verificar')
+        await cliente.esperarTexto(/verifica tu teléfono/, false)
+        assert.equal(await cliente.evaluar('() => document.querySelector("#notas").value'), 'Toca fuerte')
+        assert.equal((await prisma.cliente.findFirst({ where: { nombre: 'Ana López' } })).telefono, TELEFONO)
         // Propina escrita a mano: sin una cantidad válida no se puede pedir.
         const propina = (i) => cliente.evaluar('(i) => document.querySelectorAll("[name=propina]")[i].click()', i)
         await propina(3)
@@ -523,7 +536,7 @@ test('pedido desde la app del cliente', { timeout: 240_000 }, (t) =>
 
         await crearAdministrador(prisma)
         const admin = await abrir('administrador')
-        await entrarEn(admin, TELEFONO_ADMIN, CONTRASENA_ADMIN)
+        await entrarEn(admin, CORREO_ADMIN, CONTRASENA_ADMIN)
         await ir(admin, '#/admin/pedidos')
         await admin.esperarTexto(/El cliente pasa por él al negocio[\s\S]*El negocio dice que nadie pasó por el pedido/)
         // El del paso anterior también sigue por resolver.

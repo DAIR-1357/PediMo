@@ -23,7 +23,7 @@ async function flujo(prisma, ayudantes) {
   const { renovar } = await import('../../src/acceso.js')
   const m = new Map()
   const almacenamiento = { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) }
-  await renovar('repartidor', repartidor.id, PIN, { almacenamiento })
+  await renovar('repartidor', repartidor.id, { secreto: PIN }, { almacenamiento })
   const api = crearApi({ almacenamiento })
   const almacen = crearAlmacen('integracion')
   const s = crearSincronizador({ almacen, api, leerRepartidorId: () => repartidor.id })

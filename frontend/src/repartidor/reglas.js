@@ -36,7 +36,7 @@ export function estadoEfectivo(pedido, cola) {
  * Valida un cambio contra lo guardado en el teléfono y devuelve los campos que se encolan.
  * @throws {ErrorCambio} con un mensaje para mostrar al repartidor
  */
-export function prepararCambio(pedido, cola, { a, motivo, causa, claveEntrega }) {
+export function prepararCambio(pedido, cola, { a, motivo, causa, claveEntrega, edadConfirmada }) {
   if (!pedido) throw new ErrorCambio('El pedido no está en este teléfono')
   const actual = estadoEfectivo(pedido, cola)
   if (!TRANSICIONES[actual]?.includes(a)) throw new ErrorCambio(`No se puede pasar de ${actual} a ${a}`)
@@ -47,6 +47,8 @@ export function prepararCambio(pedido, cola, { a, motivo, causa, claveEntrega })
     const conEstado = { ...pedido, estado: actual }
     if (causa === CAUSA_AUSENTE) {
       if (!puedeEsperar(conEstado) || !pedido.esperaHasta) throw new ErrorCambio('Primero avisa que el cliente no sale')
+    } else if (causa === CAUSA_MENOR) {
+      if (!puedeMarcarMenor(conEstado)) throw new ErrorCambio('Solo se marca en un pedido con alcohol ya recogido')
     } else if (!puedeMarcarImpago(conEstado)) throw new ErrorCambio('Solo se marca que no pagó en un pedido en efectivo ya recogido')
     return { ...cancelacion, causa }
   }
@@ -54,8 +56,9 @@ export function prepararCambio(pedido, cola, { a, motivo, causa, claveEntrega })
   if (a === 'ENTREGADO') {
     if (pedido.claveBloqueada) throw new ErrorCambio('Clave bloqueada: avisa a la plataforma')
     const clave = String(claveEntrega ?? '').trim()
+    if (pedido.requiereEdad && edadConfirmada !== true) throw new ErrorCambio('Revisa su identificación y confirma que es mayor de edad')
     if (!clave) throw new ErrorCambio('Falta la clave de entrega')
-    return { pedidoId: pedido.id, a, claveEntrega: clave }
+    return { pedidoId: pedido.id, a, claveEntrega: clave, ...(pedido.requiereEdad ? { edadConfirmada: true } : {}) }
   }
   return { pedidoId: pedido.id, a }
 }
@@ -80,6 +83,10 @@ export const puedeMarcarImpago = (pedido) => pedido.estado === 'RECOGIDO' && ped
 /** El cliente no salió y ya se le esperó. El plazo lo lleva el servidor. */
 export const CAUSA_AUSENTE = 'AUSENTE'
 export const puedeEsperar = (pedido) => pedido.estado === 'RECOGIDO'
+
+/** Lleva alcohol y quien lo recibe es menor de edad o no se identificó. El cliente no queda bloqueado. */
+export const CAUSA_MENOR = 'MENOR'
+export const puedeMarcarMenor = (pedido) => pedido.estado === 'RECOGIDO' && pedido.requiereEdad === true
 
 /** Qué puede hacer el repartidor con el pedido, según el estado que ve. */
 export function accionesPermitidas(pedido) {
@@ -119,8 +126,8 @@ export function notaCancelar(pedido) {
 }
 
 /** Formato que espera POST /api/repartidor/sincronizar. Único lugar por donde sale la clave. */
-export function aCambioApi({ idCambio, pedidoId, a, motivo, causa, claveEntrega, horaTelefono }) {
-  return { idCambio, pedidoId, a, motivo, causa, claveEntrega, horaTelefono }
+export function aCambioApi({ idCambio, pedidoId, a, motivo, causa, claveEntrega, edadConfirmada, horaTelefono }) {
+  return { idCambio, pedidoId, a, motivo, causa, claveEntrega, ...(edadConfirmada ? { edadConfirmada } : {}), horaTelefono }
 }
 
 /** Une cada cambio enviado con su resultado. Los que no traen resultado reconocible siguen pendientes. */

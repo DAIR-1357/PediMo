@@ -11,7 +11,7 @@ import Confirmacion from '../admin/Confirmacion.jsx'
 import EnlaceWhatsApp from '../admin/EnlaceWhatsApp.jsx'
 import { useAccion } from '../useAccion.js'
 
-/** Nombre (solo en el alta) y teléfono con el que entra. */
+/** Nombre (solo en el alta) y teléfono al que se envía el enlace. */
 function Formulario({ id, conNombre, telefono = '', texto, alEnviar, alCancelar }) {
   const { ocupado, error, ejecutar } = useAccion()
 
@@ -28,7 +28,7 @@ function Formulario({ id, conNombre, telefono = '', texto, alEnviar, alCancelar 
   return (
     <form className="formulario" onSubmit={enviar} noValidate>
       {conNombre && <Campo id={`${id}-nombre`} name="nombre" etiqueta="Nombre" autoComplete="off" />}
-      <Campo id={`${id}-telefono`} name="telefono" etiqueta="Teléfono con WhatsApp" ayuda="Con este número va a entrar." type="tel" autoComplete="off" defaultValue={telefono} />
+      <Campo id={`${id}-telefono`} name="telefono" etiqueta="Teléfono con WhatsApp" ayuda="Ahí le envías el enlace para que elija cómo entrar." type="tel" autoComplete="off" defaultValue={telefono} />
       {error && <Aviso tipo="error" role="alert">{error}</Aviso>}
       <div className="botones">
         <button type="button" className="boton boton-secundario" onClick={alCancelar}>Volver</button>
@@ -44,13 +44,13 @@ function Empleado({ empleado: e, pedirEnlace, quitar }) {
     <li className="tarjeta">
       <h2>{e.nombre}</h2>
       <p>{e.telefonoAcceso}</p>
-      {e.enlaceVence && <p className="nota">Todavía no crea su contraseña.</p>}
+      {e.enlaceVence ? <p className="nota">Todavía no elige cómo entrar.</p> : <p className="nota">Entra con {[e.conGoogle && 'Google', e.correoAcceso].filter(Boolean).join(' o ')}</p>}
       {abierto ? (
         <Formulario id={`empleado-${e.id}`} telefono={e.telefonoAcceso ?? ''} texto="Crear enlace" alEnviar={({ telefono }) => pedirEnlace(e, telefono)} alCancelar={() => setAbierto(false)} />
       ) : (
         <Boton clase="boton-secundario" onClick={() => setAbierto(true)}>Enlace nuevo para {e.nombre}</Boton>
       )}
-      {abierto && <p className="nota">Úsalo si olvidó su contraseña o cambió de teléfono. Se cierra su sesión.</p>}
+      {abierto && <p className="nota">Úsalo si perdió su acceso o cambió de teléfono. Lo anterior deja de servir y se cierra su sesión.</p>}
       <Confirmacion
         textoAbrir={`Quitar a ${e.nombre}`}
         pregunta="Deja de entrar en este momento. Lo que hizo en los pedidos se conserva."

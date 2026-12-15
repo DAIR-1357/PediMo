@@ -11,17 +11,20 @@
 //     Si es de la app, a los Parametros.minutosSinRepartidor: CANCELADO (y reembolso). El cliente no paga nada y el repartidor no cobra.
 //       Pedimo le abona al negocio Parametros.compensacionPorcentaje de los productos en su corte; en 0, nada.
 //     El que registró el negocio no se cancela solo: el negocio trata directo con su cliente y puede cancelarlo.
+//   ASIGNADO o RECOGIDO que no avanza: se avisa una vez al repartidor y queda a la vista del administrador (src/destrabar.js).
 
 const { abonarBonos } = require("./bonos");
 const { aCentavos, aPesos, aplicarPorcentaje } = require("./calculos/dinero");
 const { cargarParametros } = require("./configuracion");
+const { marcarAtorados } = require("./destrabar");
+const { regresarExistencias } = require("./existencias");
 const { inicioDeRespuesta } = require("./horario");
 const { APARTADO, limiteParaOfrecer } = require("./programados");
 const { MOTIVO_SIN_RESPUESTA, rechazarPedidoApp } = require("./rutas/pedidosAppRestaurante");
 const { crearReparto } = require("./repartir");
 const { avisarCliente } = require("./avisos/avisarCliente");
 const { avisarCuenta } = require("./avisos/avisarCuenta");
-const { TIENDA, pedidoCliente, pedidoNegocio } = require("./avisos/destinos");
+const { TIENDA, pedidoCliente, pedidoNegocio, pedidoRepartidor } = require("./avisos/destinos");
 const { bloquearRestaurante, auditar } = require("./rutas/admin/comun");
 
 const MINUTO_MS = 60_000;
@@ -83,15 +86,19 @@ async function vencerSinRespuesta(prisma, ahora, { minutosRespuestaNegocio }, pa
   return { rechazados, cerrados };
 }
 
+/** No hubo cobro. @returns true si lo canceló; false si el pago llegó antes */
+const cancelarSinPago = (prisma, id, motivo) =>
+  prisma.$transaction(async (tx) => {
+    const { count } = await tx.pedido.updateMany({ where: { id, estado: "PAGO_PENDIENTE" }, data: { estado: "CANCELADO", motivoCancelacion: motivo } });
+    if (count > 0) await regresarExistencias(tx, id);
+    return count > 0;
+  });
+
 async function vencerSinPago(prisma, ahora) {
   const sinPago = await prisma.pedido.findMany({ where: { estado: "PAGO_PENDIENTE", creadoEn: { lte: hace(ahora, MINUTOS_PAGO) } }, select: { id: true } });
   const cancelados = [];
   for (const { id } of sinPago) {
-    const { count } = await prisma.pedido.updateMany({
-      where: { id, estado: "PAGO_PENDIENTE" },
-      data: { estado: "CANCELADO", motivoCancelacion: MOTIVO_SIN_PAGO },
-    });
-    if (count > 0) cancelados.push(await prisma.pedido.findUnique({ where: { id } }));
+    if (await cancelarSinPago(prisma, id, MOTIVO_SIN_PAGO)) cancelados.push(await prisma.pedido.findUnique({ where: { id } }));
   }
   return cancelados;
 }
@@ -118,6 +125,7 @@ async function cancelarSinRepartidor(prisma, ahora, { minutosSinRepartidor, comp
     const pedido = await prisma.$transaction(async (tx) => {
       const { count } = await tx.pedido.updateMany({ where: { id, ...SIN_TOMAR }, data: { estado: "CANCELADO", motivoCancelacion: MOTIVO_SIN_REPARTIDOR, compensacion: aPesos(compensacionCentavos) } });
       if (count === 0) return null;
+      await regresarExistencias(tx, id);
       await auditar(tx, { entidad: "Pedido", entidadId: id, accion: "CANCELADO", valorNuevo: { motivo: MOTIVO_SIN_REPARTIDOR, compensacionCentavos }, usuario: "sistema" });
       return tx.pedido.findUnique({ where: { id }, include: INCLUIR_NOMBRE });
     });
@@ -160,9 +168,9 @@ async function marcarSinRepartidor(prisma, ahora) {
 }
 
 /**
- * @returns {{ rechazados: pedido[], cerrados: number[], cancelados: pedido[], sinTomar: pedido[], ofrecidos: pedido[], porAvisar: pedido[] }}
+ * @returns {{ rechazados: pedido[], cerrados: number[], cancelados: pedido[], sinTomar: pedido[], ofrecidos: pedido[], porAvisar: pedido[], atorados: pedido[] }}
  *   cerrados: ids de negocios. sinTomar: cancelados porque nadie los tomó. ofrecidos: programados que ya se pueden tomar.
- *   porAvisar: siguen esperando repartidor
+ *   porAvisar: siguen esperando repartidor. atorados: un repartidor los lleva y no avanzan
  */
 async function vencerPedidos(prisma, ahora, { pagos = null, reparto = crearReparto(prisma) } = {}) {
   const parametros = await cargarParametros(prisma, ahora);
@@ -172,14 +180,15 @@ async function vencerPedidos(prisma, ahora, { pagos = null, reparto = crearRepar
   const sinTomar = await cancelarSinRepartidor(prisma, ahora, parametros, pagos);
   const ofrecidos = await ofrecerProgramados(prisma, ahora);
   const porAvisar = await marcarSinRepartidor(prisma, ahora);
-  return { rechazados, cerrados, cancelados, sinTomar, ofrecidos, porAvisar };
+  const atorados = await marcarAtorados(prisma, ahora, parametros);
+  return { rechazados, cerrados, cancelados, sinTomar, ofrecidos, porAvisar, atorados };
 }
 
 const textoCompensacion = ({ compensacion }) => (aCentavos(compensacion) > 0 ? `. Te abonamos $${aPesos(aCentavos(compensacion))} en tu corte` : "");
 
 /** Avisos de lo que hizo vencerPedidos. Los textos salen en la pantalla bloqueada: sin datos personales. */
-async function avisarVencidos(prisma, { rechazados, cerrados, cancelados, sinTomar, ofrecidos, porAvisar }, { ahora, tiempoReal = null, enviarAviso = null, reparto = crearReparto(prisma, { tiempoReal, enviarAviso }) }) {
-  for (const p of [...rechazados, ...cancelados, ...porAvisar]) tiempoReal?.avisarPedido(p);
+async function avisarVencidos(prisma, { rechazados, cerrados, cancelados, sinTomar, ofrecidos, porAvisar, atorados }, { ahora, tiempoReal = null, enviarAviso = null, reparto = crearReparto(prisma, { tiempoReal, enviarAviso }) }) {
+  for (const p of [...rechazados, ...cancelados, ...porAvisar, ...atorados]) tiempoReal?.avisarPedido(p);
   for (const p of [...sinTomar, ...ofrecidos]) tiempoReal?.avisarPedido(p, { disponibles: true });
   await reparto.asignar(ahora); // también los que siguen en la lista: quizá alguien se desocupó
   if (!enviarAviso) return;
@@ -194,6 +203,9 @@ async function avisarVencidos(prisma, { rechazados, cerrados, cancelados, sinTom
       avisarCliente(prisma, enviarAviso, p, "CANCELADO", { ahora }),
       cuenta({ restauranteId: p.restauranteId }, pedidoNegocio(p.id), `Se canceló el pedido ${p.id}`, `${MOTIVO_SIN_REPARTIDOR}. Ya no lo prepares${textoCompensacion(p)}`),
     ]),
+    ...atorados.map((p) =>
+      cuenta({ repartidorId: p.repartidorId }, pedidoRepartidor(p.id), `¿Cómo vas con el pedido ${p.id}?`, p.estado === "ASIGNADO" ? "Aparece sin recoger. Márcalo si ya lo tienes, o suéltalo si no puedes ir" : "Aparece sin entregar. Márcalo si ya lo entregaste")
+    ),
     ...ofrecidos.map((p) => reparto.ofrecer({ pedido: p, negocio: p.restaurante.nombre, ahora })),
     ...porAvisar.flatMap((p) => [
       reparto.ofrecer({ pedido: p, negocio: p.restaurante.nombre, ahora, titulo: "Pedido sin repartidor" }),

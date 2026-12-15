@@ -6,7 +6,7 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import process from 'node:process'
 import test from 'node:test'
-import { conServidores, CONTRASENA_ADMIN, crearAdministrador, darPin, entrarConPin, entrarEn, TELEFONO_ADMIN, URL_VITE } from './arnes.js'
+import { conServidores, CONTRASENA_ADMIN, crearAdministrador, darPin, entrarConPin, entrarEn, CORREO_ADMIN, URL_VITE } from './arnes.js'
 import { abrirNavegador } from './navegador.js'
 
 const require = createRequire(import.meta.url)
@@ -47,7 +47,7 @@ test('recorrido del repartidor', { timeout: 180_000 }, (t) =>
     }
     try {
       const admin = await abrir()
-      await entrarEn(admin, TELEFONO_ADMIN, CONTRASENA_ADMIN)
+      await entrarEn(admin, CORREO_ADMIN, CONTRASENA_ADMIN)
       await admin.esperarTexto(/Pedidos/)
       await ir(admin, '#/admin/reglas')
       await admin.clic('Agregar seguro')

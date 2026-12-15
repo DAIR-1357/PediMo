@@ -112,13 +112,13 @@ export default function AppRestaurante({ ruta: { pantalla, ...resto }, sesion, r
       <main>
         {/* La pantalla sigue abierta debajo: no se pierde un pedido a medio registrar ni su protección contra duplicados. */}
         {sesion.token === null && (
-          <RenovarAcceso rol="restaurante" id={sesion.id} empleadoId={sesion.empleadoId} aviso="Tu sesión venció. Escribe tu contraseña para continuar." alEntrar={alVolverAEntrar} />
+          <RenovarAcceso rol="restaurante" id={sesion.id} empleadoId={sesion.empleadoId} aviso="Tu sesión venció. Vuelve a entrar para continuar." alEntrar={alVolverAEntrar} />
         )}
         {avisosBloqueados && pantalla === 'pedidos' && (
           <p className="nota">No te avisaremos cuando llegue un pedido de la app: permite las notificaciones de Pedimo en los ajustes del teléfono.</p>
         )}
         {pantalla === 'perfil' ? (
-          <PerfilNegocio consulta={perfil} obtenerFoto={api.obtenerFoto} esEmpleado={esEmpleado} />
+          <PerfilNegocio consulta={perfil} api={api} esEmpleado={esEmpleado} />
         ) : (
           <Pantalla ruta={{ pantalla, ...resto }} api={api} esEmpleado={esEmpleado} />
         )}

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 import process from 'node:process'
 import test from 'node:test'
-import { conServidores, CONTRASENA_ADMIN, crearAdministrador, darPin, entrarConPin, entrarEn, TELEFONO_ADMIN, URL_VITE } from './arnes.js'
+import { conServidores, CONTRASENA_ADMIN, crearAdministrador, darPin, entrarConPin, entrarEn, CORREO_ADMIN, URL_VITE } from './arnes.js'
 import { abrirNavegador } from './navegador.js'
 
 test('soporte en el navegador', (t) =>
@@ -99,7 +99,7 @@ test('soporte en el navegador', (t) =>
       })
 
       await paso('4. el administrador resuelve el primero', async () => {
-        await entrarEn(nav, TELEFONO_ADMIN, CONTRASENA_ADMIN)
+        await entrarEn(nav, CORREO_ADMIN, CONTRASENA_ADMIN)
         await nav.esperarTexto(/Pedidos del día/)
         await ir('#/admin/soporte')
         await nav.esperarTexto(/Reporte 1[\s\S]*Repartidor Prueba[\s\S]*Reporte 2/)
@@ -125,4 +125,4 @@ test('soporte en el navegador', (t) =>
     } finally {
       await nav.cerrar()
     }
-  }))
+  }, { correos: 'apagado' }))

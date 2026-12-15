@@ -57,7 +57,7 @@ function Solicitud({ api, solicitud: s, aprobar, rechazar }) {
             {esRepartidor
               ? 'Abre los documentos, compara nombre y fecha de nacimiento, y copia la clave de elector de la INE.'
               : 'Abre los documentos y compara los datos.'}{' '}
-            Entrará con el teléfono {s.telefono} y la contraseña que ya creó.
+            Entrará con la cuenta que ya creó. Su teléfono verificado es {s.telefono}.
           </p>
           <FormularioDatos
             campos={esRepartidor ? camposRepartidor(undefined, s) : camposRestaurante(undefined, s)}
@@ -107,7 +107,7 @@ function PorRevisar({ api, filtro }) {
     return (
       <section className="tarjeta" aria-label="Solicitud aprobada">
         <h2>Solicitud aprobada</h2>
-        <p>{aprobada.nombre} ya puede entrar con su teléfono y contraseña. Avísale al WhatsApp {aprobada.telefono}.</p>
+        <p>{aprobada.nombre} ya puede entrar con su cuenta. Avísale al WhatsApp {aprobada.telefono}.</p>
         <a className="boton" href={enlaceAprobada(aprobada, ubicacionWeb())} target="_blank" rel="noreferrer">Enviar por WhatsApp</a>
         <button type="button" className="boton boton-secundario" onClick={() => setAprobada(null)}>Volver a solicitudes</button>
       </section>

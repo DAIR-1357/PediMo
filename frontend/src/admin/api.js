@@ -48,6 +48,8 @@ export function crearApiAdmin(token, { alPerderAcceso = () => {}, fetch = (...ar
     /** De cualquier día: cancelados por resolver y pagos que falta devolver. */
     obtenerPendientes: async () => (await pedir('GET', '/pedidos/pendientes')).pedidos,
     resolverPedido: (id, causa, motivo) => pedir('POST', `/pedidos/${id}/resolver`, { causa, motivo }),
+    /** accion: SOLTAR, CANCELAR o ENTREGAR */
+    destrabarPedido: (id, accion, motivo) => pedir('POST', `/pedidos/${id}/destrabar`, { accion, motivo }),
     desbloquearPedido: (id) => pedir('POST', `/pedidos/${id}/desbloquear`),
     verClave: async (id, motivo) => (await pedir('POST', `/pedidos/${id}/clave`, { motivo })).claveEntrega,
 
@@ -56,6 +58,8 @@ export function crearApiAdmin(token, { alPerderAcceso = () => {}, fetch = (...ar
     editarRestaurante: (id, cambios) => pedir('PATCH', `/restaurantes/${id}`, cambios),
     cambiarEstadoRestaurante: (id, cambio) => pedir('POST', `/restaurantes/${id}/estado`, cambio),
     obtenerMenu: (id) => pedir('GET', `/restaurantes/${id}/menu`),
+    /** @param motivo por qué no se puede vender en la app; null lo vuelve a mostrar */
+    ocultarProducto: (id, productoId, motivo) => pedir('PUT', `/restaurantes/${id}/productos/${productoId}/oculto`, { motivo }),
 
     obtenerRepartidores: async () => (await pedir('GET', '/repartidores')).repartidores,
     crearRepartidor: async (datos) => (await pedir('POST', '/repartidores', datos)).repartidor,
@@ -113,8 +117,23 @@ export function crearApiAdmin(token, { alPerderAcceso = () => {}, fetch = (...ar
     /** @param reembolso { montoCentavos, responsable } o null */
     resolverReporteSoporte: (id, respuesta, reembolso = null) => pedir('POST', `/soporte/${id}/resolver`, { respuesta, ...(reembolso && { reembolso }) }),
 
+    /** Los de la página pública. @param estado PENDIENTE o ATENDIDO */
+    obtenerMensajesContacto: async (estado) => (await pedir('GET', `/contacto?estado=${estado}`)).mensajes,
+    atenderMensajeContacto: (id) => pedir('POST', `/contacto/${id}/atender`),
+
     obtenerReporte: (desde, hasta) => pedir('GET', `/reportes?${new URLSearchParams({ desde, hasta })}`),
 
+    /** @returns { pendientes, resueltas } */
+    obtenerRevisiones: () => pedir('GET', '/revisiones'),
+    aprobarRevision: (id) => pedir('POST', `/revisiones/${id}/aprobar`),
+    rechazarRevision: (id, motivo) => pedir('POST', `/revisiones/${id}/rechazar`, { motivo }),
+
+    /** Repartidores y negocios que pidieron eliminar su cuenta. recurso: 'repartidores' o 'restaurantes' */
+    obtenerEliminaciones: async () => (await pedir('GET', '/eliminaciones')).cuentas,
+    cerrarCuenta: (recurso, id) => pedir('POST', `/eliminaciones/${recurso}/${id}/cerrar`),
+
+    buscarCliente: async (telefono) => (await pedir('GET', `/clientes?${new URLSearchParams({ telefono })}`)).cliente,
+    bloquearCliente: (id, motivo) => pedir('POST', `/clientes/${id}/bloquear`, { motivo }),
     obtenerBloqueados: async () => (await pedir('GET', '/clientes/bloqueados')).clientes,
     desbloquearCliente: (id, motivo) => pedir('POST', `/clientes/${id}/desbloquear`, { motivo }),
 

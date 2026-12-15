@@ -7,6 +7,14 @@
     "SystemBars": {
       "style": "DARK"
     },
+    "SocialLogin": {
+      "providers": {
+        "google": true,
+        "facebook": false,
+        "apple": false,
+        "twitter": false
+      }
+    },
     "PushNotifications": {
       "presentationOptions": [
         "alert",

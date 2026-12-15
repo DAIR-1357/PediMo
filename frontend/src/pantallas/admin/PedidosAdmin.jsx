@@ -12,6 +12,7 @@ import { contarPedidos, textoEstadoDe, textoEstadoPago, textoEstadoPedido, texto
 import { useConsulta } from '../../restaurante/useConsulta.js'
 import ConConsulta from './ConConsulta.jsx'
 import Confirmacion from './Confirmacion.jsx'
+import Destrabar from './Destrabar.jsx'
 import NuevoReclamo from './NuevoReclamo.jsx'
 import ResolverCancelacion from './ResolverCancelacion.jsx'
 import VerClave from './VerClave.jsx'
@@ -26,7 +27,7 @@ function textoReparto(p) {
   return p.apartado ? 'Se ofrece a los repartidores 45 minutos antes' : 'Sin repartidor'
 }
 
-function Pedido({ api, pedido: p, desbloquear, resolver }) {
+function Pedido({ api, pedido: p, desbloquear, resolver, destrabar }) {
   return (
     <li className="tarjeta">
       <div className="fila">
@@ -43,11 +44,16 @@ function Pedido({ api, pedido: p, desbloquear, resolver }) {
       </div>
       {(p.motivoRechazo ?? p.motivoCancelacion) && <p className="nota">Motivo: {p.motivoRechazo ?? p.motivoCancelacion}</p>}
       {p.impago && <p><strong>El cliente no pagó</strong></p>}
+      {p.requiereEdad && <p>Lleva alcohol{p.edadRevisadaEn ? ': quien lo entregó confirmó la edad' : ''}</p>}
+      {p.menor && <p><strong>No se entregó: es menor de edad o no se identificó</strong></p>}
       {p.ausente && <p><strong>El cliente no salió: el repartidor le avisó y lo esperó</strong></p>}
       {p.metodoPago === 'TARJETA' && <p>Tarjeta: {textoEstadoPago(p.estadoPago)}</p>}
       {p.causaCancelacion && <p>No se entregó: {textoCausa(p.causaCancelacion).toLowerCase()}</p>}
+      {p.quitados && <p>El negocio quitó por agotado: {p.quitados.productos.map((x) => `${x.cantidad} × ${x.nombre}`).join(', ')}. El cliente paga {formatoPesos(p.quitados.diferenciaCentavos)} menos.</p>}
+      {p.quitados?.devolucionPendiente && <Aviso tipo="error">Falta devolverle {formatoPesos(p.quitados.aTarjetaCentavos)} a su tarjeta por lo agotado. Pedimo lo reintenta cada 10 minutos.</Aviso>}
       {p.cargo && <p>Pagó {formatoPesos(p.cargo.cargoCentavos)} por cancelar. Se le devuelven {formatoPesos(p.cargo.devolucionCentavos)}.</p>}
       {p.porResolver && <ResolverCancelacion pedido={p} resolver={(causa, motivo) => resolver(p.id, causa, motivo)} />}
+      {['ASIGNADO', 'RECOGIDO'].includes(p.estado) && <Destrabar pedido={p} destrabar={(accion, motivo) => destrabar(p.id, accion, motivo)} />}
       {p.sinRepartidor && <Aviso>Nadie lo ha tomado. Llama a un repartidor para que se active y lo tome.</Aviso>}
       {p.reembolsoPendiente && (
         <Aviso tipo="error">
@@ -103,6 +109,10 @@ export default function PedidosAdmin({ api }) {
     await api.resolverPedido(id, causa, motivo)
     recargar()
   }
+  async function destrabar(id, accion, motivo) {
+    await api.destrabarPedido(id, accion, motivo)
+    recargar()
+  }
   async function desbloquear(id) {
     await api.desbloquearPedido(id)
     recargar()
@@ -116,7 +126,7 @@ export default function PedidosAdmin({ api }) {
           <ConConsulta consulta={pendientes}>
             {(pedidos) => (
               <ul className="lista rejilla">
-                {pedidos.map((p) => <Pedido key={p.id} api={api} pedido={p} desbloquear={desbloquear} resolver={resolver} />)}
+                {pedidos.map((p) => <Pedido key={p.id} api={api} pedido={p} desbloquear={desbloquear} resolver={resolver} destrabar={destrabar} />)}
               </ul>
             )}
           </ConConsulta>
@@ -146,8 +156,8 @@ export default function PedidosAdmin({ api }) {
                 </section>
                 <ul className="lista rejilla">
                   {/* Los que necesitan atención ya están arriba, completos. */}
-                  {datos.pedidos.filter((p) => !p.porResolver && !p.sinRepartidor && !p.reembolsoPendiente).map((p) => (
-                    <Pedido key={p.id} api={api} pedido={p} desbloquear={desbloquear} resolver={resolver} />
+                  {datos.pedidos.filter((p) => !p.porResolver && !p.sinRepartidor && !p.atorado && !p.reembolsoPendiente).map((p) => (
+                    <Pedido key={p.id} api={api} pedido={p} desbloquear={desbloquear} resolver={resolver} destrabar={destrabar} />
                   ))}
                 </ul>
               </>

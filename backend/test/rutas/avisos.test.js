@@ -2,7 +2,7 @@
 
 const { test, describe, before, after, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
-const { sembrar } = require("../../prisma/seed");
+const { sembrar } = require("../ayudantes/reglas");
 const { crearApp } = require("../../src/app");
 const { avisarPedidoNuevo } = require("../../src/avisos/pedidoNuevo");
 const { ErrorAviso } = require("../../src/avisos/firebase");

@@ -14,7 +14,7 @@ const RUTAS = [
   'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
   'C:/Program Files/Google/Chrome/Application/chrome.exe',
 ]
-const ESPERA_MS = 10_000
+const ESPERA_MS = Number(process.env.PEDIMO_ESPERA_MS) || 10_000 // en un equipo lento, la primera carga de Vite puede tardar más
 
 async function puertoDepuracion(perfil) {
   const limite = Date.now() + ESPERA_MS

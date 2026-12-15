@@ -7,6 +7,7 @@ import { textoApertura } from '../../restaurante/horario.js'
 import { useConsulta } from '../../restaurante/useConsulta.js'
 import Boton from '../admin/Boton.jsx'
 import ConConsulta from '../admin/ConConsulta.jsx'
+import Confirmacion from '../admin/Confirmacion.jsx'
 import { useAccion } from '../useAccion.js'
 import FechasEspeciales from './FechasEspeciales.jsx'
 import FotoCatalogo from './FotoCatalogo.jsx'
@@ -62,7 +63,15 @@ function Situacion({ tienda: t, guardar, esEmpleado }) {
       {t.recibePedidosApp && (
         <Boton clase={t.abierto ? 'boton-secundario' : ''} disabled={ocupado} onClick={() => cambiar({ abierto: !t.abierto })}>{t.abierto ? 'Cerrar hasta que yo abra' : 'Abrir'}</Boton>
       )}
-      {!esEmpleado && (
+      {!esEmpleado && !t.recibePedidosApp && !t.reglasMenuAceptadas && t.tieneUbicacion && (
+        <Confirmacion
+          textoAbrir="Aparecer en la app"
+          pregunta="En la app no se venden medicamentos con receta, tabaco ni nada ilegal. El alcohol, solo si Pedimo autorizó tu negocio y marcas cada producto como alcohol. Pedimo puede quitar de la app lo que no cumpla."
+          textoConfirmar="Acepto y quiero aparecer"
+          alConfirmar={() => guardar({ recibePedidosApp: true, aceptaReglasMenu: true })}
+        />
+      )}
+      {!esEmpleado && (t.recibePedidosApp || t.reglasMenuAceptadas || !t.tieneUbicacion) && (
         <Boton
           clase={t.recibePedidosApp ? 'boton-secundario' : ''}
           disabled={ocupado || (!t.recibePedidosApp && !t.tieneUbicacion)}

@@ -19,7 +19,7 @@ const { capitalRequerido, leerCapital } = require("../capitalRepartidor");
 const { leerCuenta } = require("../cuentaRepartidor");
 const { puedeTomarPorDeuda, revisarDeuda } = require("../calculos/deuda");
 const { leerDeuda, leerTopeDeuda } = require("../deudaRepartidor");
-const { ErrorEntrada } = require("../entrada");
+const { ErrorEntrada, fechaISO, leerDia, leerId } = require("../entrada");
 const { exigirDisponible, registrarDisponibilidad } = require("./disponibilidadRepartidor");
 const { exigirPerfil, registrarPerfil } = require("./perfilRepartidor");
 const { registrarChat } = require("./chat");
@@ -28,6 +28,9 @@ const { registrarDepositos } = require("./depositosRepartidor");
 const { registrarInvitacion } = require("./invitacionRepartidor");
 const { registrarGanancias } = require("./gananciasRepartidor");
 const { registrarDemanda } = require("./demandaRepartidor");
+const { esPropio, leerTelefonos } = require("../pedidoPropio");
+const { registrarSolicitudEliminacion } = require("../cierreCuentas");
+const { registrarRevisiones } = require("../revisiones");
 const { registrarSeguro } = require("../seguro");
 const { registrarEmergencia } = require("./emergencia");
 const { registrarEspera } = require("./esperaCliente");
@@ -46,11 +49,6 @@ const presentarNegocio = ({ latitud, longitud, ...negocio }) => ({
   ubicacion: latitud === null || longitud === null ? null : { latitud: Number(latitud), longitud: Number(longitud) },
 });
 
-
-function fechaISO(fecha) {
-  return fecha.toISOString().slice(0, 10);
-}
-
 /**
  * Pedido asignado, para el repartidor dueño. Lista blanca de campos:
  * nunca incluye claveEntrega, tokenCliente, intentosClave ni la comisión del restaurante.
@@ -60,6 +58,7 @@ function datosApp(p) {
   return {
     origen: p.origen,
     metodoPago: p.metodoPago,
+    requiereEdad: p.requiereEdad === true, // lleva alcohol: revisa una identificación al entregarlo
     notas: p.notas ?? null,
     receptor: p.receptorNombre == null ? null : { nombre: p.receptorNombre, telefono: p.receptorTelefono },
     programadoPara: p.programadoPara?.toISOString() ?? null,
@@ -105,6 +104,7 @@ function presentarDisponible(p, capitalCentavos, deuda) {
     distanciaKm: p.distanciaKm.toFixed(2),
     pagadoAnticipado: p.pagadoAnticipado,
     metodoPago: p.metodoPago,
+    requiereEdad: p.requiereEdad,
     programadoPara: p.programadoPara?.toISOString() ?? null,
     listoEn: p.listoEn?.toISOString() ?? null,
     alcanzaCapital: capitalRequerido(p) <= capitalCentavos,
@@ -120,20 +120,6 @@ function versionServidor(pedido, repartidorId) {
 
 function formatoMonto(centavos) {
   return { centavos, pesos: centavos < 0 ? `-$${aPesos(-centavos)}` : `$${aPesos(centavos)}` };
-}
-
-function leerIdPedido(texto) {
-  if (!/^[1-9]\d{0,9}$/.test(texto)) throw new ErrorEntrada("El id del pedido debe ser un entero positivo");
-  return Number(texto);
-}
-
-function leerDia(texto) {
-  if (typeof texto !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(texto)) {
-    throw new ErrorEntrada("El parámetro dia debe tener formato AAAA-MM-DD");
-  }
-  const fecha = new Date(`${texto}T00:00:00.000Z`);
-  if (Number.isNaN(fecha.getTime()) || fechaISO(fecha) !== texto) throw new ErrorEntrada(`Fecha inválida: ${texto}`);
-  return fecha;
 }
 
 function leerLote(cuerpo) {
@@ -153,6 +139,7 @@ function errorDeCambio(c) {
   if (c.motivo !== undefined && c.motivo !== null && typeof c.motivo !== "string") return "motivo debe ser texto";
   if (c.causa !== undefined && c.causa !== null && !CAUSAS_REPARTIDOR.includes(c.causa)) return `Causa no permitida: ${c.causa}`;
   if (c.claveEntrega !== undefined && c.claveEntrega !== null && typeof c.claveEntrega !== "string") return "claveEntrega debe ser texto";
+  if (c.edadConfirmada !== undefined && c.edadConfirmada !== null && typeof c.edadConfirmada !== "boolean") return "edadConfirmada debe ser verdadero o falso";
   if (typeof c.horaTelefono !== "string" || Number.isNaN(new Date(c.horaTelefono).getTime())) return "horaTelefono debe ser una fecha ISO";
   return null;
 }
@@ -172,7 +159,7 @@ function leerUbicacion(cuerpo) {
   return { latitud: redondear(latitud), longitud: redondear(longitud), precision: precision == null ? null : Math.round(precision) };
 }
 
-function crearRutasRepartidor(prisma, { ahora, mensajes, soloApp, tiempoReal, ubicaciones, enviarAviso = null, avisarCuenta, pagos = null, reparto }) {
+function crearRutasRepartidor(prisma, { ahora, mensajes, soloApp, tiempoReal, ubicaciones, enviarAviso = null, avisarCuenta, pagos = null, reparto, google = null }) {
   const router = express.Router();
   /** Push al cliente de la app. Después de responder: nunca detiene la ruta. */
   const avisar = (pedido, momento) => avisarCliente(prisma, enviarAviso, pedido, momento, { ahora: ahora(), avisarCuenta });
@@ -184,7 +171,9 @@ function crearRutasRepartidor(prisma, { ahora, mensajes, soloApp, tiempoReal, ub
     avisarCuenta(prisma, enviarAviso, { restauranteId: pedido.restauranteId }, { titulo: `El pedido ${pedido.id} busca otro repartidor`, texto: "El que lo tomó no pudo ir. Ya les avisamos a los demás", ...pedidoNegocio(pedido.id) }, { ahora: ahora() });
   }
   router.use(identificarRepartidor(prisma, { ahora }));
-  registrarPerfil(router, prisma);
+  registrarPerfil(router, prisma, { ahora });
+  registrarRevisiones(router, prisma, { ahora });
+  registrarSolicitudEliminacion(router, prisma, { ahora, google, recurso: "repartidores", leerDuenoId: (req) => req.repartidor.id });
   registrarClabe(router, prisma, { ahora });
   registrarGanancias(router, prisma, { ahora });
   registrarDepositos(router, prisma, { ahora, pagos });
@@ -261,7 +250,8 @@ function crearRutasRepartidor(prisma, { ahora, mensajes, soloApp, tiempoReal, ub
       });
       const { capitalCentavos } = await leerCapital(prisma, req.repartidor.id);
       const deuda = await leerDeuda(prisma, req.repartidor.id, ahora());
-      const lista = pedidos.map((p) => presentarDisponible(p, capitalCentavos, deuda));
+      const telefonos = await leerTelefonos(prisma, req.repartidor.id);
+      const lista = pedidos.filter((p) => !esPropio(p, telefonos)).map((p) => presentarDisponible(p, capitalCentavos, deuda));
       const esPrioritario = (p) => p.cargoPrioridadCentavos > 0;
       res.json({ ok: true, pedidos: [...lista.filter(esPrioritario), ...lista.filter((p) => !esPrioritario(p))] });
     } catch (error) {
@@ -272,7 +262,7 @@ function crearRutasRepartidor(prisma, { ahora, mensajes, soloApp, tiempoReal, ub
   // Las reglas están en src/tomarPedido.js.
   router.post("/pedidos/:id/tomar", exigirApp(soloApp), exigirPerfil, async (req, res, next) => {
     try {
-      const pedidoId = leerIdPedido(req.params.id);
+      const pedidoId = leerId(req.params.id, "del pedido");
       const { pedido, status, error } = await prisma.$transaction((tx) =>
         tomarPedido(tx, { pedidoId, repartidorId: req.repartidor.id, ahora: ahora(), mensajes, include: INCLUIR_RESTAURANTE })
       );
@@ -287,7 +277,7 @@ function crearRutasRepartidor(prisma, { ahora, mensajes, soloApp, tiempoReal, ub
 
   // "Voy por él": confirma uno que se le asignó en automático. Repetirlo no cambia nada.
   router.post("/pedidos/:id/confirmar", async (req, res) => {
-    const id = leerIdPedido(req.params.id);
+    const id = leerId(req.params.id, "del pedido");
     const repartidorId = req.repartidor.id;
     const { pedido, confirmado } = await prisma.$transaction(async (tx) => {
       const { count } = await tx.pedido.updateMany({ where: { id, repartidorId, estado: "ASIGNADO", confirmarAntesDe: { not: null } }, data: { confirmarAntesDe: null } });
@@ -332,6 +322,7 @@ function crearRutasRepartidor(prisma, { ahora, mensajes, soloApp, tiempoReal, ub
               motivoCancelacion: c.motivo,
               causa: c.causa,
               claveEntrega: c.claveEntrega, // se compara en el servidor; nunca se devuelve
+              edadConfirmada: c.edadConfirmada,
               creadoEnCliente: c.horaTelefono,
             }, ahora())
           );

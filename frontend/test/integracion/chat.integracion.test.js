@@ -2,21 +2,18 @@
 // Contra el backend real. Con PEDIMO_CAPTURAS guarda una imagen de cada pantalla.
 
 import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
 import path from 'node:path'
 import process from 'node:process'
 import test from 'node:test'
-import { conServidores, CONTRASENA_ADMIN, crearAdministrador, darPin, entrarConPin, entrarEn, TELEFONO_ADMIN, URL_VITE } from './arnes.js'
+import { conServidores, correoDe, CONTRASENA_ADMIN, crearAdministrador, darCliente, darPin, entrarConPin, entrarEn, CORREO_ADMIN, URL_VITE } from './arnes.js'
 import { abrirNavegador } from './navegador.js'
 
-const require = createRequire(import.meta.url)
-const { hashSecreto } = require('../../../backend/src/secretos.js')
 
 test('chat entre el cliente y el repartidor', { timeout: 150_000 }, (t) =>
   conServidores(t, async (prisma, ayudantes) => {
     const { pedido, repartidor } = await ayudantes.crearPedidoEjemplo(prisma, { estado: 'ASIGNADO', asignado: true })
     const ana = await prisma.cliente.create({ data: { nombre: 'Ana', telefono: '7471112233' } })
-    await prisma.credencial.create({ data: { rol: 'CLIENTE', clienteId: ana.id, telefonoCliente: ana.telefono, secretoHash: await hashSecreto('clave de ana') } })
+    await darCliente(prisma, ana, 'clave de ana')
     await prisma.pedido.update({ where: { id: pedido.id }, data: { origen: 'APP', claveEntrega: '0482', clienteId: ana.id, destinoLatitud: '17.66', destinoLongitud: '-99.37' } })
     await darPin(prisma, { repartidorId: repartidor.id })
     await crearAdministrador(prisma)
@@ -40,7 +37,7 @@ test('chat entre el cliente y el repartidor', { timeout: 150_000 }, (t) =>
       const cliente = await abrir()
       await ir(cliente, `#/c/pedido/${pedido.id}`)
       await cliente.esperarTexto(/Crear mi cuenta/)
-      await cliente.escribir('form input[type=tel], form input[inputmode=numeric], form input[autocomplete=username]', ana.telefono)
+      await cliente.escribir('#correo', correoDe(ana.telefono))
       await cliente.escribir('form input[type=password]', 'clave de ana')
       await cliente.clic('Entrar')
       await cliente.clic('Escribir a tu repartidor')
@@ -82,7 +79,7 @@ test('chat entre el cliente y el repartidor', { timeout: 150_000 }, (t) =>
       await prisma.reporteSoporte.create({ data: { idRegistro: 'r', categoria: 'OTRO', descripcion: 'Tardó mucho', clienteId: ana.id, pedidoId: pedido.id } })
       const admin = await abrir()
       await admin.clic('Soy repartidor o negocio')
-      await entrarEn(admin, TELEFONO_ADMIN, CONTRASENA_ADMIN)
+      await entrarEn(admin, CORREO_ADMIN, CONTRASENA_ADMIN)
       await admin.esperarTexto(/Pedidos/)
       await ir(admin, '#/admin/soporte')
       await admin.clic('Ver chat del pedido')

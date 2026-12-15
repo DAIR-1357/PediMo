@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import Aviso from '../componentes/Aviso.jsx'
 import Datos from '../componentes/Datos.jsx'
 import Identidad from '../componentes/Identidad.jsx'
 import Secciones from '../componentes/Secciones.jsx'
@@ -59,6 +60,7 @@ function FormularioPerfil({ perfil, textoGuardar, guardar, alCancelar }) {
           <input id={nombre} name={nombre} defaultValue={perfil[nombre] ?? ''} maxLength={40} autoComplete="off" />
         </div>
       ))}
+      {perfil.fotos.some((f) => f.tipo === 'ROSTRO') && <p className="nota">Si cambias la foto de tu rostro, la revisamos antes. Mientras, se queda la actual.</p>}
       {error && <p className="texto-error" role="alert">{error}</p>}
       <button type="submit" className="boton" disabled={ocupado}>{ocupado ? 'Guardando…' : textoGuardar}</button>
       {alCancelar && <button type="button" className="boton boton-secundario" onClick={alCancelar}>Volver</button>}
@@ -108,6 +110,8 @@ export default function Perfil({ perfil, resumen, guardar, obtenerFoto }) {
   return (
     <section className="tarjeta" aria-label="Mi perfil">
       <Identidad nombre={perfil.nombre} resumen={resumen} Nombre="h2" />
+      {perfil.cambioRostro?.estado === 'PENDIENTE' && <Aviso>Estamos revisando tu foto nueva. Mientras, se queda la actual.</Aviso>}
+      {perfil.cambioRostro?.estado === 'RECHAZADA' && <Aviso tipo="error">No aceptamos tu foto nueva: {perfil.cambioRostro.motivoRechazo}</Aviso>}
       {editando ? (
         <FormularioPerfil
           perfil={perfil}

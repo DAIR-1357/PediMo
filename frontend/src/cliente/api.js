@@ -67,14 +67,16 @@ export async function responderPagoSimulado(id, aprobado, { fetch = pedirPorRed 
 export function crearApiCliente(clienteId, { fetch = pedirPorRed, almacenamiento, alPerderAcceso = () => {} } = {}) {
   function sinAcceso() {
     alPerderAcceso()
-    return new ErrorApi('ACCESO', 'Tu sesión venció. Escribe tu contraseña para continuar.')
+    return new ErrorApi('ACCESO', 'Tu sesión venció. Vuelve a entrar para continuar.')
   }
 
-  async function pedir(ruta, cuerpo, metodo, espera) {
+  const pedir = (ruta, ...resto) => pedirConSesion(`/api/cliente/cuenta${ruta}`, ...resto)
+
+  async function pedirConSesion(ruta, cuerpo, metodo, espera) {
     const sesion = leerSesion('cliente', almacenamiento)
     if (sesion?.id !== clienteId || sesion.token === null) throw sinAcceso()
     try {
-      return await enviar(fetch, `/api/cliente/cuenta${ruta}`, { metodo, cuerpo, token: sesion.token, espera })
+      return await enviar(fetch, ruta, { metodo, cuerpo, token: sesion.token, espera })
     } catch (error) {
       if (error.tipo !== 'ACCESO') throw error
       vencerSesion('cliente', sesion.token, almacenamiento)
@@ -85,10 +87,16 @@ export function crearApiCliente(clienteId, { fetch = pedirPorRed, almacenamiento
   return {
     obtenerPerfil: async () => (await pedir('/perfil')).perfil,
     cambiarNombre: async (nombre) => (await pedir('/perfil', { nombre }, 'PATCH')).perfil,
+    /** Con un código de WhatsApp. Una vez verificado, queda en la cuenta. */
+    pedirCodigoTelefono: (telefono) => pedirConSesion('/api/telefono/codigo', { telefono }),
+    verificarTelefono: (telefono, codigo) => pedirConSesion('/api/telefono/verificar', { telefono, codigo }),
     obtenerDirecciones: async () => (await pedir('/direcciones')).direcciones,
     crearDireccion: async (datos) => (await pedir('/direcciones', datos)).direccion,
     editarDireccion: async (id, cambios) => (await pedir(`/direcciones/${id}`, cambios, 'PATCH')).direccion,
     borrarDireccion: (id) => pedir(`/direcciones/${id}`, undefined, 'DELETE'),
+    /** @returns ids de los negocios que guardó */
+    obtenerFavoritos: async () => (await pedir('/favoritos')).favoritos,
+    cambiarFavorito: async (negocioId, guardar) => (await pedir(`/favoritos/${negocioId}`, undefined, guardar ? 'PUT' : 'DELETE')).favoritos,
     cotizar: async (solicitud) => (await pedir('/cotizar', solicitud)).cotizacion,
     /** @returns { pedido, urlPago } urlPago: dónde pagar con tarjeta, o null */
     crearPedido: async (datos) => {
@@ -108,6 +116,10 @@ export function crearApiCliente(clienteId, { fetch = pedirPorRed, almacenamiento
     marcarLeido: (id, hasta) => pedir(`/pedidos/${id}/chat/leido`, { hasta }),
     /** Solo en la app: el teléfono que recibe los avisos de sus pedidos. */
     guardarTokenPush: async (token) => void (await pedir('/push', { token })),
+    /** @returns { pendientes, saldoCentavos, conContrasena, conGoogle } pendientes: por qué todavía no puede */
+    obtenerEliminacion: () => pedir('/eliminacion'),
+    /** @param identidad { contrasena } o { credencialGoogle } */
+    eliminarCuenta: (identidad, aceptaPerderSaldo) => pedir('', { ...identidad, aceptaPerderSaldo }, 'DELETE', ESPERA_FOTOS_MS),
     obtenerReportes: async () => (await pedir('/soporte')).reportes,
     enviarReporte: async (reporte) => (await pedir('/soporte', reporte, 'POST', ESPERA_FOTOS_MS)).reporte,
     /** @param cargoCentavos el que aceptó pagar, si el negocio ya lo aceptó. Sin él solo se cancela gratis */

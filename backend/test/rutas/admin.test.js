@@ -1,7 +1,7 @@
 const { test, describe, before, after, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const { crearApp } = require("../../src/app");
-const { sembrar, TARIFAS } = require("../../prisma/seed");
+const { sembrar, TARIFAS } = require("../ayudantes/reglas");
 const {
   crearClientePrueba,
   verificarBase,
@@ -147,8 +147,8 @@ describe("rutas /api/admin en pedimo_test", () => {
     const taco = await prisma.productoMenu.create({ data: { restauranteId: id, nombre: "Taco", precio: "15.00" } });
     const agua = await prisma.productoMenu.create({ data: { restauranteId: id, nombre: "Agua", precio: "10.00", activo: false } });
     const esperado = [
-      { id: taco.id, nombre: "Taco", precioCentavos: 1500, activo: true, descripcion: null, seccion: null, orden: 0, imagen: null },
-      { id: agua.id, nombre: "Agua", precioCentavos: 1000, activo: false, descripcion: null, seccion: null, orden: 0, imagen: null },
+      { id: taco.id, nombre: "Taco", precioCentavos: 1500, activo: true, descripcion: null, seccion: null, orden: 0, imagen: null, esAlcohol: false, ocultoMotivo: null, existencias: null, horario: null },
+      { id: agua.id, nombre: "Agua", precioCentavos: 1000, activo: false, descripcion: null, seccion: null, orden: 0, imagen: null, esAlcohol: false, ocultoMotivo: null, existencias: null, horario: null },
     ];
     const menu = async () => (await admin("GET", `/restaurantes/${id}/menu`)).datos.productos;
     assert.deepEqual(await menu(), esperado);
@@ -289,7 +289,7 @@ describe("rutas /api/admin en pedimo_test", () => {
     const [primero, segundo] = r.datos.pedidos;
     assert.equal(primero.id, pedido.id);
     assert.deepEqual(primero.restaurante, { id: restaurante.id, nombre: restaurante.nombre });
-    assert.deepEqual(primero.repartidor, { id: repartidor.id, nombre: repartidor.nombre });
+    assert.deepEqual(primero.repartidor, { id: repartidor.id, nombre: repartidor.nombre, telefono: repartidor.telefono });
     assert.equal(segundo.repartidor, null);
     assert.deepEqual(
       [primero.totalClienteCentavos, primero.comisionRestauranteCentavos, primero.pagoRepartidorCentavos, primero.comisionEnvioCentavos],

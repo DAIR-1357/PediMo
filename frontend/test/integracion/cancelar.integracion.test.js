@@ -6,12 +6,11 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import process from 'node:process'
 import test from 'node:test'
-import { conServidores, CONTRASENA_ADMIN, crearAdministrador, darPin, entrarConPin, entrarEn, TELEFONO_ADMIN, URL_VITE } from './arnes.js'
+import { conServidores, correoDe, CONTRASENA_ADMIN, crearAdministrador, darCliente, darPin, entrarConPin, entrarEn, CORREO_ADMIN, URL_VITE } from './arnes.js'
 import { abrirNavegador } from './navegador.js'
 
 const require = createRequire(import.meta.url)
 const { sembrar } = require('../../../backend/prisma/seed.js')
-const { hashSecreto } = require('../../../backend/src/secretos.js')
 
 test('buscar con errores y cancelar con cargo', { timeout: 180_000 }, (t) =>
   conServidores(t, async (prisma, ayudantes) => {
@@ -22,7 +21,7 @@ test('buscar con errores y cancelar con cargo', { timeout: 180_000 }, (t) =>
     await prisma.productoMenu.create({ data: { restauranteId: restaurante.id, nombre: 'Hamburguesa', precio: '300.00' } })
     const ana = await prisma.cliente.create({ data: { nombre: 'Ana', telefono: '7471112233' } })
     await prisma.direccionCliente.create({ data: { clienteId: ana.id, etiqueta: 'Casa', direccion: 'Calle 5', latitud: 17.6795, longitud: -99.38 } })
-    await prisma.credencial.create({ data: { rol: 'CLIENTE', clienteId: ana.id, telefonoCliente: ana.telefono, secretoHash: await hashSecreto('clave de ana') } })
+    await darCliente(prisma, ana, 'clave de ana')
     await darPin(prisma, { restauranteId: restaurante.id })
     await darPin(prisma, { repartidorId: repartidor.id })
     await crearAdministrador(prisma)
@@ -51,7 +50,7 @@ test('buscar con errores y cancelar con cargo', { timeout: 180_000 }, (t) =>
       await cliente.clic('Ver carrito')
       await cliente.clic('Continuar')
       await cliente.esperarTexto(/Crear mi cuenta/)
-      await cliente.escribir('form input[type=tel], form input[inputmode=numeric], form input[autocomplete=username]', ana.telefono)
+      await cliente.escribir('#correo', correoDe(ana.telefono))
       await cliente.escribir('form input[type=password]', 'clave de ana')
       await cliente.clic('Entrar')
       await cliente.esperarTexto(/Tarjeta, ahora/)
@@ -104,7 +103,7 @@ test('buscar con errores y cancelar con cargo', { timeout: 180_000 }, (t) =>
       await revisar(reparto, 'repartidor')
 
       const admin = await abrir()
-      await entrarEn(admin, TELEFONO_ADMIN, CONTRASENA_ADMIN)
+      await entrarEn(admin, CORREO_ADMIN, CONTRASENA_ADMIN)
       await admin.esperarTexto(/Pedidos/)
       await ir(admin, '#/admin/pedidos')
       await admin.esperarTexto(/pagó un cargo[\s\S]*Pagó \$185\.00 por cancelar\. Se le devuelven \$150\.00/)

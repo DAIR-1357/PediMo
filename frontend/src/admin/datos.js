@@ -24,7 +24,7 @@ export function prepararRestaurante(v) {
     ...(v.comisionPorcentaje.trim() === ''
       ? {}
       : { comisionPorcentaje: dosDecimales(v.comisionPorcentaje, 'Escribe la comisión como porcentaje, por ejemplo 10') }),
-    ...(v.preciosConIva === undefined ? {} : { preciosConIva: v.preciosConIva === 'SI' }), // solo está al editar
+    ...(v.preciosConIva === undefined ? {} : { preciosConIva: v.preciosConIva === 'SI', alcoholAutorizado: v.alcoholAutorizado === 'SI' }), // solo están al editar
   }
 }
 
@@ -48,6 +48,13 @@ export function prepararRepartidor(v) {
   }
 }
 
+/** Vacío: sin límite. */
+function prepararExistencias(texto) {
+  const limpio = texto.trim()
+  if (limpio !== '' && !/^\d{1,4}$/.test(limpio)) throw new Error('Escribe cuántos quedan, de 0 a 9999, o déjalo vacío')
+  return limpio === '' ? null : Number(limpio)
+}
+
 export function prepararProducto(v) {
   return {
     nombre: obligatorio(v.nombre, 'Escribe el nombre del producto'),
@@ -55,6 +62,8 @@ export function prepararProducto(v) {
     // Vacíos se mandan como null: así se borran.
     ...(v.descripcion === undefined ? {} : { descripcion: v.descripcion.trim() || null }),
     ...(v.seccion === undefined ? {} : { seccion: v.seccion.trim() || null }),
+    ...(v.esAlcohol === undefined ? {} : { esAlcohol: v.esAlcohol === 'SI' }),
+    ...(v.existencias === undefined ? {} : { existencias: prepararExistencias(v.existencias) }),
   }
 }
 
@@ -83,6 +92,10 @@ export function prepararParametros(v) {
     minutosSinRepartidor: entero(v.repartidor, 'Escribe los minutos para encontrar repartidor, por ejemplo 20'),
     compensacionPorcentaje: entero(v.compensacion, 'Escribe el porcentaje que se le cubre al negocio, por ejemplo 35'),
     minutosEsperaCliente: entero(v.espera, 'Escribe los minutos para esperar al cliente, por ejemplo 10'),
+    minutosSinRecoger: entero(v.sinRecoger, 'Escribe los minutos para recoger un pedido, por ejemplo 30'),
+    minutosSinEntregar: entero(v.sinEntregar, 'Escribe los minutos para entregar un pedido, por ejemplo 60'),
+    diasSelfie: entero(v.selfie, 'Escribe los días entre selfies, por ejemplo 7'),
+    ventaAlcohol: v.alcohol === 'SI',
     topeDeudaRepartidorCentavos: pesosACentavos(v.deuda, 'el límite de deuda'),
     metaEntregas: entero(v.metaEntregas, 'Escribe las entregas de la meta, por ejemplo 30'),
     bonoMetaCentavos: pesosACentavos(v.metaBono, 'el bono de la meta'),
@@ -128,6 +141,22 @@ export const camposParametros = (p) => [
   {
     nombre: 'espera', etiqueta: 'Minutos para esperar a un cliente que no sale', inicial: String(p.minutosEsperaCliente), modo: 'numeric',
     ayuda: 'De 5 a 30, desde que el repartidor avisa. Después puede cancelar. En efectivo, el cliente queda bloqueado',
+  },
+  {
+    nombre: 'sinRecoger', etiqueta: 'Minutos para avisar que no se ha recogido', inicial: String(p.minutosSinRecoger), modo: 'numeric',
+    ayuda: 'De 10 a 180, desde que debía estar listo. Aparece en Pedidos para que llames al repartidor',
+  },
+  {
+    nombre: 'sinEntregar', etiqueta: 'Minutos para avisar que no se ha entregado', inicial: String(p.minutosSinEntregar), modo: 'numeric',
+    ayuda: 'De 20 a 240, desde que lo recogió',
+  },
+  {
+    nombre: 'selfie', etiqueta: 'Días entre selfies del repartidor', inicial: String(p.diasSelfie), modo: 'numeric',
+    ayuda: 'De 0 a 90. Se le pide al activarse y tú la comparas con su foto. Con 0 no se pide',
+  },
+  {
+    nombre: 'alcohol', etiqueta: '¿Vender alcohol en la app?', inicial: p.ventaAlcohol ? 'SI' : 'NO', opciones: SI_NO,
+    ayuda: 'Solo en los negocios que autorices. Antes, que lo revise tu abogado y que todos tengan la app actualizada',
   },
   {
     nombre: 'deuda', etiqueta: 'Límite de deuda del repartidor ($)', inicial: centavosAPesos(p.topeDeudaRepartidorCentavos), modo: 'decimal',
@@ -237,6 +266,12 @@ export const camposRestaurante = (r, solicitud) => [
         inicial: r.preciosConIva ? 'SI' : 'NO',
         opciones: SI_NO,
         ayuda: 'Solo cuenta para las retenciones de Reglas. Pregúntale a su contador',
+      }, {
+        nombre: 'alcoholAutorizado',
+        etiqueta: '¿Puede vender alcohol en la app?',
+        inicial: r.alcoholAutorizado ? 'SI' : 'NO',
+        opciones: SI_NO,
+        ayuda: 'Revisa antes su licencia. También debe estar encendido en Reglas',
       }]
     : []),
 ]
@@ -275,29 +310,35 @@ export const camposRepartidor = (r, solicitud) => [
     : []),
 ]
 
-/** Propone el teléfono con el que ya entra o, si no tiene, el de contacto cuando lleva 10 dígitos. */
+/** Propone el teléfono que ya verificó o, si no tiene, el de contacto cuando lleva 10 dígitos. */
 export function camposAcceso({ telefonoAcceso, telefono, contacto }) {
   const digitos = (telefono ?? contacto ?? '').replace(/\D/g, '')
   const inicial = telefonoAcceso ?? (digitos.length === 10 ? digitos : '')
-  return [{ nombre: 'telefonoAcceso', etiqueta: 'Teléfono para entrar', inicial, modo: 'tel', ayuda: '10 dígitos, con WhatsApp. Cada teléfono abre una sola cuenta' }]
+  return [{ nombre: 'telefonoAcceso', etiqueta: 'Teléfono al que se envía', inicial, modo: 'tel', ayuda: '10 dígitos, con WhatsApp. Cada teléfono es de una sola cuenta' }]
 }
 
 /** @param ahora para distinguir un enlace vencido de uno que todavía sirve */
-export function textoAcceso({ telefonoAcceso, enlaceVence }, ahora = new Date()) {
-  if (!telefonoAcceso) return 'Todavía no puede entrar. Envíale un enlace para que cree su contraseña.'
-  if (!enlaceVence) return `Entra con el teléfono ${telefonoAcceso}. Si olvida su contraseña o cambia de teléfono, envíale otro enlace.`
+export function textoAcceso({ telefonoAcceso, correoAcceso, conGoogle, enlaceVence }, ahora = new Date()) {
+  if (!telefonoAcceso) return 'Todavía no puede entrar. Envíale un enlace para que elija cómo entrar.'
+  if (!enlaceVence) {
+    const formas = [conGoogle && 'Google', correoAcceso && `el correo ${correoAcceso}`].filter(Boolean).join(' o ')
+    if (!formas) return 'Todavía no puede entrar. Envíale un enlace para que elija cómo entrar.'
+    return `Entra con ${formas}. Su teléfono es ${telefonoAcceso}. Si pierde su acceso o cambia de teléfono, envíale otro enlace.`
+  }
   return new Date(enlaceVence) > ahora
-    ? `Todavía no crea su contraseña. Enlace enviado al teléfono ${telefonoAcceso} (vence: ${formatoFechaHora(enlaceVence)})`
-    : `No creó su contraseña y el enlace para el teléfono ${telefonoAcceso} ya venció. Envíale otro.`
+    ? `Todavía no elige cómo entrar. Enlace enviado al teléfono ${telefonoAcceso} (vence: ${formatoFechaHora(enlaceVence)})`
+    : `No eligió cómo entrar y el enlace para el teléfono ${telefonoAcceso} ya venció. Envíale otro.`
 }
 
-export const prepararAcceso = (v) => obligatorio(v.telefonoAcceso, 'Escribe el teléfono para entrar')
+export const prepararAcceso = (v) => obligatorio(v.telefonoAcceso, 'Escribe el teléfono al que se envía')
 
 export const camposProducto = (p) => [
   { nombre: 'nombre', etiqueta: 'Producto', inicial: p?.nombre },
   { nombre: 'precio', etiqueta: 'Precio ($)', inicial: p && centavosAPesos(p.precioCentavos), modo: 'decimal' },
   { nombre: 'descripcion', etiqueta: 'Descripción (opcional)', inicial: p?.descripcion ?? '', ayuda: 'La ven los clientes en la app' },
   { nombre: 'seccion', etiqueta: 'Sección del menú (opcional)', inicial: p?.seccion ?? '', ayuda: 'Agrupa productos. Por ejemplo: Tacos, Bebidas o Combos' },
+  { nombre: 'esAlcohol', etiqueta: '¿Es alcohol?', inicial: p?.esAlcohol ? 'SI' : 'NO', opciones: SI_NO, ayuda: 'Cerveza, vino o licor. En la app solo se vende con autorización de Pedimo, a mayores de 18 años' },
+  { nombre: 'existencias', etiqueta: 'Cuántos quedan (opcional)', inicial: p?.existencias?.toString() ?? '', modo: 'numeric', ayuda: 'Bajan con cada pedido de la app y en 0 deja de verse. Lo que vendas en tu local réstalo aquí. Vacío: sin límite' },
 ]
 
 export const CAMPOS_RECLAMO = [

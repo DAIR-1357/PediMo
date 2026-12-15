@@ -12,7 +12,9 @@ const { cargoDe, desistio, montosCobrados } = require("../../desistir");
 const { sinRepartidor } = require("../../limites");
 const { estaApartado } = require("../../programados");
 const { esRecoger } = require("../../recoger");
-const { CUENTA_REPARTIDOR, pedidoCliente, pedidoNegocio } = require("../../avisos/destinos");
+const { avisarCliente } = require("../../avisos/avisarCliente");
+const { CUENTA_REPARTIDOR, pedidoCliente, pedidoNegocio, pedidoRepartidor } = require("../../avisos/destinos");
+const { ACCIONES, destrabar } = require("../../destrabar");
 const { auditar, bloquearRepartidor } = require("./comun");
 
 const ESTADOS = ["PAGO_PENDIENTE", "POR_CONFIRMAR", "RECHAZADO", "PENDIENTE", "ASIGNADO", "RECOGIDO", "ENTREGADO", "CANCELADO", "DEVUELTO"];
@@ -39,14 +41,21 @@ const CAMPOS = {
   comisionRestaurante: true,
   pagadoAnticipado: true,
   metodoPago: true,
-  pago: { select: { estado: true, montoDevuelto: true } },
+  pago: { select: { estado: true, montoDevuelto: true, quitado: true, quitadoDevueltoEn: true } },
+  quitados: true,
   porResolver: true,
   causaCancelacion: true,
   porcentajeCancelacion: true,
   impago: true,
   ausente: true,
+  requiereEdad: true,
+  edadRevisadaEn: true,
+  menor: true,
   motivoRechazo: true,
   avisoRepartidorEn: true,
+  atoradoEn: true,
+  asignadoEn: true,
+  recogidoEn: true,
   programadoPara: true,
   ofrecidoEn: true,
   tipoEntrega: true,
@@ -58,7 +67,7 @@ const CAMPOS = {
   motivoCancelacion: true,
   creadoEn: true,
   restaurante: { select: { id: true, nombre: true } },
-  repartidor: { select: { id: true, nombre: true } },
+  repartidor: { select: { id: true, nombre: true, telefono: true } },
   ...INCLUIR_MENSAJE,
 };
 
@@ -93,6 +102,8 @@ function presentarPedido(p) {
     estadoPago: p.pago?.estado ?? null, // solo con tarjeta
     // Ya se cobró y todavía no se puede devolver. El servidor lo reintenta (src/vencimientos.js).
     reembolsoPendiente: p.pago?.estado === "APROBADO" && debeReembolsarse(p, p.pago),
+    // Lo que el negocio quitó por agotado: los montos ya son sin eso.
+    quitados: p.quitados && { ...p.quitados, devolucionPendiente: p.quitados.aTarjetaCentavos > 0 && p.pago?.quitadoDevueltoEn === null },
     porResolver: p.porResolver,
     causaCancelacion: p.causaCancelacion,
     // El cliente lo canceló ya aceptado: cuánto pagó y cuánto se le devuelve.
@@ -107,8 +118,14 @@ function presentarPedido(p) {
     motivoCancelacion: p.motivoCancelacion,
     impago: p.impago,
     ausente: p.ausente, // se le esperó y no salió
+    requiereEdad: p.requiereEdad, // lleva alcohol
+    edadRevisadaEn: p.edadRevisadaEn?.toISOString() ?? null,
+    menor: p.menor, // quien lo recibía es menor de edad o no se identificó
     motivoRechazo: p.motivoRechazo,
     sinRepartidor: sinRepartidor(p),
+    atorado: p.atoradoEn !== null && ["ASIGNADO", "RECOGIDO"].includes(p.estado), // un repartidor lo lleva y no avanza
+    asignadoEn: p.asignadoEn?.toISOString() ?? null,
+    recogidoEn: p.recogidoEn?.toISOString() ?? null,
     programadoPara: p.programadoPara?.toISOString() ?? null,
     apartado: estaApartado(p),
     tipoEntrega: p.tipoEntrega,
@@ -123,15 +140,40 @@ const AVISO_DEVOLUCION = { titulo: "Revisamos tu pedido cancelado", texto: "Abre
 const AVISO_NEGOCIO = { titulo: "Revisamos un pedido que nadie recogió", texto: "Abre la app para ver si se te paga" };
 const AVISO_CUENTA = { titulo: "Revisamos un pedido que cancelaste", texto: "Abre tu cierre para ver cómo quedó tu cuenta", ...CUENTA_REPARTIDOR };
 
-function registrarPedidos(router, prisma, { ahora, tiempoReal, pagos = null, enviarAviso = null, avisarCuenta }) {
-  // De cualquier día: los que esperan una decisión, los que nadie toma y los pagos que no se han podido devolver.
+function registrarPedidos(router, prisma, { ahora, reparto, tiempoReal, pagos = null, enviarAviso = null, avisarCuenta }) {
+  // De cualquier día: los que esperan una decisión, los que nadie toma, los que un repartidor lleva y no avanzan, y los pagos que no se han podido devolver.
   router.get("/pedidos/pendientes", async (req, res) => {
     const pedidos = await prisma.pedido.findMany({
-      where: { OR: [{ porResolver: true }, { estado: "PENDIENTE", avisoRepartidorEn: { not: null } }, { estado: { in: ESTADOS_SIN_COBRO }, pago: { estado: "APROBADO" } }] },
+      where: { OR: [{ porResolver: true }, { estado: "PENDIENTE", avisoRepartidorEn: { not: null } }, { estado: { in: ["ASIGNADO", "RECOGIDO"] }, atoradoEn: { not: null } }, { estado: { in: ESTADOS_SIN_COBRO }, pago: { estado: "APROBADO" } }] },
       select: CAMPOS,
       orderBy: { id: "asc" },
     });
-    res.json({ ok: true, pedidos: pedidos.map(presentarPedido).filter((p) => p.porResolver || p.sinRepartidor || p.reembolsoPendiente) });
+    res.json({ ok: true, pedidos: pedidos.map(presentarPedido).filter((p) => p.porResolver || p.sinRepartidor || p.atorado || p.reembolsoPendiente) });
+  });
+
+  // Regresa a la lista, cancela o da por entregado uno que un repartidor lleva. También antes de que se marque atorado: pudo tener un accidente.
+  router.post("/pedidos/:id/destrabar", async (req, res) => {
+    const id = leerId(req.params.id, "del pedido");
+    const accion = req.body?.accion;
+    if (typeof accion !== "string" || !Object.hasOwn(ACCIONES, accion)) throw new ErrorEntrada(`accion debe ser ${Object.keys(ACCIONES).join(", ")}`);
+    const motivo = leerTexto(req.body.motivo, "qué pasó", 300);
+    const momento = ahora();
+    const { pedido, repartidorId } = await prisma.$transaction((tx) => destrabar(tx, { pedidoId: id, accion, motivo, ahora: momento }));
+    // Si ya lo había recogido queda por resolver, y aquí no se devuelve nada.
+    if (accion === "CANCELAR" && pagos && pedido.metodoPago === "TARJETA") await pagos.reembolsarPedido(id);
+    const final = await prisma.pedido.findUnique({ where: { id }, select: CAMPOS });
+    res.json({ ok: true, pedido: presentarPedido(final) });
+
+    tiempoReal.avisarPedido({ ...pedido, repartidorId }, { disponibles: accion === "SOLTAR" });
+    avisarCliente(prisma, enviarAviso, pedido, accion === "SOLTAR" ? "SOLTADO" : pedido.estado, { ahora: momento, avisarCuenta });
+    const TEXTOS = { SOLTAR: "Ya no es tuyo: se lo ofrecimos a otro repartidor", CANCELAR: "Se canceló. Comunícate con Pedimo", ENTREGAR: "Pedimo lo marcó como entregado" };
+    avisarCuenta(prisma, enviarAviso, { repartidorId }, { titulo: `Cambió tu pedido ${id}`, texto: TEXTOS[accion], ...pedidoRepartidor(id) }, { ahora: momento });
+    if (accion !== "ENTREGAR") {
+      const aviso = accion === "SOLTAR" ? { titulo: `El pedido ${id} busca otro repartidor`, texto: "El que lo tomó no pudo ir. Ya les avisamos a los demás" } : { titulo: `Se canceló el pedido ${id}`, texto: "Abre la app para ver el motivo" };
+      avisarCuenta(prisma, enviarAviso, { restauranteId: pedido.restauranteId }, { ...aviso, ...pedidoNegocio(id) }, { ahora: momento });
+    }
+    if (accion === "SOLTAR") reparto.ofrecer({ pedido, negocio: final.restaurante.nombre, ahora: momento, titulo: "Pedido sin repartidor", excepto: repartidorId });
+    else reparto.asignar(momento); // quedó libre para otro
   });
 
   // Por qué no se entregó un pedido con tarjeta ya recogido, o por qué nadie pasó por él al negocio. De la causa depende a quién se le cobra, y no se puede cambiar.

@@ -25,6 +25,11 @@ const LECTORES = {
   abierto: (v) => ({ ...booleano("abierto")(v), cerradoSinRespuestaEn: null }),
   recibePedidosApp: booleano("recibePedidosApp"),
   aceptaRecoger: booleano("aceptaRecoger"),
+  // Qué no puede vender: se acepta una vez, antes de aparecer en la app.
+  aceptaReglasMenu: (v) => {
+    if (v !== true) throw new ErrorEntrada("aceptaReglasMenu debe ser verdadero");
+    return { aceptaReglasMenu: true };
+  },
   // Las dos dependen de la hora: se resuelven en resolverTiempos().
   pausa: (v) => ({ pausa: v }),
   fechasEspeciales: (v) => ({ fechasEspeciales: v }),
@@ -70,6 +75,7 @@ function presentarTienda(r, instante, conTarjeta) {
     fechasEspeciales: r.fechasEspeciales,
     recibePedidosApp: r.recibePedidosApp,
     aceptaRecoger: r.aceptaRecoger,
+    reglasMenuAceptadas: r.aceptaReglasMenuEn !== null,
     puedeRecoger: conTarjeta,
     tiempoPreparacionMin: r.tiempoPreparacionMin,
     pedidoMinimoCentavos: aCentavos(r.pedidoMinimo),
@@ -92,16 +98,20 @@ function registrarTienda(router, prisma, { ahora, conTarjeta }) {
 
   router.patch("/tienda", async (req, res) => {
     const restauranteId = req.restaurante.id;
-    const leidos = leerCambios(req.body, LECTORES);
+    const { aceptaReglasMenu = false, ...leidos } = leerCambios(req.body, LECTORES);
     if (leidos.aceptaRecoger && !conTarjeta) throw new ErrorEntrada("Todavía no se puede: recoger en el local se paga con tarjeta, y Pedimo aún no la acepta", 409);
     const tienda = await prisma.$transaction(async (tx) => {
       await bloquearRestaurante(tx, restauranteId);
       const anterior = await tx.restaurante.findUnique({ where: { id: restauranteId } });
       const instante = ahora();
       const cambios = resolverTiempos(leidos, anterior, instante);
+      if (aceptaReglasMenu && anterior.aceptaReglasMenuEn === null) cambios.aceptaReglasMenuEn = instante;
       const nuevo = { ...anterior, ...cambios };
       if (nuevo.recibePedidosApp && (nuevo.latitud === null || nuevo.longitud === null)) {
         throw new ErrorEntrada("Para aparecer en la app falta tu ubicación en el mapa. Pídela al administrador", 409);
+      }
+      if (cambios.recibePedidosApp && !anterior.recibePedidosApp && nuevo.aceptaReglasMenuEn === null) {
+        throw new ErrorEntrada("Antes de aparecer en la app, acepta qué productos no se pueden vender. Si no ves dónde, actualiza la app", 409);
       }
       if (cambios.categoriaId) {
         const existe = await tx.categoria.findFirst({ where: { id: cambios.categoriaId, activa: true } });

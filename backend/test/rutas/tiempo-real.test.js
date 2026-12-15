@@ -175,7 +175,7 @@ describe("tiempo real", () => {
   });
 
   test("un pedido nuevo avisa una sola vez aunque se reenvíe el registro", async () => {
-    await require("../../prisma/seed").sembrar(prisma);
+    await require("../ayudantes/reglas").sembrar(prisma);
     const producto = await prisma.productoMenu.create({ data: { restauranteId: datos.restaurante.id, nombre: "Guisado", precio: "150.00" } });
     const pantallas = await abrirTodas();
     const registro = {

@@ -1,7 +1,7 @@
 // El dueño maneja aquí las cuentas de sus empleados: /api/restaurante/empleados. Un empleado no entra a estas rutas.
-// Como con las altas del administrador, quien las crea envía el enlace por WhatsApp y cada quien elige su contraseña.
+// Como con las altas del administrador, quien las crea envía el enlace por WhatsApp y cada quien elige con qué entra.
 
-const { conTelefonoUnico, prepararActivacion } = require("../credenciales");
+const { conCuentaUnica, prepararActivacion } = require("../credenciales");
 const { ErrorEntrada, leerId, leerTelefono, leerTexto } = require("../entrada");
 const { auditar, bloquearRestaurante, INCLUIR_ACCESO, leerAcceso } = require("./admin/comun");
 
@@ -18,7 +18,7 @@ function registrarEmpleados(router, prisma, { ahora }) {
 
   /** accion(tx) hace el cambio y devuelve la respuesta. Con la fila del negocio bloqueada, dos altas a la vez no pasan del máximo. */
   const enOrden = (req, accion) =>
-    conTelefonoUnico(() =>
+    conCuentaUnica(() =>
       prisma.$transaction(async (tx) => {
         await bloquearRestaurante(tx, req.restaurante.id);
         return accion(tx);

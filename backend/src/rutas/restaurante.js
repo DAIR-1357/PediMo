@@ -8,6 +8,7 @@ const { registrarInformes } = require("./informesRestaurante");
 const { registrarFacturacion } = require("./facturacionRestaurante");
 const { registrarSoporte } = require("./soporte");
 const { registrarAvisos } = require("./avisosRepartidor");
+const { registrarSolicitudEliminacion } = require("../cierreCuentas");
 const { identificarRestaurante } = require("../middleware/identificarRestaurante");
 const { ID_MAXIMO, ErrorEntrada, fechaISO, leerDia, leerId, leerTelefono, leerTexto, leerUuid } = require("../entrada");
 const { cargarParametros } = require("../configuracion");
@@ -130,6 +131,9 @@ function presentarPedido(p, { empleado }) {
     programadoPara: p.programadoPara?.toISOString() ?? null,
     apartado: estaApartado(p), // aceptado; se busca repartidor poco antes de su hora
     tipoEntrega: p.tipoEntrega,
+    requiereEdad: p.requiereEdad, // lleva alcohol: se revisa una identificación al entregarlo
+    quitarAgotados: p.quitarAgotados, // al aceptar puede quitar lo agotado; si no, debe rechazarlo
+    quitados: p.quitados?.productos.map(({ nombre, cantidad, opciones }) => ({ nombre, cantidad, opciones })) ?? [],
     listoEn: p.listoEn?.toISOString() ?? null,
     noRecogidoDesde: limiteRecoger(p)?.toISOString() ?? null, // desde cuándo puede reportar que nadie pasó por él
     // Solo mientras va por él: para reconocerlo al entregarle los productos.
@@ -149,6 +153,7 @@ function presentarPedido(p, { empleado }) {
     compensacionCentavos: empleado ? null : aCentavos(p.compensacion), // nadie lo tomó: Pedimo se la abona en su corte
     comisionRestauranteCentavos: empleado ? null : cobrado.comisionCentavos,
     productos: p.productos.map((x) => ({
+      id: x.id, // el renglón: con él se quita lo agotado
       productoId: x.productoId,
       nombre: x.producto.nombre,
       cantidad: x.cantidad,
@@ -237,7 +242,7 @@ async function guardarPedido(prisma, restauranteId, registro, { productos, monto
   });
 }
 
-function crearRutasRestaurante(prisma, { ahora, reparto, mensajes, enviarAviso, tiempoReal, ubicaciones, descargas, pagos = null, avisarCuenta = async () => {} }) {
+function crearRutasRestaurante(prisma, { ahora, reparto, mensajes, enviarAviso, tiempoReal, ubicaciones, descargas, pagos = null, avisarCuenta = async () => {}, google = null }) {
   const router = express.Router();
   const mensajesActivos = mensajes.modo !== "apagado";
   router.use(identificarRestaurante(prisma, { ahora }));
@@ -263,12 +268,13 @@ function crearRutasRestaurante(prisma, { ahora, reparto, mensajes, enviarAviso, 
   registrarEmpleados(router, prisma, { ahora });
   registrarInformes(router, prisma, { ahora, descargas, presentar: presentarPedido, incluir: INCLUIR_PRODUCTOS });
   registrarFacturacion(router, prisma, { ahora });
-  registrarMenu(router, prisma);
+  registrarMenu(router, prisma, { ahora });
   registrarTienda(router, prisma, { ahora, conTarjeta: pagos !== null });
   registrarPromociones(router, prisma, { ahora });
   registrarPedidosApp(router, prisma, { ahora, reparto, tiempoReal, enviarAviso, pagos, avisarCuenta, presentar: presentarPedido, incluir: INCLUIR_PRODUCTOS });
   registrarRecoger(router, prisma, { ahora, tiempoReal, enviarAviso, avisarCuenta, presentar: presentarPedido, incluir: INCLUIR_PRODUCTOS });
   registrarAvisos(router, prisma);
+  registrarSolicitudEliminacion(router, prisma, { ahora, google, recurso: "restaurantes", leerDuenoId: (req) => req.restaurante.id });
   registrarSoporte(router, prisma, { ahora, leerDueno: (req) => ({ restauranteId: req.restaurante.id }) });
 
   // Solo lo que se puede pedir, para registrar pedidos.

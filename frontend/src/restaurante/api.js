@@ -14,7 +14,7 @@ export function crearApiRestaurante(
 ) {
   function sinAcceso() {
     alPerderAcceso()
-    return new ErrorApi('ACCESO', 'Tu sesión venció. Escribe tu contraseña para continuar.')
+    return new ErrorApi('ACCESO', 'Tu sesión venció. Vuelve a entrar para continuar.')
   }
 
   async function pedir(ruta, cuerpo, metodo = cuerpo ? 'POST' : 'GET', espera = ESPERA_MAXIMA_MS) {
@@ -84,7 +84,8 @@ export function crearApiRestaurante(
     /** tipo: 'portada' o 'logo'. imagen: JPEG en base64; null la quita. */
     cambiarImagen: (tipo, imagen) => pedir(`/imagenes/${tipo}`, { imagen }, 'PUT', ESPERA_FOTO_MS),
     /** Uno programado no lleva minutos. */
-    aceptarPedido: (id, minutos) => pedir(`/pedidos/${id}/aceptar`, { minutos }),
+    /** @param quitar renglones agotados, si el cliente permitió mandar lo demás */
+    aceptarPedido: (id, minutos, quitar = []) => pedir(`/pedidos/${id}/aceptar`, { minutos, ...(quitar.length > 0 && { quitar }) }),
     rechazarPedido: (id, motivo) => pedir(`/pedidos/${id}/rechazar`, { motivo }),
     cotizar: ({ dia, distanciaKm, productos }) => pedir('/pedidos/cotizar', { dia, distanciaKm, productos }),
     registrarPedido: async (registro) => (await pedir('/pedidos', registro)).pedido,
@@ -100,8 +101,9 @@ export function crearApiRestaurante(
     /** Al cliente si pasa por él; si no, al repartidor. */
     avisarListo: (id) => pedir(`/pedidos/${id}/listo`, {}),
     // De los pedidos que el cliente recoge en el negocio.
-    entregarPedido: (id, claveEntrega) => pedir(`/pedidos/${id}/entregar`, { claveEntrega }),
-    reportarNoRecogido: (id) => pedir(`/pedidos/${id}/no-recogido`, {}),
+    entregarPedido: (id, claveEntrega, edadConfirmada = false) => pedir(`/pedidos/${id}/entregar`, { claveEntrega, ...(edadConfirmada && { edadConfirmada }) }),
+    /** @param menor llegó, pero es menor de edad o no se identificó */
+    reportarNoRecogido: (id, menor = false) => pedir(`/pedidos/${id}/no-recogido`, menor ? { menor } : {}),
     cancelarPedido: (id, motivo) => pedir(`/pedidos/${id}/cancelar`, { motivo }),
     obtenerVentas: (dia) => pedir(`/ventas?dia=${encodeURIComponent(dia)}`),
     obtenerCorte: (semana) => pedir(`/corte?semana=${encodeURIComponent(semana)}`),
@@ -119,11 +121,15 @@ export function crearApiRestaurante(
     descargarFactura: async (facturaId, formato) => (await pedir('/descargas', { tipo: 'FACTURA', facturaId, formato })).ruta,
     imprimirPedido: async (pedidoId, ancho) => (await pedir('/descargas', { tipo: 'COMANDA', pedidoId, ancho })).ruta,
     obtenerEmpleados: async () => (await pedir('/empleados')).empleados,
-    /** @returns activacion { token, telefono, venceEn }: para enviarle el enlace donde crea su contraseña */
+    /** @returns activacion { token, telefono, venceEn }: para enviarle el enlace donde elige cómo entrar */
     crearEmpleado: async (datos) => (await pedir('/empleados', datos)).activacion,
     enlaceEmpleado: async (id, telefono) => (await pedir(`/empleados/${id}/activacion`, { telefono })).activacion,
     quitarEmpleado: (id) => pedir(`/empleados/${id}`, undefined, 'DELETE'),
     obtenerReclamos: async () => (await pedir('/reclamos')).reclamos,
+    obtenerEliminacion: () => pedir('/eliminacion'),
+    /** @param identidad { contrasena } o { credencialGoogle } */
+    pedirEliminacion: (identidad) => pedir('/eliminacion', identidad),
+    retirarEliminacion: () => pedir('/eliminacion', undefined, 'DELETE'),
     obtenerReportes: async () => (await pedir('/soporte')).reportes,
     enviarReporte: async (reporte) => (await pedir('/soporte', reporte)).reporte,
   }

@@ -1,9 +1,9 @@
 // Crea al administrador: npm run crear-admin
-// Para cambiar su teléfono y su contraseña (cierra sus sesiones): npm run crear-admin -- --cambiar
+// Para cambiar su correo y su contraseña (cierra sus sesiones): npm run crear-admin -- --cambiar
 // La contraseña se pide en la terminal sin mostrarla; nunca va como argumento ni a Auditoría.
 
-const { rechazarTelefonoRepetido } = require("../src/credenciales");
-const { leerTelefono } = require("../src/entrada");
+const { conCuentaUnica } = require("../src/credenciales");
+const { leerCorreo } = require("../src/entrada");
 const { hashSecreto } = require("../src/secretos");
 const { auditar, bloquearRecurso } = require("../src/rutas/admin/comun");
 
@@ -17,28 +17,26 @@ function validarContrasena(contrasena) {
 }
 
 /** @returns "creado" | "cambiado" */
-async function guardarAdministrador(prisma, { telefono, contrasena }, { cambiar = false } = {}) {
-  const telefonoAcceso = leerTelefono(telefono);
+async function guardarAdministrador(prisma, { correo: escrito, contrasena }, { cambiar = false } = {}) {
+  const correo = leerCorreo(escrito);
   validarContrasena(contrasena);
   const secretoHash = await hashSecreto(contrasena);
-  return prisma.$transaction(async (tx) => {
+  return conCuentaUnica(() => prisma.$transaction(async (tx) => {
     await bloquearRecurso(tx, "administrador"); // solo puede haber uno
     const actual = await tx.credencial.findFirst({ where: { rol: "ADMINISTRADOR" }, select: { id: true } });
-    if (actual && !cambiar) throw new Error(`Ya existe el administrador. Para cambiar su teléfono y contraseña usa ${BANDERA_CAMBIAR}`);
+    if (actual && !cambiar) throw new Error(`Ya existe el administrador. Para cambiar su correo y contraseña usa ${BANDERA_CAMBIAR}`);
     if (!actual && cambiar) throw new Error(`Todavía no hay administrador. Créalo sin ${BANDERA_CAMBIAR}`);
 
-    await rechazarTelefonoRepetido(tx, telefonoAcceso, {});
-
     const { id } = actual
-      ? await tx.credencial.update({ where: { id: actual.id }, data: { telefonoAcceso, secretoHash, intentosFallidos: 0, bloqueadaHasta: null } })
-      : await tx.credencial.create({ data: { rol: "ADMINISTRADOR", telefonoAcceso, secretoHash } });
+      ? await tx.credencial.update({ where: { id: actual.id }, data: { correo, secretoHash, intentosFallidos: 0, bloqueadaHasta: null } })
+      : await tx.credencial.create({ data: { rol: "ADMINISTRADOR", correo, secretoHash } });
     await tx.sesion.deleteMany({ where: { credencialId: id } });
     await auditar(tx, { entidad: "Credencial", entidadId: id, accion: actual ? "CAMBIO DE CONTRASEÑA" : "ALTA" });
     return actual ? "cambiado" : "creado";
-  });
+  }));
 }
 
-/** Pide el teléfono, y la contraseña dos veces sin mostrarla. */
+/** Pide el correo, y la contraseña dos veces sin mostrarla. */
 async function pedirDatos() {
   if (!process.stdin.isTTY) throw new Error("Ejecuta este script directamente en una terminal");
   const { Writable } = require("node:stream");
@@ -60,12 +58,12 @@ async function pedirDatos() {
   };
   try {
     visible = true;
-    const telefono = leerTelefono(await rl.question("Teléfono para entrar (10 dígitos): "));
+    const correo = leerCorreo(await rl.question("Correo para entrar: "));
     visible = false;
     const contrasena = await preguntar(`Contraseña (mínimo ${LARGO_MINIMO} caracteres, no se muestra): `);
     validarContrasena(contrasena);
     if ((await preguntar("Repite la contraseña: ")) !== contrasena) throw new Error("Las contraseñas no coinciden");
-    return { telefono, contrasena };
+    return { correo, contrasena };
   } finally {
     rl.close();
   }
@@ -80,7 +78,7 @@ async function main() {
     console.log(`Base de datos: ${base}`);
     const datos = await pedirDatos();
     const resultado = await guardarAdministrador(prisma, datos, { cambiar: process.argv.includes(BANDERA_CAMBIAR) });
-    console.log(resultado === "creado" ? "Administrador creado." : "Teléfono y contraseña guardados. Se cerraron sus sesiones.");
+    console.log(resultado === "creado" ? "Administrador creado." : "Correo y contraseña guardados. Se cerraron sus sesiones.");
   } finally {
     await prisma.$disconnect();
   }

@@ -24,6 +24,7 @@ const { ESTADOS_EN_CURSO, generarClaveEntrega, sinSecretos } = require("../clave
 const { cancelacionConCargo, cargoDe, desistio, sinConfirmar } = require("../desistir");
 const { aplicarCupon } = require("../cupones");
 const { motivoSinEfectivo } = require("../efectivoCliente");
+const { apartarExistencias, exigirExistencias, regresarExistencias, seVendeA, textoHorario } = require("../existencias");
 const { estaAbierto, horasParaProgramar } = require("../horario");
 const { APARTADO, estaApartado } = require("../programados");
 const { DIRECCION_RECOGER, esRecoger, limiteRecoger } = require("../recoger");
@@ -31,6 +32,7 @@ const { leerSaldo } = require("../saldoCliente");
 const { diaMexico } = require("../semana");
 const { urlImagen } = require("../imagenes");
 const { ESTADOS_SIN_COBRO } = require("../pagos");
+const { productosVisibles } = require("../productosApp");
 const { VISIBLE } = require("./catalogo");
 const { registrarAvisos } = require("./avisosRepartidor");
 const { CUENTA_REPARTIDOR, pedidoNegocio } = require("../avisos/destinos");
@@ -43,7 +45,11 @@ const MINUTOS_PARA_CONFIRMAR = 10; // la hora que eligió sigue sirviendo aunque
 const MAX_PROPINA_CENTAVOS = 20_000; // $200
 const MONTO_MAXIMO_CENTAVOS = 9_999_999_999;
 const ESTADOS_ESPERANDO = ["PAGO_PENDIENTE", "POR_CONFIRMAR"];
-const CUENTA_BLOQUEADA = "Tu cuenta tiene un pedido sin pagar o que no recibiste. Escríbenos a soporte para volver a pedir";
+/** Por qué no puede pedir, o null. El motivo que escribió el administrador no se le muestra. */
+function cuentaBloqueada({ bloqueadoPorImpago, motivoBloqueo }) {
+  if (bloqueadoPorImpago) return "Tu cuenta tiene un pedido sin pagar o que no recibiste. Escríbenos a soporte para volver a pedir";
+  return motivoBloqueo === null ? null : "Tu cuenta está bloqueada para pedir. Escríbenos a soporte";
+}
 const METODOS = ["EFECTIVO", "TARJETA"];
 const TIPOS_ENTREGA = ["ENVIO", "RECOGER"];
 const RECOGER_SIN_EFECTIVO = "Para recoger en el local se paga con tarjeta";
@@ -52,7 +58,7 @@ const INCLUIR_DETALLE = {
   restaurante: { select: { id: true, nombre: true, direccion: true, latitud: true, longitud: true, logoId: true } },
   repartidor: { select: { nombre: true, tipoVehiculo: true, vehiculoColor: true, vehiculoMarca: true } },
   productos: { include: { producto: { select: { nombre: true } }, ...INCLUIR_ELEGIDAS }, orderBy: { id: "asc" } },
-  pago: { select: { estado: true, montoDevuelto: true } },
+  pago: { select: { estado: true, montoDevuelto: true, quitadoDevueltoEn: true } },
   cupon: { select: { codigo: true } },
   calificacion: { select: { negocio: true, entrega: true, comentario: true } },
 };
@@ -64,6 +70,17 @@ function estadoDevolucion(p) {
   if (desistio(p)) return p.pago?.montoDevuelto == null ? "PARTE_EN_PROCESO" : "PARTE_DEVUELTA";
   if (!ESTADOS_SIN_COBRO.includes(p.estado)) return null;
   return { APROBADO: "EN_PROCESO", REEMBOLSADO: "DEVUELTA" }[p.pago?.estado] ?? null;
+}
+
+/** Lo que el negocio quitó por agotado: los montos del pedido ya son sin eso. null: nada. */
+function presentarQuitados(p) {
+  if (p.quitados === null) return null;
+  const { productos, diferenciaCentavos, aTarjetaCentavos, aSaldoCentavos } = p.quitados;
+  return {
+    productos: productos.map(({ nombre, cantidad, opciones }) => ({ nombre, cantidad, opciones })),
+    diferenciaCentavos, aTarjetaCentavos, aSaldoCentavos,
+    devuelto: aTarjetaCentavos === 0 || p.pago.quitadoDevueltoEn !== null,
+  };
 }
 
 /** Lo que pagó por cancelarlo ya aceptado. null si no fue así. */
@@ -176,6 +193,9 @@ function presentarPedidoCliente(p, porLlegar = null) {
     cancelacionConCargo: cancelacionConCargo(p),
     ...(sinConfirmar(p) ? { sinConfirmar: true } : {}), // cancelar ahora no cobra el envío
     tipoEntrega: p.tipoEntrega,
+    requiereEdad: p.requiereEdad, // lleva alcohol: le piden su identificación al recibirlo
+    quitarAgotados: p.quitarAgotados, // lo que eligió por si algo se agota
+    quitados: presentarQuitados(p),
     listoEn: (esRecoger(p) && p.listoEn?.toISOString()) || null, // en un envío es solo para el repartidor
     recogerAntesDe: limiteRecoger(p)?.toISOString() ?? null,
     esperaHasta: (p.estado === "RECOGIDO" && p.esperaHasta?.toISOString()) || null, // el repartidor está afuera
@@ -267,12 +287,14 @@ function registrarPedidosCliente(router, prisma, { ahora, rutas, pagos = null, t
     if (recoge && !ofreceRecoger(restaurante)) throw new ErrorEntrada("Este negocio no tiene pedidos para recoger. Elige que te lo llevemos", 409);
     if (!recoge && !direccion) throw new ErrorEntrada("Esa dirección ya no existe. Elige otra", 404);
 
+    const parametros = await cargarParametros(prisma, instante);
     const menu = await prisma.productoMenu.findMany({
-      where: { id: { in: solicitud.productos.map((p) => p.productoId) }, restauranteId: restaurante.id, activo: true },
+      where: { id: { in: solicitud.productos.map((p) => p.productoId) }, restauranteId: restaurante.id, ...productosVisibles(parametros) },
       include: INCLUIR_GRUPOS,
     });
     const promociones = (await promocionesVigentes(prisma, [restaurante.id], instante)).get(restaurante.id) ?? [];
     const porId = new Map(menu.map((p) => [p.id, p]));
+    const horas = recoge ? [] : horasParaProgramar(restaurante, instante);
     const productos = solicitud.productos.map((p) => {
       const producto = porId.get(p.productoId);
       if (producto === undefined) {
@@ -287,11 +309,11 @@ function registrarPedidosCliente(router, prisma, { ahora, rutas, pagos = null, t
         throw error;
       }
     });
+    exigirExistencias(menu, productos); // al pedir se vuelve a revisar, ya con los productos bloqueados
     const montoCentavos = calcularMontoComida(productos); // ya con descuento: de aquí salen la comisión del negocio y el corte
     const descuentoCentavos = sumarDescuento(productos);
     if (montoCentavos > MONTO_MAXIMO_CENTAVOS) throw new ErrorEntrada("El pedido es demasiado grande");
 
-    const parametros = await cargarParametros(prisma, instante);
     const { distanciaKm, montos } = await calcularMontos({ restaurante, direccion, montoCentavos, parametros });
     const cuotaServicioCentavos = aCentavos(parametros.cuotaServicio);
     const datosCupon = solicitud.codigoCupon && {
@@ -300,10 +322,15 @@ function registrarPedidosCliente(router, prisma, { ahora, rutas, pagos = null, t
     const cupon = datosCupon && (await aplicarCupon(prisma, datosCupon));
     // El mínimo cuenta los precios sin descuento: una promoción no obliga a pedir más.
     const faltaMinimoCentavos = Math.max(0, aCentavos(restaurante.pedidoMinimo) - montoCentavos - descuentoCentavos);
+    const seVendenA = (hora) => menu.every((p) => seVendeA(p, hora));
+    const fuera = menu.filter((p) => !seVendeA(p, instante));
     return {
       recoge, restaurante, direccion, productos, montos, descuentoCentavos, cuotaServicioCentavos, faltaMinimoCentavos, distanciaKm, parametros, datosCupon, cupon,
+      requiereEdad: menu.some((p) => p.esAlcohol),
       abierto: estaAbierto(restaurante, instante),
-      horasParaProgramar: recoge ? [] : horasParaProgramar(restaurante, instante),
+      horasParaProgramar: horas.filter(seVendenA),
+      avisoHorario: fuera.length === 0 ? null : `Ahora no se vende: ${fuera.map((p) => `${p.nombre} (${textoHorario(p, instante).toLowerCase()})`).join(", ")}`,
+      seVendenA,
     };
   }
 
@@ -326,7 +353,9 @@ function registrarPedidosCliente(router, prisma, { ahora, rutas, pagos = null, t
     const { montos, descuentoCentavos, distanciaKm, abierto, cuotaServicioCentavos, faltaMinimoCentavos, parametros, cupon } = cotizacion;
     return {
       abierto,
+      requiereEdad: cotizacion.requiereEdad, // al pedir debe declarar que es mayor de edad
       horasParaProgramar: cotizacion.horasParaProgramar.map((h) => h.toISOString()), // hoy; vacío: no se puede
+      avisoHorario: cotizacion.avisoHorario, // qué producto no se vende ahora: solo puede programarlo o quitarlo
       distanciaKm,
       montoComidaCentavos: montos.montoComida,
       descuentoCentavos, // ya restado de montoComidaCentavos
@@ -364,6 +393,8 @@ function registrarPedidosCliente(router, prisma, { ahora, rutas, pagos = null, t
     const propinaCentavos = leerPropina(c.propinaCentavos);
     const conPrioridad = leerInterruptor(c.prioridad, "prioridad");
     const usarSaldo = leerInterruptor(c.usarSaldo, "usarSaldo"); // las versiones anteriores de la app no lo mandan
+    const mayorDeEdad = leerInterruptor(c.mayorDeEdad, "mayorDeEdad");
+    const quitarAgotados = leerInterruptor(c.quitarAgotados, "quitarAgotados"); // sin él, si algo se agota el negocio rechaza el pedido
     const programadoPara = leerProgramado(c.programadoPara);
     const receptor = leerReceptor(c.receptor);
     if (esRecoger(solicitud) && (propinaCentavos > 0 || conPrioridad || programadoPara !== null || receptor !== null)) {
@@ -378,17 +409,21 @@ function registrarPedidosCliente(router, prisma, { ahora, rutas, pagos = null, t
     const previo = await buscarRepetido();
     if (previo) return res.json({ ok: true, repetido: true, pedido: presentarPedidoCliente(previo) });
 
-    if (cliente.bloqueadoPorImpago) throw new ErrorEntrada(CUENTA_BLOQUEADA, 403);
+    if (cuentaBloqueada(cliente)) throw new ErrorEntrada(cuentaBloqueada(cliente), 403);
+    if (cliente.telefono === null) throw new ErrorEntrada("Antes de pedir, verifica tu teléfono. El repartidor lo usa si no te encuentra", 409, { faltaTelefono: true });
     const instante = ahora();
     const cotizacion = await cotizar(cliente.id, solicitud, instante);
     // Un doble toque pudo guardarse mientras se cotizaba: se responde ese pedido, y no que su cupón ya se usó.
     const recien = await buscarRepetido();
     if (recien) return res.json({ ok: true, repetido: true, pedido: presentarPedidoCliente(recien) });
+    if (cotizacion.requiereEdad && !mayorDeEdad) throw new ErrorEntrada("Tu pedido lleva alcohol. Confirma que eres mayor de 18 años", 409);
     if (programadoPara === null && !cotizacion.abierto) throw new ErrorEntrada("El negocio ya cerró. Intenta más tarde", 409);
+    if (programadoPara === null && cotizacion.avisoHorario) throw new ErrorEntrada(`${cotizacion.avisoHorario}. Quítalo para pedir lo demás`, 409);
     const { recoge, restaurante, direccion, productos, montos, distanciaKm, cuotaServicioCentavos, faltaMinimoCentavos, parametros, datosCupon, cupon } = cotizacion;
     if (programadoPara !== null) {
       const horas = horasParaProgramar(restaurante, instante, { tolerancia: MINUTOS_PARA_CONFIRMAR });
       if (!horas.some((h) => h.getTime() === programadoPara.getTime())) throw new ErrorEntrada("Ya no se puede entregar a esa hora. Elige otra de hoy", 409);
+      if (!cotizacion.seVendenA(programadoPara)) throw new ErrorEntrada("Uno de tus productos no se vende a esa hora. Elige otra", 409);
     }
     if (cupon?.error) throw new ErrorEntrada(`${cupon.error}. Quítalo para pedir sin él`, 409);
     const cargoPrioridadCentavos = conPrioridad ? aCentavos(parametros.cargoPrioridad) : 0;
@@ -411,8 +446,9 @@ function registrarPedidosCliente(router, prisma, { ahora, rutas, pagos = null, t
     try {
       pedido = await prisma.$transaction(async (tx) => {
         // Con la fila bloqueada: dos pedidos a la vez no rebasan los límites, y un impago recién marcado cuenta.
-        const [actual] = await tx.$queryRaw`SELECT "bloqueadoPorImpago" FROM clientes WHERE id = ${cliente.id} FOR UPDATE`;
-        if (actual.bloqueadoPorImpago) throw new ErrorEntrada(CUENTA_BLOQUEADA, 403);
+        const [actual] = await tx.$queryRaw`SELECT "bloqueadoPorImpago", "motivoBloqueo", "eliminadaEn" FROM clientes WHERE id = ${cliente.id} FOR UPDATE`;
+        if (actual.eliminadaEn !== null) throw new ErrorEntrada("Esta cuenta se eliminó", 403);
+        if (cuentaBloqueada(actual)) throw new ErrorEntrada(cuentaBloqueada(actual), 403);
         // Un doble toque espera aquí al primero: se responde ese pedido, y no que su cupón ya se usó.
         if (await tx.pedido.findUnique({ where: { idRegistro }, select: { id: true } })) throw Object.assign(new Error("Repetido"), { code: "P2002" });
         const esperando = await tx.pedido.count({ where: { clienteId: cliente.id, estado: { in: ESTADOS_ESPERANDO } } });
@@ -444,6 +480,8 @@ function registrarPedidosCliente(router, prisma, { ahora, rutas, pagos = null, t
             destinoLongitud: direccion?.longitud ?? null,
             ...receptor,
             notas,
+            requiereEdad: cotizacion.requiereEdad,
+            quitarAgotados,
             claveEntrega: generarClaveEntrega(),
             distanciaKm,
             montoComida: aPesos(montos.montoComida),
@@ -471,6 +509,7 @@ function registrarPedidosCliente(router, prisma, { ahora, rutas, pagos = null, t
           },
           include: INCLUIR_DETALLE,
         });
+        await apartarExistencias(tx, creado.productos);
         await tx.auditoria.create({
           data: { entidad: "Pedido", entidadId: String(creado.id), accion: "REGISTRO APP", valorNuevo: sinSecretos(creado), usuario: `cliente:${cliente.id}` },
         });
@@ -489,9 +528,12 @@ function registrarPedidosCliente(router, prisma, { ahora, rutas, pagos = null, t
         urlPago = await pagos.iniciar(pedido, instante);
       } catch (error) {
         console.error(`Cobro del pedido ${pedido.id}: ${error.message}`);
-        await prisma.pedido.updateMany({
-          where: { id: pedido.id, estado: "PAGO_PENDIENTE" },
-          data: { estado: "CANCELADO", motivoCancelacion: "No se pudo iniciar el pago" },
+        await prisma.$transaction(async (tx) => {
+          const { count } = await tx.pedido.updateMany({
+            where: { id: pedido.id, estado: "PAGO_PENDIENTE" },
+            data: { estado: "CANCELADO", motivoCancelacion: "No se pudo iniciar el pago" },
+          });
+          if (count > 0) await regresarExistencias(tx, pedido.id);
         });
         throw new ErrorEntrada("No pudimos conectar con el pago con tarjeta. Intenta de nuevo o paga en efectivo", 503);
       }
@@ -594,6 +636,7 @@ function registrarPedidosCliente(router, prisma, { ahora, rutas, pagos = null, t
       if (count === 0 && anterior.programadoPara) throw new ErrorEntrada("El negocio ya prepara tu pedido; ya no se puede cancelar desde la app", 409);
       if (count === 0 && cancelacionConCargo(anterior)) throw new ErrorEntrada("El negocio ya aceptó tu pedido; ya no se puede cancelar gratis", 409);
       if (count === 0) throw new ErrorEntrada("El negocio ya aceptó tu pedido; ya no se puede cancelar desde la app", 409);
+      await regresarExistencias(tx, id);
       await tx.auditoria.create({ data: { entidad: "Pedido", entidadId: String(id), accion: "CANCELADO POR CLIENTE", usuario: `cliente:${req.cliente.id}` } });
       return tx.pedido.findUnique({ where: { id }, include: INCLUIR_DETALLE });
     });

@@ -877,6 +877,41 @@ a.boton {
   margin: 0 auto;
 }
 
+.con-google {
+  display: flex;
+  flex-direction: column;
+  gap: var(--e4);
+}
+
+/* El ancho lo toma Google al poner su botón */
+.boton-google-web {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+}
+
+.boton-google {
+  gap: var(--e3);
+  color: #1f1f1f;
+  background: #fff;
+  border-color: #747775;
+}
+
+.separador {
+  display: flex;
+  align-items: center;
+  gap: var(--e3);
+  color: var(--texto-suave);
+}
+
+.separador::before,
+.separador::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--borde);
+}
+
 /* La tarjeta ya la pone .entrada */
 .entrada .tarjeta {
   box-shadow: none;
@@ -1362,6 +1397,23 @@ figure {
   display: flex;
   flex-wrap: wrap;
   gap: 0 var(--e4);
+}
+
+.boton-favorito {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--e2);
+  min-height: var(--tactil);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--marino);
+  font: inherit;
+  cursor: pointer;
+}
+
+.boton-favorito[aria-pressed='true'] .icono {
+  fill: currentcolor;
 }
 
 .boton-texto {

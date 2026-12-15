@@ -4,11 +4,14 @@
 
 const express = require("express");
 const { ErrorEntrada, leerId, leerTexto } = require("../entrada");
+const { formasDeEntrar } = require("../credenciales");
+const { registrarEliminacionCliente } = require("../eliminarCuenta");
 const { leerUbicacion } = require("../perfiles");
 const { identificarCliente } = require("../middleware/identificarCliente");
 const { leerSaldo } = require("../saldoCliente");
 const { registrarCalificacion } = require("./calificacionCliente");
 const { registrarChat } = require("./chat");
+const { registrarFavoritos } = require("./favoritosCliente");
 const { registrarSoporte } = require("./soporte");
 
 const MAX_DIRECCIONES = 10;
@@ -55,10 +58,11 @@ async function quitarPredeterminada(tx, clienteId) {
 
 /** Bloquea la fila del cliente: dos altas a la vez no pasan del límite ni dejan dos predeterminadas. */
 async function bloquearCliente(tx, id) {
-  await tx.$queryRaw`SELECT id FROM clientes WHERE id = ${id} FOR UPDATE`;
+  const [cliente] = await tx.$queryRaw`SELECT "eliminadaEn" FROM clientes WHERE id = ${id} FOR UPDATE`;
+  if (cliente.eliminadaEn !== null) throw new ErrorEntrada("Esta cuenta se eliminó", 403);
 }
 
-function crearRutasClienteCuenta(prisma, { ahora, registrarPedidos = () => {}, tiempoReal, enviarAviso, avisarCuenta }) {
+function crearRutasClienteCuenta(prisma, { ahora, google = null, registrarPedidos = () => {}, tiempoReal, enviarAviso, avisarCuenta }) {
   const router = express.Router();
   router.use((req, res, next) => {
     res.set("Cache-Control", "no-store");
@@ -67,15 +71,15 @@ function crearRutasClienteCuenta(prisma, { ahora, registrarPedidos = () => {}, t
   router.use(identificarCliente(prisma, { ahora }));
 
   router.get("/perfil", async (req, res) => {
-    const { id, nombre, telefono, bloqueadoPorImpago } = req.cliente;
+    const { id, nombre, telefono, bloqueadoPorImpago, motivoBloqueo } = req.cliente;
     const saldoCentavos = Math.max(0, await leerSaldo(prisma, id));
-    res.json({ ok: true, perfil: { id, nombre, telefono, bloqueadoPorImpago, saldoCentavos } });
+    res.json({ ok: true, perfil: { id, nombre, telefono, bloqueadoPorImpago, bloqueado: motivoBloqueo !== null, saldoCentavos, ...(await formasDeEntrar(prisma, { clienteId: id })) } });
   });
 
   router.patch("/perfil", async (req, res) => {
     const nombre = leerTexto(req.body?.nombre, "tu nombre", 80);
     const editado = await prisma.cliente.update({ where: { id: req.cliente.id }, data: { nombre } });
-    res.json({ ok: true, perfil: { id: editado.id, nombre: editado.nombre, telefono: editado.telefono, bloqueadoPorImpago: editado.bloqueadoPorImpago } });
+    res.json({ ok: true, perfil: { id: editado.id, nombre: editado.nombre, telefono: editado.telefono, bloqueadoPorImpago: editado.bloqueadoPorImpago, bloqueado: editado.motivoBloqueo !== null } });
   });
 
   router.get("/direcciones", async (req, res) => {
@@ -130,6 +134,8 @@ function crearRutasClienteCuenta(prisma, { ahora, registrarPedidos = () => {}, t
     res.json({ ok: true });
   });
 
+  registrarEliminacionCliente(router, prisma, { ahora, google });
+  registrarFavoritos(router, prisma);
   registrarPedidos(router);
   registrarCalificacion(router, prisma, { ahora });
   registrarChat(router, prisma, { ahora, tiempoReal, enviarAviso, avisarCuenta, autor: "CLIENTE", leerDueno: (req) => ({ clienteId: req.cliente.id }) });

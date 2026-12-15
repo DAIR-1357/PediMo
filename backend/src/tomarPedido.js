@@ -5,8 +5,10 @@ const { puedeTomarPorDeuda } = require("./calculos/deuda");
 const { capitalRequerido, leerCapital } = require("./capitalRepartidor");
 const { generarCodigoRecogida, sinSecretos } = require("./claveEntrega");
 const { leerDeuda } = require("./deudaRepartidor");
+const { motivoSinPermiso } = require("./documentos");
 const { MAX_PEDIDOS_ACTIVOS } = require("./limites");
 const { encolarMensaje } = require("./mensajes/cola");
+const { esPropio, leerTelefonos } = require("./pedidoPropio");
 const { YA_OFRECIDO } = require("./programados");
 
 /** Los que están en la lista de los repartidores. */
@@ -31,9 +33,12 @@ async function encolarRepartidor(tx, pedido, mensajes, ahora) {
 async function tomarPedido(tx, { pedidoId, repartidorId, ahora, mensajes, include, confirmarAntesDe = null }) {
   const automatico = confirmarAntesDe !== null;
   const [repartidor] = await tx.$queryRaw`
-    SELECT "disponibleHasta", "aceptaAutomatico", "perfilPendiente", estado::text AS estado FROM repartidores WHERE id = ${repartidorId} FOR UPDATE`;
+    SELECT "disponibleHasta", "aceptaAutomatico", "perfilPendiente", estado::text AS estado, "tipoVehiculo"::text AS "tipoVehiculo", "licenciaVence", "seguroVence", "selfieRechazada" FROM repartidores WHERE id = ${repartidorId} FOR UPDATE`;
   if (!estaDisponible(repartidor, ahora)) return rechazo(403, ERROR_NO_DISPONIBLE);
   if (automatico && (!repartidor.aceptaAutomatico || repartidor.perfilPendiente || repartidor.estado !== "ACTIVO")) return rechazo(409, "No acepta en automático");
+
+  const sinPermiso = motivoSinPermiso(repartidor, ahora);
+  if (sinPermiso) return rechazo(409, sinPermiso);
 
   const { activos, capitalCentavos } = await leerCapital(tx, repartidorId);
   if (activos >= (automatico ? 1 : MAX_PEDIDOS_ACTIVOS)) return rechazo(409, `Ya tienes ${activos} pedidos activos`);
@@ -41,6 +46,7 @@ async function tomarPedido(tx, { pedidoId, repartidorId, ahora, mensajes, includ
   const anterior = await tx.pedido.findUnique({ where: { id: pedidoId } });
   if (!anterior) return rechazo(404, "Pedido no encontrado");
   if (anterior.estado === "PENDIENTE") {
+    if (esPropio(anterior, await leerTelefonos(tx, repartidorId))) return rechazo(409, "No puedes llevar un pedido tuyo");
     if (capitalRequerido(anterior) > capitalCentavos) {
       return rechazo(409, `No te alcanza tu capital: te quedan $${aPesos(capitalCentavos)} y los productos cuestan $${aPesos(capitalRequerido(anterior))}`);
     }
@@ -52,7 +58,7 @@ async function tomarPedido(tx, { pedidoId, repartidorId, ahora, mensajes, includ
 
   const { count } = await tx.pedido.updateMany({
     where: { id: pedidoId, ...POR_TOMAR },
-    data: { estado: "ASIGNADO", repartidorId, codigoRecogida: generarCodigoRecogida(), confirmarAntesDe },
+    data: { estado: "ASIGNADO", repartidorId, codigoRecogida: generarCodigoRecogida(), confirmarAntesDe, asignadoEn: ahora, atoradoEn: null },
   });
   if (count === 0) return rechazo(409, "El pedido ya no está disponible");
   await tx.repartidor.update({ where: { id: repartidorId }, data: { ultimaAsignacionEn: ahora } });

@@ -8,7 +8,7 @@ import PuntoMapa from '../componentes/PuntoMapa.jsx'
 import Vacio from '../componentes/Vacio.jsx'
 import { formatoHora, formatoPesos, textoEstado } from '../formato.js'
 import { enlaceRuta } from '../repartidor/navegacion.js'
-import { accionesPermitidas, CAUSA_IMPAGO, gananciaPedido, notaCancelar, notaCobroMenor, notaGanancia, notaPago, pagoAlRestaurante, puedeEsperar, puedeMarcarImpago } from '../repartidor/reglas.js'
+import { accionesPermitidas, CAUSA_IMPAGO, CAUSA_MENOR, gananciaPedido, notaCancelar, notaCobroMenor, notaGanancia, notaPago, pagoAlRestaurante, puedeEsperar, puedeMarcarImpago, puedeMarcarMenor } from '../repartidor/reglas.js'
 import { irA } from '../rutas.js'
 import Chat from './Chat.jsx'
 import EsperaCliente from './EsperaCliente.jsx'
@@ -85,6 +85,7 @@ export default function Detalle({ pedidoId, vista, acciones, vehiculo = null }) 
         )}
         <div>
           <h3>Entregar</h3>
+          {pedido.requiereEdad && <p><strong>Lleva alcohol: pide una identificación. Solo se entrega a mayores de 18 años.</strong></p>}
           {pedido.programadoPara && <p><strong>El cliente lo espera a las {formatoHora(pedido.programadoPara)}</strong></p>}
           {pedido.receptor && (
             <>
@@ -124,6 +125,17 @@ export default function Detalle({ pedidoId, vista, acciones, vehiculo = null }) 
           pedido={pedido}
           avisar={() => acciones.avisarEspera(pedidoId)}
           cancelar={(motivo, causa) => terminar('CANCELADO', { motivo, causa })}
+        />
+      )}
+      {puedeMarcarMenor(pedido) && (
+        <FormularioMotivo
+          textoAbrir="Es menor de edad o no trae identificación"
+          pregunta="¿Qué pasó?"
+          nota={pedido.metodoPago === 'TARJETA'
+            ? 'No entregues el pedido. Regresa los productos al negocio si se puede. Pedimo revisará el pedido para pagarte tu envío.'
+            : `No entregues el pedido. ${pedido.pagadoAnticipado ? 'Regresa los productos al negocio.' : 'Regresa los productos al negocio para que te devuelva tu dinero.'}`}
+          textoConfirmar="Cancelar por la edad"
+          alConfirmar={(motivo) => terminar('CANCELADO', { motivo, causa: CAUSA_MENOR })}
         />
       )}
       {puedeMarcarImpago(pedido) && (
@@ -168,7 +180,7 @@ export default function Detalle({ pedidoId, vista, acciones, vehiculo = null }) 
       )}
       {permitidas.entregar && (
         <BarraAccion>
-          <FormularioClave alEntregar={(claveEntrega) => terminar('ENTREGADO', { claveEntrega })} />
+          <FormularioClave requiereEdad={pedido.requiereEdad === true} alEntregar={(claveEntrega, edadConfirmada) => terminar('ENTREGADO', { claveEntrega, edadConfirmada })} />
         </BarraAccion>
       )}
     </>

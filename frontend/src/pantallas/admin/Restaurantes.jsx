@@ -5,6 +5,7 @@ import Vacio from '../../componentes/Vacio.jsx'
 import { useConsulta } from '../../restaurante/useConsulta.js'
 import { irA } from '../../rutas.js'
 import ConConsulta from './ConConsulta.jsx'
+import Eliminaciones from './Eliminaciones.jsx'
 import FormularioDatos from './FormularioDatos.jsx'
 
 export default function Restaurantes({ api }) {
@@ -31,6 +32,7 @@ export default function Restaurantes({ api }) {
       ) : (
         <button type="button" className="boton" onClick={() => setAlta(true)}>Nuevo negocio</button>
       )}
+      <Eliminaciones api={api} recurso="restaurantes" />
       <ConConsulta consulta={consulta}>
         {(restaurantes) => (
           <>

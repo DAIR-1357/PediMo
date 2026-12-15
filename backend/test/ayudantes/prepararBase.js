@@ -5,6 +5,14 @@ const { execFileSync } = require("node:child_process");
 const path = require("node:path");
 const { urlBasePrueba } = require("./entornoPrueba");
 
+/** Proceso aparte: el cliente de Prisma se acaba de generar. crearClientePrueba y verificarBase no salen de pedimo_test. */
+const RESTAURAR = `
+  const { crearClientePrueba, verificarBase } = require("./test/ayudantes/baseDatos");
+  const { restaurarReglas } = require("./test/ayudantes/reglas");
+  const prisma = crearClientePrueba();
+  verificarBase(prisma).then(() => restaurarReglas(prisma)).finally(() => prisma.$disconnect());
+`;
+
 try {
   const url = urlBasePrueba();
   const opciones = {
@@ -17,6 +25,7 @@ try {
   execFileSync("npx", ["prisma", "migrate", "deploy"], opciones);
   // migrate deploy no regenera el cliente; sin esto las pruebas no ven los campos nuevos.
   execFileSync("npx", ["prisma", "generate"], opciones);
+  execFileSync(process.execPath, ["-e", RESTAURAR], { ...opciones, shell: false });
 } catch (error) {
   console.error(`No se preparó la base de pruebas: ${error.name === "ErrorEntornoPrueba" ? error.message : "falló prisma migrate deploy"}`);
   process.exit(1);

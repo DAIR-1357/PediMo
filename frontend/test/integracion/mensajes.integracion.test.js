@@ -7,7 +7,7 @@ import path from 'node:path'
 import process from 'node:process'
 import test from 'node:test'
 import { diaLocal } from '../../src/cierre.js'
-import { conServidores, CONTRASENA_ADMIN, crearAdministrador, darPin, entrarConPin, entrarEn, TELEFONO_ADMIN, URL_VITE } from './arnes.js'
+import { conServidores, CONTRASENA_ADMIN, crearAdministrador, darPin, entrarConPin, entrarEn, CORREO_ADMIN, URL_VITE } from './arnes.js'
 import { abrirNavegador } from './navegador.js'
 
 const { sembrar } = createRequire(import.meta.url)('../../../backend/prisma/seed.js')
@@ -109,7 +109,7 @@ test('mensaje al cliente en el navegador', (t) =>
         await nav.evaluar('() => localStorage.clear()')
         await ir('#/')
         await nav.comando('Page.reload')
-        await entrarEn(nav, TELEFONO_ADMIN, CONTRASENA_ADMIN)
+        await entrarEn(nav, CORREO_ADMIN, CONTRASENA_ADMIN)
         await nav.esperarTexto(/Mensaje al cliente: Enviado/)
         await sinSecretos()
         await nav.clic('Ver clave para dictarla')

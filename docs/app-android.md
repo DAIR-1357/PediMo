@@ -60,6 +60,12 @@ Cada aviso dice qué pantalla abre y a cuál reemplaza (`backend/src/avisos/dest
 - Xiaomi, Huawei, Oppo y otras marcas pueden retrasarlos para ahorrar batería: hay que quitar esa restricción para Pedimo en los ajustes.
 - En un emulador que abre desde una instantánea vieja no llegan hasta activar y quitar el modo avión.
 
+## Entrar con Google
+
+Usa el selector de cuentas de Android, con el complemento `@capgo/capacitor-social-login`. En `capacitor.config.json` solo está encendido Google. Necesita un ID de cliente de tipo Android por cada firma: ver docs/acceso.md. Sin él, el correo y la contraseña siguen funcionando.
+
+En un emulador hace falta una imagen con Google Play y una cuenta de Google iniciada.
+
 ## Encender el límite de la web
 
 En este orden; al revés, nadie podría tomar pedidos:

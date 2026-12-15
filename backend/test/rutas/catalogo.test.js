@@ -1,7 +1,8 @@
 const { describe, test, before, after, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const { crearApp } = require("../../src/app");
-const { sembrar } = require("../../prisma/seed");
+const { LIMITES_IP } = require("../../src/limiteIp");
+const { sembrar } = require("../ayudantes/reglas");
 const { crearClientePrueba, verificarBase, limpiarTablas, autorizar } = require("../ayudantes/baseDatos");
 
 // Lo mínimo que src/fotos.js acepta como JPEG: empieza con FFD8FF y termina con FFD9.
@@ -115,7 +116,7 @@ describe("catálogo de la app del cliente en pedimo_test", () => {
       [["Tacos", ["Taco"]], ["Bebidas", ["Agua"]], ["Menú", ["Pan"]]]
     );
     const taco = datos.negocio.secciones[0].productos[0];
-    assert.deepEqual(taco, { id: taco.id, nombre: "Taco", descripcion: "De pastor", precioCentavos: 1550, precioListaCentavos: null, descuentoPorcentaje: null, imagen: null, grupos: [] });
+    assert.deepEqual(taco, { id: taco.id, nombre: "Taco", descripcion: "De pastor", precioCentavos: 1550, precioListaCentavos: null, descuentoPorcentaje: null, imagen: null, esAlcohol: false, quedan: null, fueraDeHorario: null, grupos: [] });
 
     assert.equal((await pedir(`/catalogo/negocios/${r.id + 1000}`)).status, 404);
     await prisma.restaurante.update({ where: { id: r.id }, data: { recibePedidosApp: false } });
@@ -156,6 +157,27 @@ describe("catálogo de la app del cliente en pedimo_test", () => {
     assert.deepEqual((await pedir("/catalogo/negocios?q=cafe")).datos.negocios.map((n) => n.nombre), ["Café Olé"]);
   });
 
+  test("la búsqueda tiene un máximo por minuto y por conexión; ver la lista no", async () => {
+    const otro = crearApp(prisma, { ahora: () => ahora, limitesIp: { busqueda: { ...LIMITES_IP.busqueda, maximo: 2 } } }).listen(0);
+    try {
+      await new Promise((r) => otro.once("listening", r));
+      const ver = async (ruta) => (await fetch(`http://127.0.0.1:${otro.address().port}/api/catalogo${ruta}`)).status;
+      assert.deepEqual([await ver("/buscar?q=taco"), await ver("/negocios?q=taco"), await ver("/buscar?q=taco"), await ver("/negocios?q=taco")], [200, 200, 429, 429]);
+      assert.deepEqual([await ver("/negocios"), await ver("/buscar?q=")], [200, 200]);
+      ahora = new Date(ahora.getTime() + 60_000);
+      assert.equal(await ver("/buscar?q=taco"), 200);
+    } finally {
+      await new Promise((r) => otro.close(r));
+    }
+  });
+
+  test("las respuestas no dicen con qué está hecho el servidor ni dejan adivinar el tipo de archivo", async () => {
+    for (const ruta of ["/app", "/catalogo/negocios", "/no-existe"]) {
+      const { headers } = await fetch(base + ruta);
+      assert.deepEqual([headers.get("x-powered-by"), headers.get("x-content-type-options")], [null, "nosniff"], ruta);
+    }
+  });
+
   test("el negocio configura su tienda, sube portada y foto de producto, y el catálogo las sirve", async () => {
     const r = await crearNegocio("Fonda", { recibePedidosApp: false, abierto: false });
     const producto = await prisma.productoMenu.create({ data: { restauranteId: r.id, nombre: "Pozole", precio: "90.00" } });
@@ -163,7 +185,7 @@ describe("catálogo de la app del cliente en pedimo_test", () => {
     const tienda = await pedir("/restaurante/tienda", {
       restauranteId: r.id,
       metodo: "PATCH",
-      cuerpo: { abierto: true, recibePedidosApp: true, horario: { 1: [["08:00", "20:00"]] }, tiempoPreparacionMin: 30 },
+      cuerpo: { abierto: true, recibePedidosApp: true, aceptaReglasMenu: true, horario: { 1: [["08:00", "20:00"]] }, tiempoPreparacionMin: 30 },
     });
     assert.equal(tienda.status, 200, tienda.texto);
     assert.equal(tienda.datos.tienda.abiertoAhora, true);

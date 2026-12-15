@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const { crearApp } = require("../../src/app");
 const { crearClientePrueba, verificarBase, limpiarTablas, autorizar } = require("../ayudantes/baseDatos");
 
-const TELEFONO = "7471112233";
+const CORREO = "ana@correo.com";
 const CLAVE = "mi clave de cliente";
 const UBICACION = { latitud: 17.666, longitud: -99.38 };
 
@@ -19,7 +19,7 @@ describe("cuenta del cliente en pedimo_test", () => {
   before(async () => {
     prisma = crearClientePrueba();
     await verificarBase(prisma);
-    servidor = crearApp(prisma, { ahora: () => reloj, enviarCodigo: async (envio) => enviados.push(envio) }).listen(0);
+    servidor = crearApp(prisma, { ahora: () => reloj, enviarCorreo: async (envio) => enviados.push(envio) }).listen(0);
     await new Promise((r) => servidor.once("listening", r));
     base = `http://127.0.0.1:${servidor.address().port}/api`;
   });
@@ -46,10 +46,10 @@ describe("cuenta del cliente en pedimo_test", () => {
     return { status: r.status, datos: await r.json() };
   }
 
-  async function registrar({ telefono = TELEFONO, nombre = "Ana López", contrasena = CLAVE } = {}) {
-    await llamar("/registro/codigo", { telefono });
+  async function registrar({ correo = CORREO, nombre = "Ana López", contrasena = CLAVE } = {}) {
+    await llamar("/registro/codigo", { correo });
     const codigo = enviados.at(-1).codigo;
-    const verificado = await llamar("/registro/verificar", { telefono, codigo, para: "cliente" });
+    const verificado = await llamar("/registro/verificar", { correo, codigo, para: "cliente" });
     assert.equal(verificado.status, 200);
     return { verificado, cuenta: await llamar("/registro/cliente", { registro: verificado.datos.registro, contrasena, nombre }) };
   }
@@ -60,27 +60,26 @@ describe("cuenta del cliente en pedimo_test", () => {
     assert.equal(cuenta.status, 201);
     assert.equal(cuenta.datos.rol, "CLIENTE");
     const perfil = await llamar("/cliente/cuenta/perfil", undefined, { token: cuenta.datos.token });
-    assert.deepEqual(perfil.datos.perfil, { id: cuenta.datos.id, nombre: "Ana López", telefono: TELEFONO, bloqueadoPorImpago: false, saldoCentavos: 0 });
+    assert.deepEqual(perfil.datos.perfil, { id: cuenta.datos.id, nombre: "Ana López", telefono: null, bloqueadoPorImpago: false, bloqueado: false, saldoCentavos: 0, correo: CORREO, conContrasena: true, conGoogle: false });
 
-    const sesion = await llamar("/sesion", { telefono: TELEFONO, secreto: CLAVE, como: "cliente" });
+    const sesion = await llamar("/sesion", { correo: CORREO, secreto: CLAVE, como: "cliente" });
     assert.deepEqual([sesion.status, sesion.datos.rol, sesion.datos.id], [200, "CLIENTE", cuenta.datos.id]);
-    // Sin como, busca solo cuentas de repartidor, negocio o administrador: la app vieja no cambia.
-    assert.equal((await llamar("/sesion", { telefono: TELEFONO, secreto: CLAVE })).status, 401);
-    assert.equal((await llamar("/sesion", { telefono: TELEFONO, secreto: CLAVE, como: "otro" })).status, 400);
+    // Sin como, busca solo cuentas de repartidor, negocio o administrador.
+    assert.equal((await llamar("/sesion", { correo: CORREO, secreto: CLAVE })).status, 401);
+    assert.equal((await llamar("/sesion", { correo: CORREO, secreto: CLAVE, como: "otro" })).status, 400);
   });
 
-  test("el dueño de un negocio también puede ser cliente con su mismo teléfono", async () => {
+  test("el dueño de un negocio también puede ser cliente con su mismo correo", async () => {
     const negocio = await prisma.restaurante.create({ data: { nombre: "Fonda", direccion: "Centro", contacto: "Yo" } });
-    await prisma.credencial.create({ data: { rol: "RESTAURANTE", restauranteId: negocio.id, telefonoAcceso: TELEFONO, secretoHash: "x" } });
-    // El registro de solicitante lo rechaza, el de cliente no.
-    await llamar("/registro/codigo", { telefono: TELEFONO });
-    assert.equal((await llamar("/registro/verificar", { telefono: TELEFONO, codigo: enviados.at(-1).codigo })).status, 409);
-    const { cuenta } = await registrar();
+    await prisma.credencial.create({ data: { rol: "RESTAURANTE", restauranteId: negocio.id, correo: CORREO, secretoHash: "x" } });
+    const { cuenta, verificado } = await registrar();
     assert.equal(cuenta.status, 201);
-    assert.equal(await prisma.credencial.count({ where: { OR: [{ telefonoAcceso: TELEFONO }, { telefonoCliente: TELEFONO }] } }), 2);
+    assert.equal(verificado.datos.recuperada, false);
+    assert.equal(await prisma.credencial.count({ where: { correo: CORREO } }), 2);
+    assert.equal((await prisma.credencial.findUnique({ where: { restauranteId: negocio.id } })).secretoHash, "x");
   });
 
-  test("volver a registrarse con el mismo teléfono cambia la contraseña y conserva la cuenta", async () => {
+  test("volver a registrarse con el mismo correo cambia la contraseña y conserva la cuenta", async () => {
     const primera = await registrar();
     reloj = new Date(reloj.getTime() + 2 * 60_000); // espera entre códigos
     const { verificado, cuenta } = await registrar({ contrasena: "otra clave nueva", nombre: "Ignorado" });
@@ -93,8 +92,8 @@ describe("cuenta del cliente en pedimo_test", () => {
   });
 
   test("sin nombre no crea la cuenta y el código sigue sirviendo", async () => {
-    await llamar("/registro/codigo", { telefono: TELEFONO });
-    const v = await llamar("/registro/verificar", { telefono: TELEFONO, codigo: enviados.at(-1).codigo, para: "cliente" });
+    await llamar("/registro/codigo", { correo: CORREO });
+    const v = await llamar("/registro/verificar", { correo: CORREO, codigo: enviados.at(-1).codigo, para: "cliente" });
     assert.equal((await llamar("/registro/cliente", { registro: v.datos.registro, contrasena: CLAVE })).status, 400);
     assert.equal((await llamar("/registro/cliente", { registro: v.datos.registro, contrasena: CLAVE, nombre: "Ana" })).status, 201);
     assert.equal((await llamar("/registro/cliente", { registro: "inventado", contrasena: CLAVE, nombre: "Ana" })).status, 410);

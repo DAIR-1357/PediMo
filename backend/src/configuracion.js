@@ -61,7 +61,10 @@ async function cargarParametros(prisma, fecha = new Date()) {
     cargoCancelacionPorcentaje: parametros.cargoCancelacionPorcentaje,
     compensacionPorcentaje: parametros.compensacionPorcentaje,
     minutosEsperaCliente: parametros.minutosEsperaCliente,
+    minutosSinRecoger: parametros.minutosSinRecoger,
+    minutosSinEntregar: parametros.minutosSinEntregar,
     topeDeudaRepartidor: parametros.topeDeudaRepartidor,
+    ventaAlcohol: parametros.ventaAlcohol,
   };
 }
 

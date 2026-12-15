@@ -8,12 +8,11 @@ const CALLE = 'M60 250 C60 205 92 206 118 190 S126 122 160 110 S214 96 224 62'
 export const PASOS = [
   `<h4>¿Qué se te antoja?</h4><div class="busca">Buscar negocios o productos</div>
    <div class="fichas"><span class="on">Todo</span><span>Comida</span><span>Farmacia</span><span>Tienda</span></div>
-   <div class="tj"><img class="foto" src="/fotos/tacos-480.webp" alt="" loading="lazy"><div class="fl"><b>Tacos La Esquina</b><span class="ok">Abierto</span></div><small>25–35 min · Envío desde $20</small></div>
-   <div class="tj"><img class="foto" src="/fotos/pan-480.webp" alt="" loading="lazy"><div class="fl"><b>Pan de Casa</b><span class="ok">Abierto</span></div><small>20–30 min · Envío desde $20</small></div>`,
+   <div class="tj"><img class="foto" src="/fotos/tacos-480.webp" alt="" loading="lazy"><div class="fl"><b>Tacos La Esquina</b><span class="ok">Abierto</span></div><small>A 5 minutos de ti · 25–35 min</small></div>
+   <div class="tj"><img class="foto" src="/fotos/pan-480.webp" alt="" loading="lazy"><div class="fl"><b>Pan de Casa</b><span class="ok">Abierto</span></div><small>A la vuelta de tu casa · 20–30 min</small></div>`,
   `<h4>Tu pedido</h4><p>Tacos La Esquina</p>
    <div class="tj">${etapas(2)}<small>Listo como a las 8:20</small></div>
-   <div class="tj"><div class="fl"><span>1 Orden de tacos</span><b>$65</b></div><div class="fl"><span>1 Agua de jamaica</span><b>$20</b></div><div class="fl"><span>Envío</span><b>$25</b></div><div class="fl"><span>Cuota de servicio</span><b>$5</b></div></div>
-   <div class="tj"><div class="fl"><span>Pagas en efectivo</span><span class="total">$115</span></div></div>`,
+   <div class="tj"><img class="foto" src="/fotos/tacos-480.webp" alt="" loading="lazy"><b>1 Orden de tacos</b><b>1 Agua de jamaica</b></div>`,
   `<svg class="mapa" viewBox="0 0 280 400" preserveAspectRatio="xMidYMid slice"><rect width="280" height="400" fill="#dfeaf7"/>
    <path d="M-10 300 C80 280 90 330 290 290 V420 H-10z" fill="#cfe3d2"/>
    <g stroke="#fff" stroke-linecap="round" fill="none"><path d="M60-10V410M160-10V410M-10 250H290M-10 110H290M224-10V410" stroke-width="13"/><path d="M-10 180H290M110-10V410M-10 330H290M-10 50H290" stroke-width="7"/></g>
@@ -24,11 +23,11 @@ export const PASOS = [
   `<h4>Tu clave de entrega</h4><p>Dísela al repartidor cuando tengas tu pedido en la mano.</p>
    <div class="tj centro"><div class="num"><b>4</b><b>8</b><b>2</b><b>7</b></div></div>
    <div class="tj">${etapas(3)}</div>
-   <div class="tj"><div class="fl"><span>Pagas en efectivo</span><span class="total">$115</span></div></div>`,
+   <div class="tj"><div class="fl"><b>Tacos La Esquina</b><span class="ok">Ya llegó</span></div></div>`,
 ]
 
 export const PANTALLAS = {
-  opciones: `<img class="foto alta" src="/fotos/hamburguesa-480.webp" alt="" loading="lazy"><h4>Hamburguesa con papas</h4><p>Elige tamaño</p><div class="tj ops"><div class="on">Sencilla</div><div>Doble<b>+$25</b></div></div><p>Extras</p><div class="tj ops"><div class="on">Queso<b>+$10</b></div><div>Tocino<b>+$15</b></div></div><div class="bt">Agregar · $95</div>`,
+  opciones: `<img class="foto alta" src="/fotos/hamburguesa-480.webp" alt="" loading="lazy"><h4>Hamburguesa con papas</h4><p>Elige tamaño</p><div class="tj ops"><div class="on">Sencilla</div><div>Doble</div></div><p>Extras</p><div class="tj ops"><div class="on">Queso</div><div>Tocino</div></div><div class="bt">Agregar al pedido</div>`,
   programar: `<h4>¿Cuándo lo quieres?</h4><div class="tj ops"><div>Lo antes posible</div><div class="on">Programar para hoy</div></div><p>Elige la hora</p><div class="fichas"><span>2:00 p.m.</span><span>2:30 p.m.</span><span class="on">3:00 p.m.</span><span>3:30 p.m.</span><span>4:00 p.m.</span><span>4:30 p.m.</span></div><div class="tj"><b>Hoy a las 3:00 p.m.</b><small>El negocio lo prepara a tiempo y buscamos repartidor un poco antes.</small></div><div class="bt">Continuar</div>`,
   chat: `<h4>Tu repartidor</h4><p>Lleva tu pedido</p><div class="glb">Hola, ya recogí tu pedido.</div><div class="glb yo">¡Gracias! Es la casa azul, frente a la cancha.</div><div class="glb">Ya la ubiqué. Llego en 5 minutos.</div><div class="glb yo">Aquí te espero en la puerta.</div><div class="busca">Escribe un mensaje</div>`,
   calificar: `<h4>¿Cómo estuvo?</h4><p>Tu pedido ya se entregó</p><div class="tj centro"><b>Tacos La Esquina</b>${estrellas(5)}</div><div class="tj centro"><b>Tu repartidor</b>${estrellas(4)}</div><div class="busca">Todo llegó caliente y completo.</div><div class="bt">Enviar calificación</div>`,
@@ -41,13 +40,13 @@ const fotoTacos = '<img class="foto alta" src="/fotos/tacos-480.webp" alt="" loa
 /** Los tres momentos de cada sección, en el mismo orden que sus pasos en index.html. */
 export const MUESTRAS = {
   negocio: [
-    `<h4>Pedido nuevo</h4><p>Responde en menos de 10 minutos</p><div class="tj"><div class="fl"><span>2 Orden de tacos</span><b>$130</b></div><div class="fl"><span>1 Agua de jamaica</span><b>$20</b></div><small>Nota: sin cebolla, por favor</small><div class="fl"><b>Productos</b><span class="total">$150</span></div></div><p>Estará listo en</p><div class="fichas"><span>15 min</span><span class="on">20 min</span><span>30 min</span></div><div class="bt">Aceptar pedido</div><div class="bt sec">No puedo atenderlo</div>`,
+    `<h4>Pedido nuevo</h4><p>Responde en menos de 10 minutos</p><div class="tj"><b>2 Orden de tacos</b><b>1 Agua de jamaica</b><small>Nota: sin cebolla, por favor</small></div><p>Estará listo en</p><div class="fichas"><span>15 min</span><span class="on">20 min</span><span>30 min</span></div><div class="bt">Aceptar pedido</div><div class="bt sec">No puedo atenderlo</div>`,
     `<h4>En preparación</h4><p>Listo como a las 8:20</p>${fotoTacos}${productos}<div class="bt">Ya está listo</div>`,
-    `<h4>Ya vienen por él</h4><p>El repartidor está por llegar a tu negocio.</p><div class="tj centro">${palomita}<b>Pedido listo</b><small>2 Orden de tacos<br>1 Agua de jamaica</small></div><div class="tj"><div class="fl"><span>El repartidor te paga</span><span class="total">$150</span></div></div>`,
+    `<h4>Ya vienen por él</h4><p>El repartidor está por llegar a tu negocio.</p><div class="tj centro">${palomita}<b>Pedido listo</b><small>2 Orden de tacos<br>1 Agua de jamaica</small></div><div class="tj"><div class="fl"><span>Llega en</span><span class="total">2 min</span></div></div>`,
   ],
   repartidor: [
-    `<h4>Disponibles</h4><div class="tj"><div class="fl"><b>Tacos La Esquina</b><span class="ok">Prioritario</span></div><small>Entrega a 2 km</small><div class="fl"><span>Ganas</span><span class="total">$47</span></div><div class="bt">Tomar pedido</div></div><div class="tj"><div class="fl"><b>Farmacia del Centro</b></div><small>Entrega a 1 km</small><div class="fl"><span>Ganas</span><span class="total">$18</span></div><div class="bt sec">Tomar pedido</div></div>`,
-    `<h4>Recoge el pedido</h4><p>Tacos La Esquina</p>${fotoTacos}${productos}<div class="tj"><div class="fl"><span>Pagas al negocio</span><span class="total">$150</span></div></div><div class="bt">Ya lo recogí</div>`,
-    `<h4>¡Entregado!</h4><p>Buen trabajo. Ya puedes tomar otro.</p><div class="tj centro">${palomita}<b>Ganaste</b><span class="total">$47</span><small>Con todo y propina</small></div><div class="bt">Ver más pedidos</div>`,
+    `<h4>Disponibles</h4><div class="tj"><div class="fl"><b>Tacos La Esquina</b><span class="ok">Prioritario</span></div><div class="fl"><span>Entrega a</span><span class="total">2 km</span></div><div class="bt">Tomar pedido</div></div><div class="tj"><div class="fl"><b>Farmacia del Centro</b></div><div class="fl"><span>Entrega a</span><span class="total">1 km</span></div><div class="bt sec">Tomar pedido</div></div>`,
+    `<h4>Recoge el pedido</h4><p>Tacos La Esquina</p>${fotoTacos}${productos}<div class="bt">Ya lo recogí</div>`,
+    `<h4>¡Entregado!</h4><p>Buen trabajo. Ya puedes tomar otro.</p><div class="tj centro">${palomita}<b>Clave correcta</b><small>Pedido entregado a las 8:42</small></div><div class="bt">Ver más pedidos</div>`,
   ],
 }

@@ -4,13 +4,14 @@ const { test, describe, before, beforeEach, after } = require("node:test");
 const assert = require("node:assert/strict");
 const { hashSecreto, verificarSecreto } = require("../src/secretos");
 const { resumirToken, crearSesion, buscarCredencial, cerrarSesion } = require("../src/sesiones");
+const { asignarCorreo } = require("../scripts/asignarCorreo");
 const { guardarAdministrador } = require("../scripts/crearAdministrador");
 const { crearClientePrueba, limpiarTablas, crearPedidoEjemplo } = require("./ayudantes/baseDatos");
 
 const AHORA = new Date("2026-12-06T18:00:00.000Z");
 const HORA_MS = 60 * 60 * 1000;
 const CONTRASENA = "una contraseña de prueba";
-const ADMIN = { telefono: "7470000009", contrasena: CONTRASENA };
+const ADMIN = { correo: "admin@pedimo.mx", contrasena: CONTRASENA };
 
 describe("credenciales y sesiones", () => {
   let prisma;
@@ -82,6 +83,23 @@ describe("credenciales y sesiones", () => {
     await assert.rejects(crearCredencial({ rol: "REPARTIDOR", repartidorId: repartidor.id }), { code: "P2002" });
   });
 
+  test("la base rechaza un ámbito que no es el del rol, un correo con mayúsculas y al administrador con Google", async () => {
+    const cliente = await prisma.cliente.create({ data: { nombre: "Ana" } });
+    await assert.rejects(crearCredencial({ rol: "CLIENTE", clienteId: cliente.id }), /credenciales_ambito_segun_rol/);
+    await assert.rejects(crearCredencial({ rol: "SOLICITANTE", ambito: "CLIENTE" }), /credenciales_ambito_segun_rol/);
+    await assert.rejects(crearCredencial({ rol: "SOLICITANTE", correo: "Ana@correo.com" }), /credenciales_correo_minusculas/);
+    await assert.rejects(crearCredencial({ rol: "ADMINISTRADOR", googleSub: "1" }), /credenciales_administrador_sin_google/);
+    await crearCredencial({ rol: "CLIENTE", ambito: "CLIENTE", clienteId: cliente.id }); // sin teléfono
+  });
+
+  test("asignar-correo: una cuenta que entraba con teléfono recibe su correo y conserva su contraseña", async () => {
+    const { id, secretoHash } = await crearCredencial({ rol: "REPARTIDOR", repartidorId: repartidor.id, telefonoAcceso: "7470000001" });
+    await assert.rejects(asignarCorreo(prisma, "7470000002", "ana@correo.com"), /No hay ninguna cuenta/);
+    assert.deepEqual(await asignarCorreo(prisma, "747 000 0001", "Ana@correo.com"), ["REPARTIDOR"]);
+    const cambiada = await prisma.credencial.findUnique({ where: { id } });
+    assert.deepEqual([cambiada.correo, cambiada.secretoHash], ["ana@correo.com", secretoHash]);
+  });
+
   test("administrador: uno solo aunque se cree dos veces a la vez; cambiar la contraseña cierra sus sesiones", async () => {
     await assert.rejects(guardarAdministrador(prisma, ADMIN, { cambiar: true }), /Todavía no hay administrador/);
     const intentos = await Promise.allSettled([guardarAdministrador(prisma, ADMIN), guardarAdministrador(prisma, ADMIN)]);
@@ -91,16 +109,16 @@ describe("credenciales y sesiones", () => {
 
     const { token } = await crearSesion(prisma, credencial, AHORA);
     const nueva = "otra contraseña distinta";
-    await crearCredencial({ rol: "REPARTIDOR", repartidorId: repartidor.id, telefonoAcceso: "7470000001" });
+    await crearCredencial({ rol: "REPARTIDOR", repartidorId: repartidor.id, correo: "ana@correo.com" });
     await assert.rejects(
-      guardarAdministrador(prisma, { telefono: "7470000001", contrasena: nueva }, { cambiar: true }),
-      /Con ese teléfono ya entra el repartidor número/
+      guardarAdministrador(prisma, { correo: "ana@correo.com", contrasena: nueva }, { cambiar: true }),
+      /Con ese correo ya entra otra cuenta/
     );
-    await assert.rejects(guardarAdministrador(prisma, { telefono: "123", contrasena: nueva }, { cambiar: true }), /10 dígitos/);
-    assert.equal(await guardarAdministrador(prisma, { telefono: "+52 747 000 0008", contrasena: nueva }, { cambiar: true }), "cambiado");
+    await assert.rejects(guardarAdministrador(prisma, { correo: "123", contrasena: nueva }, { cambiar: true }), /no es válido/);
+    assert.equal(await guardarAdministrador(prisma, { correo: " Nuevo@Pedimo.mx ", contrasena: nueva }, { cambiar: true }), "cambiado");
     assert.equal(await buscarCredencial(prisma, token, AHORA), null);
     const cambiada = await prisma.credencial.findFirstOrThrow({ where: { rol: "ADMINISTRADOR" } });
-    assert.equal(cambiada.telefonoAcceso, "7470000008");
+    assert.equal(cambiada.correo, "nuevo@pedimo.mx");
     assert.equal(await verificarSecreto(nueva, cambiada.secretoHash), true);
     assert.equal(await verificarSecreto(CONTRASENA, cambiada.secretoHash), false);
 

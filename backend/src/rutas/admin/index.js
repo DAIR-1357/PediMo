@@ -19,27 +19,32 @@ const { registrarParametros } = require("./parametros");
 const { registrarCupones } = require("./cupones");
 const { registrarCortes } = require("./cortes");
 const { registrarReclamos } = require("./reclamos");
+const { registrarCierresAdmin } = require("../../cierreCuentas");
+const { registrarRevisionesAdmin } = require("../../revisiones");
 const { registrarSeguroAdmin } = require("../../seguro");
 const { registrarCuentas } = require("./cuentas");
 const { registrarDepositosAdmin } = require("./depositos");
 const { registrarReportes } = require("./reportes");
 const { registrarSoporteAdmin } = require("./soporte");
+const { registrarContactoAdmin } = require("./contacto");
 const { registrarCalificacionesAdmin } = require("./calificaciones");
 
-function crearRutasAdmin(prisma, { ahora, tiempoReal, pagos = null, enviarAviso = null, avisarCuenta }) {
+function crearRutasAdmin(prisma, { ahora, reparto, tiempoReal, pagos = null, enviarAviso = null, avisarCuenta }) {
   const router = express.Router();
   router.use(identificarAdministrador(prisma, { ahora }));
 
   router.get("/eventos", (req, res) => tiempoReal.conectar(res, ["admin"]));
 
-  registrarRestaurantes(router, prisma);
+  registrarRestaurantes(router, prisma, { ahora, enviarAviso, avisarCuenta });
   registrarRepartidores(router, prisma, { ahora });
   registrarActivaciones(router, prisma, { ahora });
   registrarSolicitudes(router, prisma, { ahora });
+  registrarRevisionesAdmin(router, prisma, { ahora, enviarAviso, avisarCuenta });
+  registrarCierresAdmin(router, prisma, { ahora });
   registrarFotos(router, prisma);
   registrarChatAdmin(router, prisma);
   registrarTarifas(router, prisma, { ahora });
-  registrarPedidos(router, prisma, { ahora, tiempoReal, pagos, enviarAviso, avisarCuenta });
+  registrarPedidos(router, prisma, { ahora, reparto, tiempoReal, pagos, enviarAviso, avisarCuenta });
   registrarClientes(router, prisma);
   registrarParametros(router, prisma, { ahora });
   registrarCupones(router, prisma, { ahora });
@@ -51,6 +56,7 @@ function crearRutasAdmin(prisma, { ahora, tiempoReal, pagos = null, enviarAviso 
   registrarSeguroAdmin(router, prisma, { ahora });
   registrarReportes(router, prisma);
   registrarSoporteAdmin(router, prisma, { ahora, enviarAviso, avisarCuenta, pagos });
+  registrarContactoAdmin(router, prisma, { ahora });
   registrarCalificacionesAdmin(router, prisma);
 
   // Errores de entrada con mensaje en español. El resto lo maneja la app (500 sin detalles).

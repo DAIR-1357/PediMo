@@ -7,7 +7,7 @@ const { ERROR_SOLO_APP } = require("../../src/middleware/exigirApp");
 const { hashSecreto } = require("../../src/secretos");
 const { crearClientePrueba, verificarBase, limpiarTablas, crearPedidoEjemplo, crearPedido } = require("../ayudantes/baseDatos");
 
-const TELEFONO = "7471000001";
+const CORREO = "ana@correo.com";
 const PIN = "048213";
 
 describe("solo la app toma pedidos", () => {
@@ -41,7 +41,7 @@ describe("solo la app toma pedidos", () => {
     await limpiarTablas(prisma);
     ({ repartidor, restaurante, pedido } = await crearPedidoEjemplo(prisma));
     await prisma.credencial.create({
-      data: { rol: "REPARTIDOR", repartidorId: repartidor.id, telefonoAcceso: TELEFONO, secretoHash: await hashSecreto(PIN) },
+      data: { rol: "REPARTIDOR", repartidorId: repartidor.id, correo: CORREO, secretoHash: await hashSecreto(PIN) },
     });
   });
 
@@ -54,7 +54,7 @@ describe("solo la app toma pedidos", () => {
     return { status: r.status, datos: await r.json() };
   }
   async function entrar(datos) {
-    const r = await llamar(soloApp, "POST", "/sesion", { cuerpo: { telefono: TELEFONO, secreto: PIN, ...datos } });
+    const r = await llamar(soloApp, "POST", "/sesion", { cuerpo: { correo: CORREO, secreto: PIN, ...datos } });
     assert.equal(r.status, 200);
     return r.datos.token;
   }
@@ -100,14 +100,14 @@ describe("solo la app toma pedidos", () => {
 
   test("400 con un origen desconocido, y no abre sesión", async () => {
     for (const origen of ["IOS", "app", null, 1]) {
-      const r = await llamar(soloApp, "POST", "/sesion", { cuerpo: { telefono: TELEFONO, secreto: PIN, origen } });
+      const r = await llamar(soloApp, "POST", "/sesion", { cuerpo: { correo: CORREO, secreto: PIN, origen } });
       assert.equal(r.status, 400);
     }
     assert.equal(await prisma.sesion.count(), 0);
   });
 
   test("GET /api/app dice si la web está limitada y la versión mínima, sin sesión", async () => {
-    assert.deepEqual((await llamar(soloApp, "GET", "/app")).datos, { ok: true, soloApp: true, versionMinima: 3, registroAbierto: false });
-    assert.deepEqual((await llamar(abierto, "GET", "/app")).datos, { ok: true, soloApp: false, versionMinima: 1, registroAbierto: false });
+    assert.deepEqual((await llamar(soloApp, "GET", "/app")).datos, { ok: true, soloApp: true, versionMinima: 3, registroAbierto: false, correoAbierto: false, googleClienteId: null });
+    assert.deepEqual((await llamar(abierto, "GET", "/app")).datos, { ok: true, soloApp: false, versionMinima: 1, registroAbierto: false, correoAbierto: false, googleClienteId: null });
   });
 });

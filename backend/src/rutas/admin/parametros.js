@@ -32,13 +32,17 @@ function revisarRetenciones(p) {
   }
 }
 
+const interruptor = (campo) => (v) => {
+  if (typeof v !== "boolean") throw new ErrorEntrada(`${campo} debe ser verdadero o falso`);
+  return { [campo]: v };
+};
+
 const LECTORES = {
   compensacionPorcentaje: entero("compensacionPorcentaje", 0, 100, "Lo que se le cubre al negocio debe ser de 0 a 100% de los productos"),
   ivaPorcentaje: porcentaje("ivaPorcentaje", "El IVA"),
-  cobrarIvaComision: (v) => {
-    if (typeof v !== "boolean") throw new ErrorEntrada("cobrarIvaComision debe ser verdadero o falso");
-    return { cobrarIvaComision: v };
-  },
+  cobrarIvaComision: interruptor("cobrarIvaComision"),
+  ventaAlcohol: interruptor("ventaAlcohol"),
+  diasSelfie: entero("diasSelfie", 0, 90, "Los días entre selfies deben ser de 0 a 90"),
   retencionIsrConRfc: porcentaje("retencionIsrConRfc", "La retención de ISR con RFC"),
   retencionIvaConRfc: porcentaje("retencionIvaConRfc", "La retención de IVA con RFC"),
   retencionIsrSinRfc: porcentaje("retencionIsrSinRfc", "La retención de ISR sin RFC"),
@@ -53,6 +57,8 @@ const LECTORES = {
   pedidosParaConfianza: entero("pedidosParaConfianza", 0, 20, "Los pedidos de un cliente nuevo deben ser de 0 a 20"),
   cargoCancelacionPorcentaje: entero("cargoCancelacionPorcentaje", 0, 100, "El cargo por cancelar debe ser de 0 a 100% de los productos"),
   minutosEsperaCliente: entero("minutosEsperaCliente", 5, 30, "Los minutos para esperar a un cliente deben ser de 5 a 30"),
+  minutosSinRecoger: entero("minutosSinRecoger", 10, 180, "Los minutos para recoger un pedido deben ser de 10 a 180"),
+  minutosSinEntregar: entero("minutosSinEntregar", 20, 240, "Los minutos para entregar un pedido deben ser de 20 a 240"),
   topeDeudaRepartidorCentavos: (v) => {
     if (!Number.isInteger(v) || v < 0 || v > MAX_TOPE_CENTAVOS) throw new ErrorEntrada("El límite de deuda del repartidor debe ser de $0 a $10,000");
     return { topeDeudaRepartidor: aPesos(v) };
@@ -80,6 +86,10 @@ const presentar = (p) => ({
   cargoPrioridadCentavos: aCentavos(p.cargoPrioridad),
   cargoCancelacionPorcentaje: p.cargoCancelacionPorcentaje,
   minutosEsperaCliente: p.minutosEsperaCliente,
+  minutosSinRecoger: p.minutosSinRecoger,
+  minutosSinEntregar: p.minutosSinEntregar,
+  diasSelfie: p.diasSelfie,
+  ventaAlcohol: p.ventaAlcohol,
   topeDeudaRepartidorCentavos: aCentavos(p.topeDeudaRepartidor),
   metaEntregas: p.metaEntregas,
   bonoMetaCentavos: aCentavos(p.bonoMeta),

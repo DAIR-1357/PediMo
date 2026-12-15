@@ -27,6 +27,8 @@ const TABLAS = [
   "restaurantes",
   "credenciales",
   "verificaciones_telefono",
+  "verificaciones_correo",
+  "mensajes_contacto",
   "imagenes",
   "datos_deposito",
   "informacion_seguro",
@@ -55,6 +57,13 @@ async function verificarParalelismo(prisma) {
   assert.equal(pids.size, POOL_MINIMO, "El pool de conexiones no permite paralelismo; la prueba de concurrencia no es válida.");
 }
 
+/** Como si ya hubiera escrito el código que llegó a ese correo. @returns el token para crear la contraseña */
+async function correoVerificado(prisma, correo, { vence = new Date("2100-01-01") } = {}) {
+  const registro = generarToken();
+  await prisma.verificacionCorreo.create({ data: { correo, codigoHash: "x", creadaEn: new Date(0), venceEn: vence, registroHash: resumirToken(registro), registroVence: vence } });
+  return registro;
+}
+
 async function limpiarTablas(prisma) {
   await verificarBase(prisma);
   sesiones.clear();
@@ -81,7 +90,7 @@ async function crearSesionDirecta(prisma, rol, id) {
     REPARTIDOR: { repartidorId: id },
     RESTAURANTE: { restauranteId: id },
     ADMINISTRADOR: {},
-    CLIENTE: { clienteId: id, telefonoCliente: `9${String(id).padStart(9, "0")}` },
+    CLIENTE: { clienteId: id, ambito: "CLIENTE", telefonoCliente: `9${String(id).padStart(9, "0")}` },
   }[rol];
   const token = generarToken();
   await prisma.credencial.create({
@@ -137,6 +146,7 @@ async function crearPedido(
 }
 
 module.exports = {
+  correoVerificado,
   crearClientePrueba,
   verificarBase,
   verificarParalelismo,

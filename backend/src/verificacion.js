@@ -1,187 +1,137 @@
-// Cuenta de quien quiere unirse: un código por WhatsApp comprueba su teléfono y después crea su contraseña.
-// Pedir el código no revela si el teléfono ya tiene cuenta: solo se entera quien lo recibe y lo escribe.
+// Cuentas nuevas y contraseñas olvidadas con un código por correo, y el teléfono de la cuenta con uno por WhatsApp.
+// El teléfono no sirve para entrar: el cliente lo verifica antes de su primer pedido, y quien quiere unirse, antes de su solicitud.
 
-const crypto = require("node:crypto");
-const { bloquearRecurso } = require("./bloqueos");
+const { deCorreo, deTelefono, emitirRegistro, gastarRegistro, leerRegistro } = require("./codigos");
 const { leerContrasena } = require("./contrasenas");
-const { bloquearCredencial, conTelefonoUnico } = require("./credenciales");
+const { abrirSesion, bloquearCredencial, conCuentaUnica } = require("./credenciales");
+const { heredarBloqueo } = require("./eliminarCuenta");
 const { ErrorEntrada, leerTexto } = require("./entrada");
-const { hashSecreto, verificarSecreto } = require("./secretos");
-const { crearSesion, generarToken, resumirToken } = require("./sesiones");
+const { hashSecreto } = require("./secretos");
 
-const MINUTO_MS = 60_000;
-const VENTANA_MS = 24 * 60 * MINUTO_MS;
-const VIGENCIA_CODIGO_MS = 10 * MINUTO_MS;
-const VIGENCIA_REGISTRO_MS = 15 * MINUTO_MS;
-const ESPERA_ENVIO_MS = MINUTO_MS;
-const MAX_INTENTOS = 5;
-const MAX_ENVIOS_TELEFONO = 5;
-// Cada código cuesta y gasta del límite diario de Meta, que también usan los mensajes a clientes.
-const MAX_ENVIOS_TOTAL = 100;
+const errorAdministrador = () => new ErrorEntrada("La contraseña del administrador se cambia desde el servidor", 409);
 
-const errorCuenta = () => new ErrorEntrada("Ese teléfono ya tiene cuenta. Entra con tu contraseña", 409);
-
-/** Revisa los límites y guarda el envío. Se guarda antes de enviar: los que fallan también cuentan. */
-async function reservarEnvio(tx, { telefono, codigoHash, ahora }) {
-  await bloquearRecurso(tx, "verificaciones");
-  const creadaEn = { gt: new Date(ahora.getTime() - VENTANA_MS) };
-  const propias = await tx.verificacionTelefono.findMany({ where: { telefono, creadaEn }, orderBy: { id: "desc" }, select: { creadaEn: true } });
-  if (propias.length > 0 && ahora - propias[0].creadaEn < ESPERA_ENVIO_MS) {
-    throw new ErrorEntrada("Espera un minuto antes de pedir otro código", 429);
-  }
-  if (propias.length >= MAX_ENVIOS_TELEFONO) throw new ErrorEntrada("Ya pediste muchos códigos. Intenta mañana", 429);
-  if ((await tx.verificacionTelefono.count({ where: { creadaEn } })) >= MAX_ENVIOS_TOTAL) {
-    throw new ErrorEntrada("Por hoy no podemos enviar más códigos. Intenta mañana", 429);
-  }
-  await tx.verificacionTelefono.create({
-    data: { telefono, codigoHash, creadaEn: ahora, venceEn: new Date(ahora.getTime() + VIGENCIA_CODIGO_MS) },
-  });
-}
-
-/** @param enviar lo que devuelve crearEnvioCodigo() */
-async function enviarCodigo(prisma, telefono, { enviar, ahora }) {
-  const codigo = String(crypto.randomInt(1_000_000)).padStart(6, "0");
-  const codigoHash = await hashSecreto(codigo);
-  await prisma.$transaction((tx) => reservarEnvio(tx, { telefono, codigoHash, ahora }));
-  try {
-    await enviar({ telefono, codigo });
-  } catch (e) {
-    console.error(`Código de verificación: ${e.name === "ErrorEnvio" ? e.message : e.name}`); // sin teléfono ni código
-    throw new ErrorEntrada("No pudimos enviar el código. Revisa tu número e intenta en un minuto", 503);
-  }
+/**
+ * @param ambito "CLIENTE" o "TRABAJO"
+ * @returns { registro, recuperada }: token para crear la contraseña, y si ya tenía cuenta de ese ámbito
+ */
+async function verificarCorreo(prisma, correo, codigo, ambito, ahora) {
+  const id = await deCorreo.revisar(prisma, correo, codigo, ahora);
+  const cuenta = await prisma.credencial.findUnique({ where: { ambito_correo: { ambito, correo } }, select: { rol: true } });
+  if (cuenta?.rol === "ADMINISTRADOR") throw errorAdministrador();
+  return { registro: await emitirRegistro(prisma, id, ahora), recuperada: cuenta !== null };
 }
 
 /**
- * @returns { registro, recuperada }: token para crear la contraseña, y si ya tenía cuenta de solicitante.
- * Lanza 409 si el teléfono ya es de un repartidor, un negocio o el administrador.
+ * Crea la cuenta y entra. Si ya existía una de ese ámbito, de cualquier rol menos el administrador, cambia su contraseña,
+ * cierra sus sesiones y conserva su información: así recupera el acceso quien la olvidó.
+ * @param datos.nombre solo se usa al crear la cuenta de un cliente
+ * @returns como iniciarSesion
  */
-async function verificarCodigo(prisma, telefono, codigo, ahora, { paraCliente = false } = {}) {
-  const limpio = typeof codigo === "string" ? codigo.replace(/\s/g, "") : "";
-  if (!/^\d{6}$/.test(limpio)) throw new ErrorEntrada("El código tiene 6 dígitos");
-  const errorCodigo = () => new ErrorEntrada("El código no es correcto o ya venció");
-  const ultima = await prisma.verificacionTelefono.findFirst({ where: { telefono }, orderBy: { id: "desc" } });
-  if (!ultima || ultima.venceEn <= ahora) throw errorCodigo();
-  const { id, codigoHash } = ultima;
+async function crearCuenta(prisma, { registro, contrasena, nombre, origen }, ambito, ahora) {
+  const verificacion = await leerRegistro(prisma, registro, ahora);
+  const { correo } = verificacion;
+  const secretoHash = await hashSecreto(leerContrasena(contrasena, { correo }));
 
-  // El intento se cuenta antes de comparar: muchos a la vez no pasan del límite.
-  const { count } = await prisma.verificacionTelefono.updateMany({
-    where: { id, intentos: { lt: MAX_INTENTOS } },
-    data: { intentos: { increment: 1 } },
-  });
-  if (count === 0) throw new ErrorEntrada("Ese código ya no sirve por tantos intentos. Pide otro", 429);
-  if (!(await verificarSecreto(limpio, codigoHash))) throw errorCodigo();
-
-  // La cuenta de cliente va aparte: el dueño de un negocio o un repartidor también puede pedir con su número.
-  const cuenta = paraCliente
-    ? await prisma.credencial.findUnique({ where: { telefonoCliente: telefono }, select: { rol: true } })
-    : await prisma.credencial.findUnique({ where: { telefonoAcceso: telefono }, select: { rol: true } });
-  if (!paraCliente && cuenta && cuenta.rol !== "SOLICITANTE") throw errorCuenta();
-  const registro = generarToken();
-  const guardada = await prisma.verificacionTelefono.updateMany({
-    where: { id, venceEn: { gt: ahora } }, // otra petición pudo usarlo mientras se comparaba
-    data: { registroHash: resumirToken(registro), registroVence: new Date(ahora.getTime() + VIGENCIA_REGISTRO_MS) },
-  });
-  if (guardada.count === 0) throw errorCodigo();
-  return { registro, recuperada: cuenta !== null };
-}
-
-/**
- * Crea la cuenta de solicitante y entra. Si ya existía, cambia su contraseña, cierra sus sesiones y conserva su información.
- * @returns { token, expiraEn, rol, id }, como iniciarSesion
- */
-async function crearCuenta(prisma, { registro, contrasena, origen }, ahora) {
-  const errorRegistro = () => new ErrorEntrada("Se terminó el tiempo para crear tu contraseña. Pide otro código", 410);
-  if (typeof registro !== "string" || registro === "") throw errorRegistro();
-  const registroHash = resumirToken(registro);
-  const verificacion = await prisma.verificacionTelefono.findUnique({ where: { registroHash } });
-  if (!verificacion || verificacion.registroVence <= ahora) throw errorRegistro();
-  const { id: verificacionId, telefono: telefonoAcceso } = verificacion;
-  const secretoHash = await hashSecreto(leerContrasena(contrasena, telefonoAcceso));
-
-  return conTelefonoUnico(() =>
+  return conCuentaUnica(() =>
     prisma.$transaction(async (tx) => {
-      // Gasta el token y el código.
-      const { count } = await tx.verificacionTelefono.updateMany({
-        where: { id: verificacionId, registroHash },
-        data: { registroHash: null, registroVence: null, venceEn: ahora },
-      });
-      if (count === 0) throw errorRegistro();
-
-      const anterior = await tx.credencial.findUnique({ where: { telefonoAcceso }, select: { id: true } });
+      await gastarRegistro(tx, verificacion, ahora);
+      const anterior = await tx.credencial.findUnique({ where: { ambito_correo: { ambito, correo } }, select: { id: true } });
       let credencial;
       if (anterior) {
-        // Pudo aprobarse mientras escribía la contraseña.
-        if ((await bloquearCredencial(tx, anterior.id))?.rol !== "SOLICITANTE") throw errorCuenta();
-        credencial = await tx.credencial.update({ where: { id: anterior.id }, data: { secretoHash, intentosFallidos: 0, bloqueadaHasta: null } });
-        await tx.sesion.deleteMany({ where: { credencialId: anterior.id } });
+        const { id } = anterior;
+        if ((await bloquearCredencial(tx, id))?.rol === "ADMINISTRADOR") throw errorAdministrador();
+        await tx.credencial.update({ where: { id }, data: { secretoHash, intentosFallidos: 0, bloqueadaHasta: null } });
+        await tx.sesion.deleteMany({ where: { credencialId: id } });
+        credencial = await bloquearCredencial(tx, id);
       } else {
-        credencial = await tx.credencial.create({ data: { rol: "SOLICITANTE", telefonoAcceso, secretoHash } });
+        credencial = await crearCredencial(tx, ambito, { correo, secretoHash }, () => leerTexto(nombre, "tu nombre", 80));
       }
-      const { id, rol } = credencial;
-      await tx.auditoria.create({
-        data: {
-          entidad: "Credencial", entidadId: String(id), accion: anterior ? "CONTRASEÑA CREADA" : "CUENTA CREADA", usuario: `solicitante:${id}`,
-        },
-      });
-      return { ...(await crearSesion(tx, credencial, ahora, origen)), rol, id };
+      await auditarCuenta(tx, credencial, anterior ? "CONTRASEÑA CREADA" : "CUENTA CREADA");
+      return abrirSesion(tx, credencial, ahora, origen);
     })
   );
 }
 
-/** Gasta el token de /verificar. Lanza 410 si ya no sirve. @returns el teléfono verificado */
-async function gastarRegistro(tx, registro, ahora) {
-  const errorRegistro = () => new ErrorEntrada("Se terminó el tiempo para crear tu contraseña. Pide otro código", 410);
-  if (typeof registro !== "string" || registro === "") throw errorRegistro();
-  const registroHash = resumirToken(registro);
-  const verificacion = await tx.verificacionTelefono.findUnique({ where: { registroHash } });
-  if (!verificacion || verificacion.registroVence <= ahora) throw errorRegistro();
-  const { count } = await tx.verificacionTelefono.updateMany({
-    where: { id: verificacion.id, registroHash },
-    data: { registroHash: null, registroVence: null, venceEn: ahora },
-  });
-  if (count === 0) throw errorRegistro();
-  return verificacion.telefono;
+/** Cuenta nueva de cliente o de solicitante. @param leerNombre solo se llama para el cliente @returns la credencial con su dueño */
+async function crearCredencial(tx, ambito, acceso, leerNombre) {
+  const dueno = ambito === "CLIENTE" ? { rol: "CLIENTE", clienteId: (await tx.cliente.create({ data: { nombre: leerNombre() } })).id } : { rol: "SOLICITANTE" };
+  const { id } = await tx.credencial.create({ data: { ambito, ...dueno, ...acceso } });
+  return bloquearCredencial(tx, id);
+}
+
+function auditarCuenta(tx, { id, rol, clienteId }, accion) {
+  const usuario = rol === "CLIENTE" ? `cliente:${clienteId}` : `${rol.toLowerCase()}:${id}`;
+  return tx.auditoria.create({ data: { entidad: "Credencial", entidadId: String(id), accion, usuario } });
+}
+
+// --- Google ---
+
+const sinCuenta = () => new ErrorEntrada("No hay una cuenta con ese Google. Si quieres unirte a Pedimo, crea tu cuenta primero", 404);
+const otraCuenta = () => new ErrorEntrada("Elige la misma cuenta de Google con la que entraste antes", 409);
+
+/** La credencial de esa cuenta de Google, bloqueada, o null. Si coincide por un correo del que Google responde, la une. */
+async function buscarConGoogle(tx, ambito, quien) {
+  const propia = await tx.credencial.findUnique({ where: { ambito_googleSub: { ambito, googleSub: quien.sub } }, select: { id: true } });
+  if (propia) return bloquearCredencial(tx, propia.id);
+
+  const correo = quien.correo ?? quien.correoSinConfirmar;
+  const mismoCorreo = correo && (await tx.credencial.findUnique({ where: { ambito_correo: { ambito, correo } }, select: { id: true } }));
+  if (!mismoCorreo) return null;
+  const { id, rol, googleSub } = await bloquearCredencial(tx, mismoCorreo.id);
+  if (quien.correo === null || rol === "ADMINISTRADOR") throw new ErrorEntrada("Ya hay una cuenta con ese correo. Entra con tu correo y contraseña", 409);
+  if (googleSub !== null) throw new ErrorEntrada("La cuenta con ese correo entra con otra cuenta de Google", 409);
+  await tx.credencial.update({ where: { id }, data: { googleSub: quien.sub } });
+  const unida = await bloquearCredencial(tx, id);
+  await auditarCuenta(tx, unida, "GOOGLE AGREGADO");
+  return unida;
 }
 
 /**
- * Crea la cuenta de cliente y entra, sin solicitud ni aprobación. Si ya existía, cambia su contraseña
- * (así recupera el acceso quien la olvidó), cierra sus otras sesiones y conserva sus datos; el nombre solo se usa al crearla.
- * @returns { token, expiraEn, rol, id }, como iniciarSesion
+ * Entra con Google. El cliente sin cuenta la crea ahí mismo; en TRABAJO solo con crear, para que equivocarse de cuenta no abra otra.
+ * @param dueno { rol, repartidorId... } de la sesión que se renueva: debe ser esa misma cuenta
+ * @returns como iniciarSesion
  */
-async function crearCuentaCliente(prisma, { registro, contrasena, nombre, origen }, ahora) {
-  // El teléfono se lee primero sin gastar el token, para validar la contraseña contra él.
-  const previa = typeof registro === "string" && registro !== ""
-    ? await prisma.verificacionTelefono.findUnique({ where: { registroHash: resumirToken(registro) }, select: { telefono: true } })
-    : null;
-  if (!previa) throw new ErrorEntrada("Se terminó el tiempo para crear tu contraseña. Pide otro código", 410);
-  const secretoHash = await hashSecreto(leerContrasena(contrasena, previa.telefono));
-
-  return conTelefonoUnico(() =>
+async function entrarConGoogle(prisma, google, { credencial: credencialGoogle, ambito, dueno = null, crear = false, origen }, ahora) {
+  const quien = await google.verificar(credencialGoogle);
+  return conCuentaUnica(() =>
     prisma.$transaction(async (tx) => {
-      const telefonoCliente = await gastarRegistro(tx, registro, ahora);
-      const anterior = await tx.credencial.findUnique({ where: { telefonoCliente }, select: { id: true } });
-      let credencial;
-      if (anterior) {
-        await bloquearCredencial(tx, anterior.id);
-        credencial = await tx.credencial.update({ where: { id: anterior.id }, data: { secretoHash, intentosFallidos: 0, bloqueadaHasta: null } });
-        await tx.sesion.deleteMany({ where: { credencialId: anterior.id } });
-      } else {
-        const cliente = await tx.cliente.create({ data: { nombre: leerTexto(nombre, "tu nombre", 80), telefono: telefonoCliente } });
-        credencial = await tx.credencial.create({ data: { rol: "CLIENTE", clienteId: cliente.id, telefonoCliente, secretoHash } });
+      let credencial = await buscarConGoogle(tx, ambito, quien);
+      if (dueno !== null && (!credencial || Object.entries(dueno).some(([campo, valor]) => credencial[campo] !== valor))) throw otraCuenta();
+      if (!credencial) {
+        if (ambito === "TRABAJO" && !crear) throw sinCuenta();
+        credencial = await crearCredencial(tx, ambito, { correo: quien.correo, googleSub: quien.sub }, () => quien.nombre || "Cliente");
+        await auditarCuenta(tx, credencial, "CUENTA CREADA");
       }
-      await tx.auditoria.create({
-        data: {
-          entidad: "Credencial",
-          entidadId: String(credencial.id),
-          accion: anterior ? "CONTRASEÑA CREADA" : "CUENTA CREADA",
-          usuario: `cliente:${credencial.clienteId}`,
-        },
-      });
-      return { ...(await crearSesion(tx, credencial, ahora, origen)), rol: "CLIENTE", id: credencial.clienteId };
+      return abrirSesion(tx, credencial, ahora, origen);
     })
   );
 }
 
-module.exports = {
-  MAX_ENVIOS_TELEFONO, MAX_ENVIOS_TOTAL, MAX_INTENTOS, VENTANA_MS, enviarCodigo, verificarCodigo, crearCuenta, crearCuentaCliente,
-};
+// --- Teléfono de la cuenta ---
+
+/**
+ * Comprueba el código y guarda el teléfono en la cuenta de un cliente o un solicitante. Repetirlo con el mismo no es un error.
+ * Lanza 409 si ya es de otra cuenta del mismo ámbito: solo lo sabe quien recibió el código.
+ */
+async function verificarTelefono(prisma, credencialId, telefono, codigo, ahora) {
+  const verificacionId = await deTelefono.revisar(prisma, telefono, codigo, ahora);
+  await conCuentaUnica(() =>
+    prisma.$transaction(async (tx) => {
+      await deTelefono.gastar(tx, verificacionId, ahora);
+      const credencial = await bloquearCredencial(tx, credencialId);
+      if (!["CLIENTE", "SOLICITANTE"].includes(credencial?.rol)) throw new ErrorEntrada("Tu cuenta cambió. Vuelve a entrar", 409);
+      const { rol, clienteId } = credencial;
+      const campo = rol === "CLIENTE" ? "telefonoCliente" : "telefonoAcceso";
+      if (credencial[campo] === telefono) return;
+      if (credencial[campo] !== null) throw new ErrorEntrada("Tu cuenta ya tiene otro teléfono verificado. Para cambiarlo, escríbenos a soporte", 409);
+      await tx.credencial.update({ where: { id: credencialId }, data: { [campo]: telefono } });
+      if (rol === "CLIENTE") {
+        await tx.$queryRaw`SELECT id FROM clientes WHERE id = ${clienteId} FOR UPDATE`; // la misma fila que bloquea hacer un pedido
+        await tx.cliente.update({ where: { id: clienteId }, data: { telefono, ...(await heredarBloqueo(tx, telefono)) } });
+      }
+      await auditarCuenta(tx, credencial, "TELÉFONO VERIFICADO");
+    })
+  );
+}
+
+module.exports = { verificarCorreo, crearCuenta, entrarConGoogle, verificarTelefono };

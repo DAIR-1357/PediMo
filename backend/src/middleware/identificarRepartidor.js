@@ -1,6 +1,7 @@
 // Identifica al repartidor con su sesión (Authorization: Bearer) y lo deja en req.repartidor.
 // El origen de la sesión queda en req.origenSesion.
 
+const { CAMPOS_VIGENCIA } = require("../documentos");
 const { exigirSesion } = require("./leerSesion");
 
 function identificarRepartidor(prisma, { ahora }) {
@@ -11,7 +12,7 @@ function identificarRepartidor(prisma, { ahora }) {
 
     const repartidor = await prisma.repartidor.findUnique({
       where: { id: credencial.repartidorId },
-      select: { id: true, nombre: true, estado: true, perfilPendiente: true, disponibleHasta: true, aceptaAutomatico: true },
+      select: { id: true, nombre: true, estado: true, perfilPendiente: true, disponibleHasta: true, aceptaAutomatico: true, ...CAMPOS_VIGENCIA },
     });
     if (repartidor?.estado !== "ACTIVO") {
       return res.status(403).json({ ok: false, error: "Repartidor suspendido o dado de baja" });

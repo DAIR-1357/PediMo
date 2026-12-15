@@ -4,7 +4,7 @@ const { describe, test, before, after, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const { crearApp } = require("../../src/app");
 const { abonarBonos } = require("../../src/bonos");
-const { sembrar } = require("../../prisma/seed");
+const { sembrar } = require("../ayudantes/reglas");
 const { crearClientePrueba, verificarBase, limpiarTablas, autorizar, crearPedidoEjemplo, crearPedido } = require("../ayudantes/baseDatos");
 
 const LUNES = new Date("2026-12-21T16:00:00Z"); // 10 am; la semana que cerró es del 14 al 20

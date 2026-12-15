@@ -14,12 +14,15 @@ function fechaISO(fecha) {
   return fecha.toISOString().slice(0, 10);
 }
 
+/** PostgreSQL y Prisma fallan con años muy lejanos. El margen alcanza para sumar o restar semanas. */
+const esFechaPosible = (fecha) => fecha.getUTCFullYear() >= 1000 && fecha.getUTCFullYear() < 2200;
+
 function leerDia(texto) {
   if (typeof texto !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(texto)) {
     throw new ErrorEntrada("El día debe tener formato AAAA-MM-DD");
   }
   const fecha = new Date(`${texto}T00:00:00.000Z`);
-  if (Number.isNaN(fecha.getTime()) || fechaISO(fecha) !== texto) throw new ErrorEntrada(`Fecha inválida: ${texto}`);
+  if (!esFechaPosible(fecha) || fechaISO(fecha) !== texto) throw new ErrorEntrada(`Fecha inválida: ${texto}`);
   return fecha;
 }
 
@@ -37,14 +40,25 @@ function leerUuid(texto) {
 }
 
 function leerTexto(valor, nombre, maximo) {
-  const texto = typeof valor === "string" ? valor.trim() : "";
+  // Un emoji partido al recortar el texto tampoco se puede guardar: queda como �.
+  const texto = typeof valor === "string" ? valor.toWellFormed().trim() : "";
   if (texto === "") throw new ErrorEntrada(`Falta ${nombre}`);
   // PostgreSQL no acepta el carácter nulo en textos.
   if (texto.length > maximo || texto.includes("\0")) throw new ErrorEntrada(`Es inválido o muy largo: ${nombre}`);
   return texto;
 }
 
-/** Acepta espacios, guiones, paréntesis y +52; devuelve solo los 10 dígitos. Para entrar basta esto. */
+/** En minúsculas y sin espacios alrededor. Que exista lo comprueba el código que se le envía. */
+function leerCorreo(valor) {
+  const correo = typeof valor === "string" ? valor.trim().toLowerCase() : "";
+  if (correo === "") throw new ErrorEntrada("Escribe tu correo");
+  if (correo.length > 254 || !/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/.test(correo)) {
+    throw new ErrorEntrada("Ese correo no es válido. Revísalo");
+  }
+  return correo;
+}
+
+/** Acepta espacios, guiones, paréntesis y +52; devuelve solo los 10 dígitos. */
 function leerDigitosTelefono(valor) {
   const limpio = typeof valor === "string" ? valor.replace(/[\s().+-]/g, "") : "";
   const partes = /^(?:521?)?(\d{10})$/.exec(limpio);
@@ -65,4 +79,4 @@ function leerOrigen(origen = "WEB") {
   return origen;
 }
 
-module.exports = { ID_MAXIMO, ErrorEntrada, fechaISO, leerDia, leerId, leerUuid, leerTexto, leerDigitosTelefono, leerTelefono, leerOrigen };
+module.exports = { ID_MAXIMO, ErrorEntrada, esFechaPosible, fechaISO, leerDia, leerId, leerUuid, leerTexto, leerCorreo, leerTelefono, leerOrigen };

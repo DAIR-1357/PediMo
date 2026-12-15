@@ -7,7 +7,7 @@ const { MAX_INTENTOS, procesarCola } = require("../../src/mensajes/cola");
 const { MAX_REENVIOS } = require("../../src/mensajes/reenvio");
 const { ErrorEnvio } = require("../../src/mensajes/whatsapp");
 const { firmar } = require("../../src/rutas/webhookWhatsapp");
-const { sembrar } = require("../../prisma/seed");
+const { sembrar } = require("../ayudantes/reglas");
 const { leerIne } = require("../../src/ine");
 const { crearClientePrueba, verificarBase, limpiarTablas, autorizar, crearPedido, CLAVE_PRUEBA } = require("../ayudantes/baseDatos");
 

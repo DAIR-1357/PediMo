@@ -8,7 +8,7 @@ const { limpiar } = require("../../src/limpieza");
 const { MAX_PENDIENTES } = require("../../src/rutas/solicitudes");
 const { hashSecreto } = require("../../src/secretos");
 const { generarToken, resumirToken } = require("../../src/sesiones");
-const { sembrar } = require("../../prisma/seed");
+const { sembrar } = require("../ayudantes/reglas");
 const { crearClientePrueba, verificarBase, limpiarTablas, autorizar, crearPedidoEjemplo } = require("../ayudantes/baseDatos");
 
 const { deNegocio, enBicicleta, enMotocicleta, fotos, imagen } = require("../ayudantes/solicitudes");
@@ -20,6 +20,7 @@ const DE_RESTAURANTE = deNegocio();
 // Las 8 pm del 5 de diciembre en México: en UTC ya es día 6.
 const HOY = new Date("2026-12-06T02:00:00Z");
 const CLAVE = "mi clave del puesto";
+const correoDe = (telefono) => `${telefono}@correo.com`;
 
 describe("solicitudes", () => {
   let prisma;
@@ -62,7 +63,7 @@ describe("solicitudes", () => {
   async function comoSolicitante(telefonoAcceso = TELEFONO) {
     const { id: credencialId } = await prisma.credencial.upsert({
       where: { telefonoAcceso },
-      create: { rol: "SOLICITANTE", telefonoAcceso, secretoHash },
+      create: { rol: "SOLICITANTE", telefonoAcceso, correo: correoDe(telefonoAcceso), secretoHash },
       update: {},
     });
     const token = generarToken();
@@ -73,7 +74,7 @@ describe("solicitudes", () => {
   const enviar = async (cuerpo) =>
     llamar("POST", "/solicitudes", cuerpo, await comoSolicitante(cuerpo?.telefono?.replace(/ /g, "")));
   const mia = async (telefono) => (await llamar("GET", "/solicitudes/mia", undefined, await comoSolicitante(telefono))).datos;
-  const entrar = async () => (await llamar("POST", "/sesion", { telefono: TELEFONO, secreto: CLAVE })).datos;
+  const entrar = async () => (await llamar("POST", "/sesion", { correo: correoDe(TELEFONO), secreto: CLAVE })).datos;
   const admin = async (metodo, ruta, cuerpo) => llamar(metodo, `/admin${ruta}`, cuerpo, await autorizar(prisma, "ADMINISTRADOR"));
   const pendientes = async () => (await admin("GET", "/solicitudes")).datos.solicitudes;
   async function enviada(cuerpo) {
@@ -94,6 +95,16 @@ describe("solicitudes", () => {
     for (const ruta of ["/repartidor/pedidos", "/restaurante/perfil", "/admin/solicitudes"]) {
       assert.equal((await llamar("GET", ruta, undefined, { Authorization: `Bearer ${token}` })).status, 403, ruta);
     }
+  });
+
+  test("sin teléfono verificado no se envía", async () => {
+    const yo = await comoSolicitante();
+    await prisma.credencial.updateMany({ data: { telefonoAcceso: null } });
+    const r = await llamar("POST", "/solicitudes", DE_REPARTIDOR, yo);
+    assert.deepEqual([r.status, r.datos.faltaTelefono], [409, true]);
+    const { telefono, correo, conContrasena } = (await llamar("GET", "/solicitudes/mia", undefined, yo)).datos;
+    assert.deepEqual([telefono, correo, conContrasena], [null, correoDe(TELEFONO), true]);
+    assert.equal(await prisma.solicitud.count(), 0);
   });
 
   test("datos inválidos: 400 sin guardar", async () => {
@@ -222,9 +233,12 @@ describe("solicitudes", () => {
     assert.equal((await yo("POST", "/disponibilidad", { disponible: true })).status, 200);
     assert.equal((await yo("POST", `/pedidos/${pedido.id}/tomar`, {})).status, 200);
 
-    // Cambia solo el rostro: la foto de la moto se conserva y la anterior del rostro se borra.
+    // Cambia solo el rostro: la foto de la moto se conserva, y la del rostro sigue siendo la anterior hasta que se apruebe.
     const cambio = { marca: "Italika", modelo: "FT150", color: "Negro", fotos: [{ tipo: "ROSTRO", imagen: imagen("otro rostro") }] };
     assert.equal((await yo("POST", "/perfil", cambio)).datos.perfil.color, "Negro");
+    assert.equal((await yo("GET", "/perfil/fotos/ROSTRO")).datos.imagen, imagen("ROSTRO"));
+    const [{ id: revisionId }] = (await admin("GET", "/revisiones")).datos.pendientes;
+    assert.equal((await admin("POST", `/revisiones/${revisionId}/aprobar`)).status, 200);
     assert.equal((await yo("GET", "/perfil/fotos/ROSTRO")).datos.imagen, imagen("otro rostro"));
     assert.equal((await yo("GET", "/perfil/fotos/VEHICULO")).datos.imagen, imagen("VEHICULO"));
     assert.equal((await yo("GET", "/perfil/fotos/INE_FRENTE")).status, 404);
@@ -314,7 +328,7 @@ describe("solicitudes", () => {
   });
 
   test("corregir una rechazada: ve el motivo, sus datos y qué fotos tiene; cambia solo lo necesario", async () => {
-    assert.deepEqual(await mia(), { ok: true, telefono: TELEFONO, pideCodigo: false, solicitud: null });
+    assert.deepEqual(await mia(), { ok: true, correo: correoDe(TELEFONO), conContrasena: true, conGoogle: false, telefono: TELEFONO, pideCodigo: false, solicitud: null });
     const id = await enviada(enMotocicleta());
     const revision = (await mia()).solicitud;
     assert.deepEqual([revision.estado, revision.motivo, revision.fotos], ["PENDIENTE", null, []]);
@@ -385,7 +399,7 @@ describe("solicitudes", () => {
       assert.equal(r.status, 201, r.texto);
       assert.deepEqual([r.datos.tipo, r.datos.nombre], [tipo, alta.nombre]);
       assert.equal((await llamar("GET", "/solicitudes/mia", undefined, deAntes)).status, 401);
-      const sesion = await llamar("POST", "/sesion", { telefono: r.datos.telefono, secreto: CLAVE });
+      const sesion = await llamar("POST", "/sesion", { correo: correoDe(r.datos.telefono), secreto: CLAVE });
       assert.deepEqual([sesion.status, sesion.datos.rol, sesion.datos.id], [200, tipo, r.datos.id]);
       assert.deepEqual(await pendientes(), []);
       const auditoria = JSON.stringify(await prisma.auditoria.findMany());

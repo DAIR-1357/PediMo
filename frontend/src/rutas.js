@@ -29,7 +29,7 @@ export function leerRutaRestaurante(hash) {
   return { pantalla: PANTALLAS_RESTAURANTE.includes(partes[1]) ? partes[1] : 'pedidos' }
 }
 
-const PANTALLAS_ADMIN = ['pedidos', 'solicitudes', 'restaurantes', 'repartidores', 'clientes', 'tarifas', 'reglas', 'cupones', 'cortes', 'depositos', 'facturas', 'reclamos', 'soporte', 'reportes']
+const PANTALLAS_ADMIN = ['pedidos', 'solicitudes', 'restaurantes', 'repartidores', 'documentos', 'clientes', 'tarifas', 'reglas', 'cupones', 'cortes', 'depositos', 'facturas', 'reclamos', 'soporte', 'contacto', 'reportes']
 
 /** '#/admin/restaurantes/7' → { pantalla: 'restaurantes', id: 7 }. Devuelve null si no es una ruta del administrador. */
 export function leerRutaAdmin(hash) {
@@ -69,6 +69,8 @@ export const esRutaVacia = (hash) => ['', '#', '#/'].includes(hash)
 export function leerRutaPublica(hash) {
   if (hash === '#/registro') return { pantalla: 'registro' }
   if (hash === '#/privacidad') return { pantalla: 'privacidad' }
+  if (hash === '#/eliminar-cuenta') return { pantalla: 'eliminar-cuenta' } // la dirección que se le da a Google Play: no cambiarla
+  if (hash === '#/cuenta-eliminada') return { pantalla: 'cuenta-eliminada' }
   const [, pantalla, token] = /^#\/(activar|pedido)\/([\w-]+)$/.exec(hash) ?? []
   return token ? { pantalla, token } : null
 }

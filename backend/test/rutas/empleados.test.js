@@ -1,13 +1,14 @@
-// Empleados del negocio: los crea el dueño, entran con su teléfono y solo atienden pedidos.
+// Empleados del negocio: los crea el dueño, entran con su correo y solo atienden pedidos.
 
 const { describe, test, before, after, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const { crearApp } = require("../../src/app");
 const { puedeEmpleado } = require("../../src/empleados");
-const { sembrar } = require("../../prisma/seed");
-const { crearClientePrueba, verificarBase, limpiarTablas, autorizar, crearPedidoEjemplo } = require("../ayudantes/baseDatos");
+const { sembrar } = require("../ayudantes/reglas");
+const { crearClientePrueba, verificarBase, limpiarTablas, autorizar, correoVerificado, crearPedidoEjemplo } = require("../ayudantes/baseDatos");
 
 const TELEFONO = "7471234567";
+const CORREO = "luis@correo.com";
 const CONTRASENA = "contraseña de Luis";
 
 describe("empleados del negocio en pedimo_test", () => {
@@ -46,18 +47,19 @@ describe("empleados del negocio en pedimo_test", () => {
     return { status: r.status, datos: JSON.parse(texto), texto };
   }
   const dueno = async (metodo, ruta, cuerpo) => llamar(metodo, `/restaurante${ruta}`, cuerpo, await autorizar(prisma, "RESTAURANTE", restaurante.id));
-  const entrar = (extra = { telefono: TELEFONO }) => llamar("POST", "/sesion", { ...extra, secreto: CONTRASENA, origen: "APP" });
+  const entrar = (extra = { correo: CORREO }) => llamar("POST", "/sesion", { ...extra, secreto: CONTRASENA, origen: "APP" });
 
   /** Alta, contraseña y entrada. Devuelve { id, como(metodo, ruta, cuerpo) } */
   async function contratar() {
     const alta = await dueno("POST", "/empleados", { nombre: "Luis", telefono: TELEFONO });
     assert.equal(alta.status, 201, alta.texto);
-    const activado = await llamar("POST", "/sesion/activar", { token: alta.datos.activacion.token, contrasena: CONTRASENA });
+    const activado = await llamar("POST", "/sesion/activar", { token: alta.datos.activacion.token, registro: await correoVerificado(prisma, CORREO), contrasena: CONTRASENA });
     assert.equal(activado.status, 200, activado.texto);
     const sesion = await entrar();
     assert.equal(sesion.status, 200, sesion.texto);
     const { token, rol, id, empleadoId } = sesion.datos;
     assert.deepEqual([rol, id, empleadoId], ["RESTAURANTE", restaurante.id, alta.datos.empleado.id]);
+    assert.equal(activado.datos.empleadoId, empleadoId);
     return { id: empleadoId, como: (metodo, ruta, cuerpo) => llamar(metodo, `/restaurante${ruta}`, cuerpo, { Authorization: `Bearer ${token}` }) };
   }
 
@@ -121,7 +123,7 @@ describe("empleados del negocio en pedimo_test", () => {
   test("teléfono de otra cuenta, datos inválidos, empleado ajeno y máximo", async () => {
     await contratar();
     const repetido = await dueno("POST", "/empleados", { nombre: "Eva", telefono: TELEFONO });
-    assert.deepEqual([repetido.status, repetido.datos.error], [409, "Con ese teléfono ya entra otra cuenta de Pedimo. Usa otro"]);
+    assert.deepEqual([repetido.status, repetido.datos.error], [409, "Ese teléfono ya es de otra cuenta de Pedimo. Usa otro"]);
     assert.equal(await prisma.empleado.count(), 1, "no queda a medias");
     assert.equal((await dueno("POST", "/empleados", { nombre: " ", telefono: "7470001111" })).status, 400);
     assert.equal((await dueno("POST", "/empleados", { nombre: "Eva", telefono: "123" })).status, 400);

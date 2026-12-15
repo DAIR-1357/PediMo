@@ -1,22 +1,26 @@
 import { useRef } from 'react'
-import { entrarComoCliente, entrarConTelefono, renovar } from '../acceso.js'
+import { entrarComoCliente, entrarConCorreo, entrarConGoogle, renovar } from '../acceso.js'
 import Aviso from '../componentes/Aviso.jsx'
+import BotonGoogle from '../componentes/BotonGoogle.jsx'
 import Campo from '../componentes/Campo.jsx'
-import { leerUltimoTelefono } from '../sesion.js'
+import { enlacePrivacidad } from '../plataforma.js'
+import { leerUltimoCorreo } from '../sesion.js'
 import { useAccion } from './useAccion.js'
 
 const AYUDA_TRABAJO = (
-  <>
-    <p className="nota">¿Olvidaste tu contraseña? Pide un enlace nuevo al administrador o, si eres empleado, al dueño del negocio. Si todavía tienes PIN, escríbelo como contraseña.</p>
-    <p className="nota">Si tu solicitud todavía no se aprueba, <a href="#/registro">verifica otra vez tu teléfono</a> para crear otra.</p>
-  </>
+  <p className="nota">¿Olvidaste tu contraseña? <a href="#/registro">Crea otra con un código a tu correo</a>.</p>
 )
 const AYUDA_CLIENTE = (
-  <p className="nota">¿Olvidaste tu contraseña? <a href="#/c/registro">Verifica otra vez tu teléfono</a> para crear otra.</p>
+  <>
+    <p className="nota">¿Olvidaste tu contraseña? <a href="#/c/registro">Crea otra con un código a tu correo</a>.</p>
+    <p className="nota">
+      Si entras con Google por primera vez, se crea tu cuenta. Consulta el <a href={enlacePrivacidad()} target="_blank" rel="noreferrer">aviso de privacidad</a>.
+    </p>
+  </>
 )
 
-/** Formulario de acceso. La contraseña no pasa por el estado de React. */
-function Formulario({ aviso, enviar, ayuda = AYUDA_TRABAJO, children }) {
+/** Formulario de acceso. La contraseña no pasa por el estado de React. @param conGoogle recibe la credencial que da Google */
+function Formulario({ aviso, enviar, conGoogle, ayuda = AYUDA_TRABAJO, separador, children }) {
   const { ocupado, error, ejecutar } = useAccion()
 
   function alEnviar(evento) {
@@ -27,6 +31,7 @@ function Formulario({ aviso, enviar, ayuda = AYUDA_TRABAJO, children }) {
   return (
     <form className="tarjeta acceso" aria-label="Entrar" onSubmit={alEnviar} noValidate>
       {aviso && <Aviso role="status">{aviso}</Aviso>}
+      <BotonGoogle ejecutar={ejecutar} ocupado={ocupado} usar={conGoogle} separador={separador} />
       {children}
       {error && <Aviso tipo="error" role="alert">{error}</Aviso>}
       <button type="submit" className="boton" disabled={ocupado}>{ocupado ? 'Revisando…' : 'Entrar'}</button>
@@ -39,14 +44,14 @@ function Formulario({ aviso, enviar, ayuda = AYUDA_TRABAJO, children }) {
   )
 }
 
-/** Teléfono y contraseña. entrar recibe los dos textos. */
-function AccesoTelefono({ entrar, ...resto }) {
-  const telefono = useRef(null)
+/** Google, o correo y contraseña. entrar recibe los dos textos. */
+function AccesoCorreo({ entrar, ...resto }) {
+  const correo = useRef(null)
   const secreto = useRef(null)
 
   return (
-    <Formulario {...resto} enviar={() => entrar(telefono.current.value, secreto.current.value)}>
-      <Campo id="telefono" etiqueta="Teléfono" ref={telefono} type="tel" autoComplete="username" defaultValue={leerUltimoTelefono()} />
+    <Formulario {...resto} enviar={() => entrar(correo.current.value, secreto.current.value)}>
+      <Campo id="correo" etiqueta="Correo electrónico" ref={correo} type="email" autoComplete="username" autoCapitalize="none" defaultValue={leerUltimoCorreo()} />
       <Campo id="secreto" etiqueta="Contraseña" ref={secreto} type="password" autoComplete="current-password" />
     </Formulario>
   )
@@ -54,29 +59,45 @@ function AccesoTelefono({ entrar, ...resto }) {
 
 /** Acceso de repartidores, negocios y administrador. Quien quiere unirse crea su cuenta en Registro.jsx. alEntrar recibe el rol, con la sesión ya guardada. */
 export function AccesoUnico({ aviso, alEntrar }) {
-  return <AccesoTelefono aviso={aviso} entrar={async (...datos) => alEntrar(await entrarConTelefono(...datos))} />
+  return (
+    <AccesoCorreo
+      aviso={aviso}
+      entrar={async (...datos) => alEntrar(await entrarConCorreo(...datos))}
+      conGoogle={async (credencial) => alEntrar(await entrarConGoogle(credencial))}
+    />
+  )
 }
 
 /** Acceso a la cuenta de cliente. alEntrar: la sesión ya quedó guardada. */
 export function AccesoCliente({ aviso, alEntrar }) {
   return (
-    <AccesoTelefono
+    <AccesoCorreo
       aviso={aviso}
       ayuda={AYUDA_CLIENTE}
       entrar={async (...datos) => {
         await entrarComoCliente(...datos)
         alEntrar()
       }}
+      conGoogle={async (credencial) => {
+        await entrarConGoogle(credencial, { paraCliente: true })
+        alEntrar()
+      }}
     />
   )
 }
 
-/** Sesión vencida de un repartidor, restaurante o cliente: ya se sabe de quién es y solo pide la contraseña. */
+/** Sesión vencida de un repartidor, restaurante o cliente: ya se sabe de quién es y solo falta su contraseña o su Google. */
 export function RenovarAcceso({ rol, id, empleadoId, aviso, alEntrar }) {
   const secreto = useRef(null)
 
   return (
-    <Formulario aviso={aviso} ayuda={rol === 'cliente' ? AYUDA_CLIENTE : undefined} enviar={async () => alEntrar(await renovar(rol, id, secreto.current.value, { empleadoId }))}>
+    <Formulario
+      aviso={aviso}
+      ayuda={rol === 'cliente' ? AYUDA_CLIENTE : undefined}
+      separador="o con tu contraseña"
+      enviar={async () => alEntrar(await renovar(rol, id, { secreto: secreto.current.value }, { empleadoId }))}
+      conGoogle={async (credencial) => alEntrar(await renovar(rol, id, { credencial }, { empleadoId }))}
+    >
       <Campo id="secreto" etiqueta="Contraseña" ref={secreto} type="password" autoComplete="current-password" />
     </Formulario>
   )

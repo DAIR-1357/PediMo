@@ -67,6 +67,14 @@ function ReglasPedidos({ api }) {
                 <dd>{p.compensacionPorcentaje > 0 ? `${p.compensacionPorcentaje}% de los productos` : 'Nada'}</dd>
                 <dt>Minutos para esperar a un cliente que no sale</dt>
                 <dd>{p.minutosEsperaCliente}</dd>
+                <dt>Aviso de pedido sin recoger</dt>
+                <dd>{p.minutosSinRecoger} min</dd>
+                <dt>Aviso de pedido sin entregar</dt>
+                <dd>{p.minutosSinEntregar} min</dd>
+                <dt>Selfie del repartidor</dt>
+                <dd>{p.diasSelfie > 0 ? `Cada ${p.diasSelfie} días` : 'No se pide'}</dd>
+                <dt>Venta de alcohol</dt>
+                <dd>{p.ventaAlcohol ? 'En negocios autorizados' : 'Apagada'}</dd>
                 <dt>Límite de deuda del repartidor</dt>
                 <dd>{p.topeDeudaRepartidorCentavos > 0 ? formatoPesos(p.topeDeudaRepartidorCentavos) : 'Sin límite'}</dd>
                 <dt>Meta semanal del repartidor</dt>

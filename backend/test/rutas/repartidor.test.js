@@ -248,6 +248,58 @@ describe("rutas /api/repartidor en pedimo_test", () => {
     assert.equal((await pedir("/sincronizar", { repartidorId: repartidor.id, metodo: "POST", cuerpo: { cambios: [] } })).status, 400);
   });
 
+  test("sincronizar: un carácter nulo no detiene el lote, y un motivo muy largo se recorta", async () => {
+    await limpiarTablas(prisma);
+    const { repartidor, asignados } = await escenario({ activos: 2 });
+    const horaTelefono = "2026-11-25T18:00:00Z";
+    const r = await pedir("/sincronizar", {
+      repartidorId: repartidor.id,
+      metodo: "POST",
+      cuerpo: {
+        cambios: [
+          { idCambio: "nulo-\0", pedidoId: asignados[0].id, a: "RECOGIDO", horaTelefono },
+          { idCambio: "nulo-2", pedidoId: asignados[0].id, a: "CANCELADO", motivo: "No\0 abre", horaTelefono },
+          { idCambio: "largo", pedidoId: asignados[1].id, a: "CANCELADO", motivo: "x".repeat(5000), horaTelefono },
+        ],
+      },
+    });
+    assert.equal(r.status, 200);
+    assert.deepEqual((await r.json()).resultados.map((x) => x.resultado), ["ERROR", "APLICADO", "APLICADO"]);
+    const motivo = async (i) => (await prisma.pedido.findUnique({ where: { id: asignados[i].id } })).motivoCancelacion;
+    assert.deepEqual([await motivo(0), (await motivo(1)).length], ["No abre", 300]);
+  });
+
+  test("sincronizar: un emoji partido o una fecha imposible no detienen el lote", async () => {
+    await limpiarTablas(prisma);
+    const { repartidor, asignados } = await escenario({ activos: 2 });
+    const horaTelefono = "2026-11-25T18:00:00Z";
+    const r = await pedir("/sincronizar", {
+      repartidorId: repartidor.id,
+      metodo: "POST",
+      cuerpo: {
+        cambios: [
+          { idCambio: "medio-\ud83d", pedidoId: asignados[0].id, a: "RECOGIDO", horaTelefono },
+          { idCambio: "fecha", pedidoId: asignados[0].id, a: "RECOGIDO", horaTelefono: "+275760-09-13T00:00:00.000Z" },
+          { idCambio: "recorte", pedidoId: asignados[0].id, a: "CANCELADO", motivo: "x".repeat(299) + "😀", horaTelefono },
+          { idCambio: "bien", pedidoId: asignados[1].id, a: "RECOGIDO", horaTelefono },
+        ],
+      },
+    });
+    assert.equal(r.status, 200);
+    assert.deepEqual((await r.json()).resultados.map((x) => x.resultado), ["ERROR", "ERROR", "APLICADO", "APLICADO"]);
+    assert.equal((await prisma.pedido.findUnique({ where: { id: asignados[0].id } })).motivoCancelacion, "x".repeat(299) + "\ufffd");
+  });
+
+  test("un id fuera de rango, una fecha imposible y una ruta mal escrita son 400, no 500", async () => {
+    await limpiarTablas(prisma);
+    const { repartidor } = await escenario();
+    const estado = async (ruta, metodo) => (await pedir(ruta, { repartidorId: repartidor.id, metodo })).status;
+    assert.equal(await estado("/pedidos/2147483648/tomar", "POST"), 400);
+    assert.equal(await estado("/pedidos/2147483648/confirmar", "POST"), 400);
+    assert.equal(await estado("/pedidos/%ZZ/tomar", "POST"), 400);
+    assert.equal(await estado("/ganancias?semana=0000-01-01"), 400);
+  });
+
   test("sincronizar rechazado de otro repartidor no expone datos del cliente", async () => {
     await limpiarTablas(prisma);
     const { asignados } = await escenario({ activos: 1 });
@@ -279,7 +331,7 @@ describe("rutas /api/repartidor en pedimo_test", () => {
     reloj = new Date("2026-12-08T01:00:00.000Z");
     assert.deepEqual([await hasta(), await verLista()], [null, 403]);
     const r = await cambiarDisponible(id, true);
-    assert.deepEqual([r.status, await r.json()], [200, { ok: true, disponibleHasta: "2026-12-08T05:00:00.000Z", aceptaAutomatico: false }]);
+    assert.deepEqual([r.status, await r.json()], [200, { ok: true, disponibleHasta: "2026-12-08T05:00:00.000Z", aceptaAutomatico: false, documentosVencidos: null, selfie: null, selfieRechazada: false }]);
     assert.deepEqual([await hasta(), await verLista()], ["2026-12-08T05:00:00.000Z", 200]);
 
     reloj = new Date("2026-12-08T02:00:00.000Z");

@@ -7,6 +7,7 @@ const TRAZOS = {
   ventas: 'M4 20h16M7 20v-7M12 20V5M17 20v-10',
   reclamos: 'M4 4h16v13h-9l-4 4v-4H4zM12 7.5v3.5M12 14h.01',
   soporte: 'M4 14v-2a8 8 0 0 1 16 0v2M4 13h3v6H4zM17 13h3v6h-3zM20 19c0 2-2.5 2.5-6 2.5',
+  contacto: 'M3 5h18v14H3zM3.5 6l8.5 7 8.5-7',
   solicitudes: 'M10 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M3 20c0-3.5 3-5 7-5s7 1.5 7 5M19 8v6M16 11h6',
   restaurantes: 'M4 10v10h16V10M3 10l2-6h14l2 6zM10 20v-5h4v5',
   repartidores: 'M6 13a4 4 0 1 0 0 8 4 4 0 0 0 0-8M18 13a4 4 0 1 0 0 8 4 4 0 0 0 0-8M6 17l3-7h6l3 7M9 10l4 7M13 6h2v4',

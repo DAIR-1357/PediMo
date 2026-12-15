@@ -20,12 +20,14 @@ import { useConsulta } from '../../restaurante/useConsulta.js'
 import { INICIO_CLIENTE, reemplazarRuta } from '../../rutas.js'
 import EstadoConsulta from '../restaurante/EstadoConsulta.jsx'
 import { useAccion } from '../useAccion.js'
+import VerificarTelefono from '../VerificarTelefono.jsx'
 import ComoRecibir from './ComoRecibir.jsx'
 import Cuando from './Cuando.jsx'
 import Cupon from './Cupon.jsx'
 import FormularioDireccion from './FormularioDireccion.jsx'
 import Propina from './Propina.jsx'
 import QuienRecibe from './QuienRecibe.jsx'
+import SiSeAgota from './SiSeAgota.jsx'
 
 const MAX_NOTAS = 300 // el mismo límite del servidor
 
@@ -79,6 +81,8 @@ function Formulario({ api, carrito, vaciar, negocio, recoge, cambiarTipo, direcc
   const [conSaldo, setConSaldo] = useState(true)
   const [hora, setHora] = useState(null) // null: lo antes posible
   const [receptor, setReceptor] = useState(null) // null: lo recibe el cliente
+  const [mayorDeEdad, setMayorDeEdad] = useState(false) // solo cuenta si el pedido lleva alcohol
+  const [quitarAgotados, setQuitarAgotados] = useState(false) // solo cuenta si hay más de un producto
   const notas = useRef(null)
   const { ocupado, error, ejecutar } = useAccion()
   // Sin una respuesta clara, el pedido pudo guardarse. Solo se puede repetir el mismo envío, que no duplica.
@@ -89,6 +93,10 @@ function Formulario({ api, carrito, vaciar, negocio, recoge, cambiarTipo, direcc
   const entrega = recoge ? { tipoEntrega: 'RECOGER' } : { direccionId }
   const solicitud = JSON.stringify({ restauranteId: carrito.negocio.id, ...entrega, productos: paraServidor(carrito), ...(cupon && { cupon }) })
   const consulta = useConsulta(useCallback(() => api.cotizar(JSON.parse(solicitud)), [api, solicitud]))
+  // Se verifica una vez, antes del primer pedido. Si no se pudo consultar, el servidor lo dice al pedir.
+  const perfil = useConsulta(api.obtenerPerfil)
+  const [pideTelefono, setPideTelefono] = useState(false)
+  const faltaTelefono = pideTelefono || perfil.datos?.telefono === null
   const cotizacion = consulta.error ? undefined : consulta.datos
   const sinEfectivo = cotizacion?.motivoSinEfectivo ?? null
   const elegido = sinEfectivo ? 'TARJETA' : metodo
@@ -105,14 +113,19 @@ function Formulario({ api, carrito, vaciar, negocio, recoge, cambiarTipo, direcc
   const saldoUsadoCentavos = conSaldo ? saldoPosible : 0
   const porPagarCentavos = cotizacion && totalCentavos - saldoUsadoCentavos
   const horas = cotizacion?.horasParaProgramar ?? []
-  // Cerrado, o si la elegida ya pasó: la primera que se puede.
-  const programadoPara = horas.length === 0 || (hora === null && cotizacion.abierto) ? null : horas.includes(hora) ? hora : horas[0]
+  // Por qué no se puede pedir para ahora mismo, o null.
+  const impedimento = cotizacion?.abierto === false ? 'El negocio está cerrado ahora' : (cotizacion?.avisoHorario ?? null)
+  // Si ahora no se puede, o si la elegida ya pasó: la primera que se puede.
+  const programadoPara = horas.length === 0 || (hora === null && impedimento === null) ? null : horas.includes(hora) ? hora : horas[0]
   const faltaMinimo = cotizacion?.faltaMinimoCentavos ?? 0
+  const requiereEdad = cotizacion?.requiereEdad === true
+  const variosProductos = carrito.productos.length > 1
   const fijo = ocupado || pendiente !== null
 
   async function pedir() {
     const datos = pendiente ?? {
-      ...JSON.parse(solicitud), metodoPago, propinaCentavos, prioridad: conPrioridad, ...(programadoPara && { programadoPara }),
+      ...JSON.parse(solicitud), metodoPago, propinaCentavos, prioridad: conPrioridad, ...(programadoPara && { programadoPara }), ...(requiereEdad && { mayorDeEdad }),
+      ...(variosProductos && { quitarAgotados }),
       ...(eligeReceptor && receptor && { receptor: leerReceptor(receptor) }), usarSaldo: conSaldo, totalCentavos: porPagarCentavos, notas: notas.current.value.trim(), idRegistro: nuevoIdRegistro(),
     }
     let respuesta
@@ -122,6 +135,7 @@ function Formulario({ api, carrito, vaciar, negocio, recoge, cambiarTipo, direcc
       if (e.tipo === 'PETICION') {
         // El servidor dijo que no quedó en pie: se puede corregir, y se enviará con otro idRegistro.
         setPendiente(null)
+        if (e.datos?.faltaTelefono) setPideTelefono(true)
         consulta.recargar()
       } else setPendiente(datos)
       throw e
@@ -134,7 +148,7 @@ function Formulario({ api, carrito, vaciar, negocio, recoge, cambiarTipo, direcc
 
   const textoPedir = metodoPago === 'TARJETA' ? 'Pedir y pagar' : 'Pedir'
   const textoBoton = cotizacion ? `${textoPedir} ${formatoPesos(porPagarCentavos)}` : textoPedir
-  const puedePedir = pendiente !== null || ((cotizacion?.abierto === true || programadoPara !== null) && puedePagar && faltaMinimo === 0 && !errorPropina && !errorCupon && !consulta.cargando)
+  const puedePedir = pendiente !== null || (!faltaTelefono && ((cotizacion && impedimento === null) || programadoPara !== null) && puedePagar && (!requiereEdad || mayorDeEdad) && faltaMinimo === 0 && !errorPropina && !errorCupon && !consulta.cargando)
 
   return (
     <>
@@ -160,7 +174,7 @@ function Formulario({ api, carrito, vaciar, negocio, recoge, cambiarTipo, direcc
           <button type="button" className="boton boton-secundario" disabled={fijo} onClick={agregarDireccion}>Usar otra dirección</button>
         </section>
       )}
-      {horas.length > 0 && <Cuando horas={horas} abierto={cotizacion.abierto} valor={programadoPara} alCambiar={setHora} disabled={fijo} />}
+      {horas.length > 0 && <Cuando horas={horas} impedimento={impedimento} valor={programadoPara} alCambiar={setHora} disabled={fijo} />}
       {cargoPrioridadCentavos > 0 && (
         <section className="tarjeta" aria-labelledby="titulo-prioridad">
           <h2 id="titulo-prioridad">¿Tienes prisa?</h2>
@@ -203,6 +217,7 @@ function Formulario({ api, carrito, vaciar, negocio, recoge, cambiarTipo, direcc
           <textarea id="notas" ref={notas} rows={2} maxLength={MAX_NOTAS} disabled={fijo} placeholder={recoge ? 'Sin cubiertos, gracias…' : 'Toca el timbre, necesito cambio de $500…'} />
         </Campo>
       </section>
+      {variosProductos && <SiSeAgota valor={quitarAgotados} alCambiar={setQuitarAgotados} conTarjeta={metodoPago === 'TARJETA'} disabled={fijo} />}
       {eligeReceptor && <QuienRecibe valor={receptor} alCambiar={setReceptor} disabled={fijo} />}
       {!recoge && <Propina valor={propina} alCambiar={setPropina} error={errorPropina} disabled={fijo} />}
       <Cupon codigo={cupon} alCambiar={setCupon} descuentoCentavos={cotizacion?.descuentoCuponCentavos ?? 0} error={errorCupon} disabled={fijo} />
@@ -221,6 +236,18 @@ function Formulario({ api, carrito, vaciar, negocio, recoge, cambiarTipo, direcc
           )}
         </section>
       )}
+      {requiereEdad && (
+        <section className="tarjeta" aria-labelledby="titulo-edad">
+          <h2 id="titulo-edad">Tu pedido lleva alcohol</h2>
+          <fieldset className="opciones-lista" aria-labelledby="titulo-edad" disabled={fijo}>
+            <label>
+              <input type="checkbox" name="mayor" checked={mayorDeEdad} onChange={(e) => setMayorDeEdad(e.target.checked)} />
+              <span>Soy mayor de 18 años</span>
+            </label>
+          </fieldset>
+          <p className="nota">Quien lo reciba debe mostrar una identificación. Si es menor de edad o no la trae, no se entrega{metodoPago === 'TARJETA' ? ' y tu pago puede no devolverse' : ''}.</p>
+        </section>
+      )}
       <EstadoConsulta consulta={consulta} />
       {cotizacion && (
         <Montos
@@ -229,7 +256,23 @@ function Formulario({ api, carrito, vaciar, negocio, recoge, cambiarTipo, direcc
         />
       )}
       {cotizacion?.abierto === false && programadoPara === null && <Aviso>El negocio está cerrado. Tu carrito sigue guardado para cuando abra.</Aviso>}
+      {cotizacion?.abierto && cotizacion.avisoHorario && programadoPara === null && (
+        <Aviso>{cotizacion.avisoHorario}. <a href="#/c/carrito">Quítalo de tu carrito</a> para pedir lo demás.</Aviso>
+      )}
+      {faltaTelefono && pendiente === null && (
+        <VerificarTelefono
+          motivo="Solo falta comprobar tu teléfono. Es una sola vez: lo usan el negocio y el repartidor si necesitan llamarte."
+          pedirCodigo={api.pedirCodigoTelefono}
+          verificar={api.verificarTelefono}
+          alTerminar={() => {
+            setPideTelefono(false)
+            perfil.recargar()
+            consulta.recargar()
+          }}
+        />
+      )}
       <BarraAccion>
+        {faltaTelefono && pendiente === null && <Aviso>Para pedir, primero verifica tu teléfono.</Aviso>}
         {faltaMinimo > 0 && (
           <Aviso>
             Te faltan {formatoPesos(faltaMinimo)} en productos para el pedido mínimo. <a href={`#/c/negocio/${carrito.negocio.id}`}>Agregar más</a>

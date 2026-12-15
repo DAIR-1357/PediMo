@@ -5,6 +5,7 @@ const { cargarParametros } = require("../../configuracion");
 const { INCLUIR_FOTOS, borrarDocumentos } = require("../../fotos");
 const { leerGiro, leerUbicacion, presentarNegocio } = require("../../perfiles");
 const { presentarProducto, ORDEN_MENU } = require("../menuRestaurante");
+const { MENU } = require("../../avisos/destinos");
 const {
   leerPorcentaje,
   leerCambios,
@@ -12,6 +13,7 @@ const {
   auditar,
   INCLUIR_ACCESO,
   leerAcceso,
+  exigirNoEliminada,
   bloquearRecurso,
   bloquearRestaurante,
 } = require("./comun");
@@ -27,6 +29,11 @@ const LECTORES = {
     if (typeof v !== "boolean") throw new ErrorEntrada("preciosConIva debe ser verdadero o falso");
     return { preciosConIva: v };
   },
+  // Después de revisar su permiso. También debe estar encendido en Reglas.
+  alcoholAutorizado: (v) => {
+    if (typeof v !== "boolean") throw new ErrorEntrada("alcoholAutorizado debe ser verdadero o falso");
+    return { alcoholAutorizado: v };
+  },
 };
 
 function presentarRestaurante(r) {
@@ -38,6 +45,7 @@ function presentarRestaurante(r) {
     ...presentarNegocio(r),
     comisionPorcentaje: r.comisionPorcentaje.toFixed(2),
     preciosConIva: r.preciosConIva, // cambia la base de sus retenciones
+    alcoholAutorizado: r.alcoholAutorizado,
     estado: r.estado,
     fechaAlta: r.fechaAlta.toISOString(),
   };
@@ -74,7 +82,7 @@ async function crearRestaurante(tx, datos) {
   return creado;
 }
 
-function registrarRestaurantes(router, prisma) {
+function registrarRestaurantes(router, prisma, { ahora, enviarAviso, avisarCuenta }) {
   router.get("/restaurantes", async (req, res) => {
     const restaurantes = await prisma.restaurante.findMany({ orderBy: [{ nombre: "asc" }, { id: "asc" }] });
     res.json({ ok: true, restaurantes: restaurantes.map(presentarRestaurante) });
@@ -93,6 +101,7 @@ function registrarRestaurantes(router, prisma) {
     const restaurante = await prisma.$transaction(async (tx) => {
       await bloquearRecurso(tx, "restaurantes");
       const anterior = await bloquearRestaurante(tx, id);
+      exigirNoEliminada(anterior);
       await rechazarRestauranteRepetido(tx, { ...anterior, ...cambios }, id);
       const editado = presentarRestaurante(await tx.restaurante.update({ where: { id }, data: cambios }));
       await auditar(tx, {
@@ -114,6 +123,7 @@ function registrarRestaurantes(router, prisma) {
     const { estado, motivo } = leerCambioEstado(req.body);
     const respuesta = await prisma.$transaction(async (tx) => {
       const anterior = await bloquearRestaurante(tx, id);
+      exigirNoEliminada(anterior);
       const pedidosEnCurso = await tx.pedido.count({
         where: { restauranteId: id, estado: { in: ["PENDIENTE", "ASIGNADO", "RECOGIDO"] } },
       });
@@ -132,7 +142,7 @@ function registrarRestaurantes(router, prisma) {
     res.json({ ok: true, ...respuesta });
   });
 
-  // --- Menú: solo lectura, lo maneja el negocio ---
+  // --- Menú: lo maneja el negocio. Aquí solo se consulta y se quita de la app lo que no se puede vender ---
 
   router.get("/restaurantes/:id/menu", async (req, res) => {
     const id = leerId(req.params.id, "del negocio");
@@ -146,6 +156,31 @@ function registrarRestaurantes(router, prisma) {
       restaurante: { ...presentarRestaurante(restaurante), ...leerAcceso(restaurante), fotos: restaurante.fotos },
       productos: restaurante.productos.map(presentarProducto),
     });
+  });
+
+  // motivo: por qué se quita (medicamento con receta, por ejemplo); null lo vuelve a mostrar. Lo lee el negocio.
+  router.put("/restaurantes/:id/productos/:productoId/oculto", async (req, res) => {
+    const restauranteId = leerId(req.params.id, "del negocio");
+    const id = leerId(req.params.productoId, "del producto");
+    const ocultoMotivo = req.body?.motivo === null ? null : leerTexto(req.body?.motivo, "el motivo", 200);
+    const { producto, cambio } = await prisma.$transaction(async (tx) => {
+      await bloquearRestaurante(tx, restauranteId);
+      const anterior = await tx.productoMenu.findFirst({ where: { id, restauranteId } });
+      if (!anterior) throw new ErrorEntrada("Producto no encontrado", 404);
+      if (anterior.ocultoMotivo === ocultoMotivo) return { producto: anterior, cambio: false };
+      const actual = await tx.productoMenu.update({ where: { id }, data: { ocultoMotivo } });
+      await auditar(tx, {
+        entidad: "ProductoMenu", entidadId: id, accion: ocultoMotivo === null ? "MOSTRADO EN LA APP" : "QUITADO DE LA APP",
+        valorAnterior: { ocultoMotivo: anterior.ocultoMotivo }, valorNuevo: { ocultoMotivo },
+      });
+      return { producto: actual, cambio: true };
+    });
+    res.json({ ok: true, producto: presentarProducto(producto) });
+    if (!cambio) return;
+    const aviso = ocultoMotivo === null
+      ? { titulo: `${producto.nombre} ya se ve en la app`, texto: "Los clientes lo pueden pedir otra vez" }
+      : { titulo: `Quitamos ${producto.nombre} de la app`, texto: ocultoMotivo };
+    avisarCuenta(prisma, enviarAviso, { restauranteId }, { ...aviso, ...MENU }, { ahora: ahora() });
   });
 }
 

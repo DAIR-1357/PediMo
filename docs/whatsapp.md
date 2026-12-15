@@ -1,6 +1,6 @@
 # Mensajes de WhatsApp
 
-Pedimo envía dos tipos: los avisos de pedido al cliente y el código que comprueba el teléfono de quien quiere unirse.
+Pedimo envía dos tipos: los avisos de pedido al cliente y el código que comprueba el teléfono: del cliente, antes de su primer pedido, y de quien quiere unirse, antes de su solicitud. Para entrar no se usa (docs/acceso.md).
 
 El cliente recibe dos mensajes de Pedimo: al registrarse su pedido y cuando un repartidor lo toma. El botón de cada uno abre una página con el pedido y la clave de entrega. El negocio no ve la clave.
 
@@ -71,14 +71,14 @@ El texto evita la palabra "clave" para no parecer un código de verificación. P
 
 Por confirmar al crearla: qué requisitos pide Meta a la cuenta para usar plantillas de autenticación.
 
-## Código para crear la cuenta
+## Código para verificar el teléfono
 
 - Vence en 10 minutos y admite 5 intentos. Solo sirve el último enviado.
-- Se puede pedir uno por minuto y 5 al día por teléfono, y 100 al día en total. Los que fallan también cuentan. Los límites están en `backend/src/verificacion.js`.
+- Se puede pedir uno por minuto y 5 al día por teléfono, y 100 al día en total. Los que fallan también cuentan. Los límites están en `backend/src/codigos.js`.
 - El tope total cuida el costo y el límite diario de Meta, que se comparte con los avisos de pedidos.
 - Se envía al momento, sin la cola. Si Meta lo rechaza, la persona ve el error y la consola del servidor muestra la razón, sin el teléfono.
 - Si Meta lo acepta pero no lo entrega, Pedimo no se entera: la pantalla pide revisar el número y ofrece enviar otro.
-- Quien no tenga WhatsApp necesita un alta manual del administrador.
+- Sin WhatsApp no se puede verificar el teléfono: un cliente no puede pedir en la app, y quien quiere unirse necesita un alta manual del administrador.
 
 ## Si el mensaje de un pedido no llega
 

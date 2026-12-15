@@ -15,7 +15,7 @@ function crearReembolsos(prisma, { devolverHasta, registrarError }) {
     const ids = pendientes.map((r) => r.id);
     const { _sum } = await prisma.reembolso.aggregate({ where: { pedidoId, OR: [{ hechoEn: { not: null } }, { id: { in: ids } }] }, _sum: { montoTarjeta: true } });
     const totalCentavos = aCentavos(_sum.montoTarjeta);
-    await devolverHasta(pago.idPago, totalCentavos);
+    await devolverHasta(pago.idPago, aCentavos(pago.quitado) + totalCentavos); // quitado: lo que ya se le debía por productos agotados
     await prisma.$transaction([
       prisma.reembolso.updateMany({ where: { id: { in: ids } }, data: { hechoEn: new Date() } }),
       prisma.pago.update({ where: { id: pago.id }, data: { montoDevuelto: aPesos(totalCentavos) } }),

@@ -153,4 +153,4 @@ async function consultarCorte(prisma, restauranteId, lunes) {
   };
 }
 
-module.exports = { CAMPOS_PEDIDO, COBRABLES, paraResumen, consultarCorte };
+module.exports = { CAMPOS_PEDIDO, COBRABLES, montosGuardados, paraResumen, consultarCorte };

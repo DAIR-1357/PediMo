@@ -20,7 +20,7 @@ const { MAX_INTENTOS_CLAVE, RAZON_CLAVE_INCORRECTA, RAZON_CLAVE_BLOQUEADA, RAZON
 
 /** Datos de un pedido existente para crear otro igual (sin id ni fechas). */
 function datosPedido(p) {
-  const { id, creadoEn, actualizadoEn, repartidorId, restauranteId, corteId, ...resto } = p;
+  const { id, creadoEn, actualizadoEn, repartidorId, restauranteId, corteId, quitados, ...resto } = p;
   return resto;
 }
 
